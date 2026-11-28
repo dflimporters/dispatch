@@ -75,6 +75,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3" integrity="sha384-dl/4LkSyQ4uEucc48NM6VDZLAjLLq9yMzZ5JLXumBq7Ld33XBof73hseOqPhO89+" crossorigin="anonymous"></script>
 <script src="common.js"></script>
 <script src="invoice-print.js"></script>
+<script src="checkoff-print.js"></script>
 <script>
   const V = { ships: [], loadOf: new Map(), inv: new Map(), sel: new Set(), date: '', busy: false, poll: null, was: false,
               pr: [], manual: [], marks: new Set(), showPrinted: false, prints: new Map(), hdr: new Map(), psel: new Set(), pbusy: false,
@@ -482,6 +483,9 @@
     return `<span class="pill ok">Printed${p.print_no > 1 ? ' ×' + p.print_no : ''}</span> <span class="muted">${esc(new Date(p.printed_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}${p.printed_name ? ' · ' + esc(p.printed_name) : ''}</span>`;
   }
 
+  // Copies of each invoice, set once per computer. The pages are repeated by the portal (1,1 then 2,2), so the print
+  // dialog and the printer driver stay on 1 copy.
+  const invCopies = () => { try { const n = parseInt(localStorage.getItem('dfl_invoice_copies'), 10); return n >= 1 && n <= 9 ? n : 2; } catch (e) { return 2; } };
   const prLoadKey = x => x.load ? x.load.load_nbr : '—';
   function renderPrintPanel() {
     const el = document.getElementById('invPrint');
@@ -497,7 +501,7 @@
       || String((gb.load && gb.load.load_date) || '').localeCompare(String((ga.load && ga.load.load_date) || '')) || b.localeCompare(a));
     const nDone = all.filter(([, g]) => isDone(g)).length;
     const order = V.showPrinted ? all : all.filter(([, g]) => !isDone(g));
-    el.innerHTML = `<div class="section-h" style="font-size:14px;font-weight:700;color:var(--navy);margin:0 2px 8px">Prepared invoices to print (${order.reduce((n, [, g]) => n + g.rows.length, 0)})${nDone ? ` <button class="btn small" data-act="pshowprinted" style="margin-left:8px">${V.showPrinted ? 'Hide' : 'Show'} printed loads (${nDone})</button>` : ''}</div>
+    el.innerHTML = `<div class="section-h" style="font-size:14px;font-weight:700;color:var(--navy);margin:0 2px 8px">Prepared invoices to print (${order.reduce((n, [, g]) => n + g.rows.length, 0)}) <label style="font-weight:500;margin-left:12px">Copies of each invoice <select id="pcopies" style="margin-left:4px">${[1, 2, 3, 4, 5].map(n => `<option value="${n}" ${n === invCopies() ? 'selected' : ''}>${n}</option>`).join('')}</select></label> <span class="muted" style="font-weight:400">Leave the print window at 1 copy.</span>${nDone ? ` <button class="btn small" data-act="pshowprinted" style="margin-left:8px">${V.showPrinted ? 'Hide' : 'Show'} printed loads (${nDone})</button>` : ''}</div>
       ${!order.length ? '<div class="card"><div class="empty">Every prepared load has been printed.</div></div>' : ''}
       ${order.map(([k, g]) => {
         const allOn = g.rows.every(x => V.psel.has(x.nbr)), nUn = g.rows.filter(x => !V.prints.has(x.nbr)).length;
@@ -505,7 +509,7 @@
           <label><input type="checkbox" data-pgrp="${esc(k)}" ${allOn ? 'checked' : ''}> ${g.load ? `<span class="lnbr">${esc(k)}</span>` : 'Not on a load'}</label>
           ${g.load ? `${waveTag(g.load.wave)} <b>${esc(g.load.truck_type || '')}</b> <span class="target">${esc(g.load.ship_via || '')}</span>` : ''}
           <span class="muted">${plural(g.rows.length, 'invoice')}${nUn ? ` · ${nUn} not printed` : ' · all printed'}</span>
-          <span class="gval">${g.load ? (V.marks.has(g.load.id) ? `<span class="muted">Marked printed</span> <button class="btn small" data-pmark="${g.load.id}" data-to="0" ${V.pbusy ? 'disabled' : ''}>Undo</button>` : `<button class="btn small" data-pmark="${g.load.id}" data-to="1" ${V.pbusy ? 'disabled' : ''} title="Printed from Acumatica? Hide this load from the list">Mark printed</button>`) : ''} <button class="btn small" data-pload="${esc(k)}" ${V.pbusy ? 'disabled' : ''}>Print load</button></span></div>
+          <span class="gval">${g.load ? (V.marks.has(g.load.id) ? `<span class="muted">Marked printed</span> <button class="btn small" data-pmark="${g.load.id}" data-to="0" ${V.pbusy ? 'disabled' : ''}>Undo</button>` : `<button class="btn small" data-pmark="${g.load.id}" data-to="1" ${V.pbusy ? 'disabled' : ''} title="Printed from Acumatica? Hide this load from the list">Mark printed</button>`) : ''} ${g.load ? `<button class="btn small" data-pcheck="${g.load.id}" ${V.pbusy ? 'disabled' : ''} title="Trucker check-off sheets for this load: the summary, then the item-by-item detail">Check-off sheets</button>` : ''} <button class="btn small" data-pload="${esc(k)}" ${V.pbusy ? 'disabled' : ''}>Print load</button></span></div>
           <table class="inv"><thead><tr><th class="cb"></th><th>Invoice</th><th>Shipment</th><th>Customer</th><th class="r">Value</th><th>Print</th></tr></thead><tbody>
           ${g.rows.map(x => `<tr class="${V.psel.has(x.nbr) ? 'sel' : ''}"><td class="cb"><input type="checkbox" data-pship="${esc(x.nbr)}" ${V.psel.has(x.nbr) ? 'checked' : ''} aria-label="Select ${esc(x.nbr)} to print"></td>
             <td class="num">${x.inv ? esc(x.inv.reference_number) : '<span class="muted" title="Not synced from Acumatica yet">pending</span>'}</td><td class="num">${esc(x.nbr)}</td>
@@ -613,9 +617,24 @@
       const byRef = new Map((f.data || []).map(i => [i.ref, i]));
       const missing = refs.filter(r => !byRef.get(r) || !(byRef.get(r).lines || []).length);
       if (missing.length) { toast(`Nothing printed. ${missing.slice(0, 4).join(', ')}: no lines in Acumatica data yet`, true); return; }
-      InvoicePrint.show(items.flatMap(x => InvoicePrint.pages(byRef.get(x.inv.reference_number), { slip: true })));
+      InvoicePrint.show(items.flatMap(x => InvoicePrint.pages(byRef.get(x.inv.reference_number), { slip: true, copies: invCopies() })));
     } catch (e) { console.error('[invoicing slip]', e); toast(errMsg(e), true); }
     finally { V.pbusy = false; await refresh(); }
+  }
+
+  // Trucker check-off: summary then detailed, in one print. Same sheets as the Load sheets page.
+  async function printCheckoff(loadId) {
+    if (V.pbusy) return;
+    V.pbusy = true; renderPrintPanel();
+    try {
+      const r = await CheckoffPrint.fetch(loadId);
+      if (!r) return;
+      InvoicePrint.show([
+        `<div style="break-after:page">${CheckoffPrint.summaryHtml(r.data, r.chg)}</div>`,
+        CheckoffPrint.detailHtml(r.data, r.chg),
+      ], { margin: '12mm' });
+    } catch (e) { console.error('[invoicing checkoff]', e); toast(errMsg(e), true); }
+    finally { V.pbusy = false; renderPrintPanel(); }
   }
 
   async function printInvoices(nbrs) {
@@ -662,7 +681,7 @@
       V.psel.clear();
       const pages = items.flatMap(x => {
         const p = prs.get(x.nbr);
-        return InvoicePrint.pages(byRef.get(x.inv.reference_number), p.reprint ? { reprint: { n: p.print_no - 1 } } : {});
+        return InvoicePrint.pages(byRef.get(x.inv.reference_number), p.reprint ? { reprint: { n: p.print_no - 1 }, copies: invCopies() } : { copies: invCopies() });
       });
       InvoicePrint.show(pages);       // returns once the print dialog is closed
       // The browser can't tell a printed page from a cancelled dialog, so ask. "No" voids these prints.
@@ -927,6 +946,8 @@
     if (sl) { printSlips([sl.dataset.slip]); return; }
     const pm = e.target.closest('[data-pmark]');
     if (pm) { markLoadPrinted(Number(pm.dataset.pmark), pm.dataset.to === '1'); return; }
+    const pc = e.target.closest('[data-pcheck]');
+    if (pc) { printCheckoff(Number(pc.dataset.pcheck)); return; }
     const pl = e.target.closest('[data-pload]');
     if (pl) { printInvoices(V.pr.filter(x => (x.load ? x.load.load_nbr : '—') === pl.dataset.pload).map(x => x.nbr)); return; }
     const b = e.target.closest('[data-act]');
@@ -966,6 +987,7 @@
   });
   document.getElementById('app').addEventListener('change', e => {
     const t = e.target;
+    if (t.id === 'pcopies') { try { localStorage.setItem('dfl_invoice_copies', t.value); } catch (x) {} return; }
     if (t.dataset.lnote !== undefined) { const id = Number(t.dataset.load); if (!V.notes.has(id)) V.notes.set(id, new Map()); V.notes.get(id).set(t.dataset.lnote, t.value.trim()); return; }
     if (t.dataset.lfinal !== undefined) {
       const l = V.pend.find(x => x.id === Number(t.dataset.load));
