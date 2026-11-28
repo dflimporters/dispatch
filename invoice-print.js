@@ -4,7 +4,8 @@
  *   InvoicePrint.pages(inv, opts)  -> [html, ...]          one string per 8.5in x 11in sheet
  *   InvoicePrint.show(pages)       -> adds body.printing, fills #printWrap, calls window.print()
  *
- * opts.reprint = { n: 2 }   marks every sheet REPRINT 2 (header tag + diagonal watermark). First prints pass no reprint.
+ * opts.reprint = { n: 2 }   marks every sheet REPRINT 2 (header tag; the diagonal watermark is switched off for now). First prints pass no reprint.
+ * opts.copies = 2         each invoice's sheets repeated N times in a row (1,1 then 2,2), default 1. Leave the print dialog at 1 copy.
  * opts.slip = true          DELIVERY SLIP instead of a tax invoice: same layout, no prices, tax or totals (donation / promotion orders)
  * opts.logo              logo URL, default 'assets/dfl-logo-color.png' (relative to the host page)
  *
@@ -227,7 +228,7 @@
     }).join('');
     const foot = last ? `<div class="ip-foot"><div class="ip-fl"><p>${esc(DISCLAIMER)}</p><p>RECEIVED IN GOOD CONDITION BY:</p><div class="ip-sig">CUSTOMER NAME:_____________ SIGNATURE:_________________</div><div class="ip-sig" style="margin-top:4pt">TRUCKER NAME: ________________ SIGNATURE:____________________</div></div>`
       + (slip ? '</div>' : `<div class="ip-tot"><div><span>Sales</span><span>${money(inv.sales_total)}</span></div><div><span>Discount:</span><span>${money(inv.discount_total)}</span></div><div><span>Tax Total:</span><span>${money(inv.tax_total)}</span></div><div><span>Total</span><span>${money(inv.total)}</span></div></div></div>`) : '';
-    return `<div class="ip-sheet${slip ? ' ip-sl' : ''}">${watermark(opts.logo)}${rp ? `<div class="ip-rwm">REPRINT ${rp}</div>` : ''}<div class="ip-in">`
+    return `<div class="ip-sheet${slip ? ' ip-sl' : ''}">${watermark(opts.logo)}${/* diagonal REPRINT watermark switched off for now; the REPRINT tag in the header stays */''}<div class="ip-in">`
       + `<div class="ip-head"><div class="ip-co"><img src="${esc(opts.logo)}" alt="DFL">${COMPANY.map(t => `<div>${esc(t)}</div>`).join('')}</div>`
       + `<div class="ip-hr"><div class="ip-title"><b>${slip ? 'DELIVERY SLIP' : 'TAX INVOICE'}</b>${slip ? '' : esc(GCT_REF)}${rp ? `<span class="ip-rp">REPRINT ${rp}</span>` : ''}</div>`
       + `<div class="ip-meta"><div><span>${slip ? 'Invoice Ref.:' : 'Invoice No.:'}</span><span>${esc(inv.ref)}</span></div><div><span>Date:</span><span>${esc(niceDate(inv.date))}</span></div>${slip ? '' : `<div><span>Due Date:</span><span>${esc(niceDate(inv.due_date))}</span></div>`}<div><span>Customer ID:</span><span>${esc(inv.customer_id)}</span></div><div><span>Currency:</span><span>${esc(cur)}</span></div></div></div></div>`
@@ -245,16 +246,22 @@
     injectCss();
     try { new Image().src = opts.logo; } catch (e) {}
     const sets = paginate((inv.lines || []).map(prepLine));
-    return sets.map((rows, i) => sheet(inv, rows, i, sets.length, opts));
+    const one = sets.map((rows, i) => sheet(inv, rows, i, sets.length, opts));
+    // Copies come out one invoice at a time (all of invoice A's copies, then B's) so the printer's own collate setting never matters.
+    const n = Math.max(1, Math.min(9, parseInt(opts.copies, 10) || 1));
+    return Array.from({ length: n }, () => one).flat();
   }
 
   // Fill #printWrap, switch the page to print mode, print, then restore. Same flow as invoicing.html's showSheets.
-  function show(pgs) {
+  // opts.margin = '12mm' overrides the zero page margin for this print (the check-off sheets have no margin of their own).
+  function show(pgs, opts) {
     injectCss();
     const w = document.getElementById('printWrap');
     w.innerHTML = pgs.join('');
     document.body.classList.add('printing');
-    const done = () => { document.body.classList.remove('printing'); w.innerHTML = ''; window.removeEventListener('afterprint', done); };
+    let mst = null;
+    if (opts && opts.margin) { mst = document.createElement('style'); mst.textContent = '@media print { @page { size:letter; margin:' + opts.margin + '; } }'; document.head.appendChild(mst); }
+    const done = () => { document.body.classList.remove('printing'); w.innerHTML = ''; if (mst) mst.remove(); window.removeEventListener('afterprint', done); };
     window.addEventListener('afterprint', done);
     // Print only once the logo / watermark images have loaded (they are the same file, so this is quick). Printing
     // straight away can send the sheets to the printer with no logo and no watermark. 5s cap so a missing image
