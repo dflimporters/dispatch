@@ -509,7 +509,7 @@
           <label><input type="checkbox" data-pgrp="${esc(k)}" ${allOn ? 'checked' : ''}> ${g.load ? `<span class="lnbr">${esc(k)}</span>` : 'Not on a load'}</label>
           ${g.load ? `${waveTag(g.load.wave)} <b>${esc(g.load.truck_type || '')}</b> <span class="target">${esc(g.load.ship_via || '')}</span>` : ''}
           <span class="muted">${plural(g.rows.length, 'invoice')}${nUn ? ` · ${nUn} not printed` : ' · all printed'}</span>
-          <span class="gval">${g.load ? (V.marks.has(g.load.id) ? `<span class="muted">Marked printed</span> <button class="btn small" data-pmark="${g.load.id}" data-to="0" ${V.pbusy ? 'disabled' : ''}>Undo</button>` : `<button class="btn small" data-pmark="${g.load.id}" data-to="1" ${V.pbusy ? 'disabled' : ''} title="Printed from Acumatica? Hide this load from the list">Mark printed</button>`) : ''} ${g.load ? `<button class="btn small" data-pcheck="${g.load.id}" ${V.pbusy ? 'disabled' : ''} title="Trucker check-off sheets for this load: the summary, then the item-by-item detail">Check-off sheets</button>` : ''} <button class="btn small" data-pload="${esc(k)}" ${V.pbusy ? 'disabled' : ''}>Print load</button></span></div>
+          <span class="gval">${g.load ? (V.marks.has(g.load.id) ? `<span class="muted">Marked printed</span> <button class="btn small" data-pmark="${g.load.id}" data-to="0" ${V.pbusy ? 'disabled' : ''}>Undo</button>` : `<button class="btn small" data-pmark="${g.load.id}" data-to="1" ${V.pbusy ? 'disabled' : ''} title="Printed from Acumatica? Hide this load from the list">Mark printed</button>`) : ''} ${g.load ? `<button class="btn small" data-pcheck="${g.load.id}" ${V.pbusy ? 'disabled' : ''} title="Trucker check-off sheets for this load: the item-by-item detail, then the summary">Check-off sheets</button>` : ''} <button class="btn small" data-pload="${esc(k)}" ${V.pbusy ? 'disabled' : ''}>Print load</button></span></div>
           <table class="inv"><thead><tr><th class="cb"></th><th>Invoice</th><th>Shipment</th><th>Customer</th><th class="r">Value</th><th>Print</th></tr></thead><tbody>
           ${g.rows.map(x => `<tr class="${V.psel.has(x.nbr) ? 'sel' : ''}"><td class="cb"><input type="checkbox" data-pship="${esc(x.nbr)}" ${V.psel.has(x.nbr) ? 'checked' : ''} aria-label="Select ${esc(x.nbr)} to print"></td>
             <td class="num">${x.inv ? esc(x.inv.reference_number) : '<span class="muted" title="Not synced from Acumatica yet">pending</span>'}</td><td class="num">${esc(x.nbr)}</td>
@@ -622,7 +622,7 @@
     finally { V.pbusy = false; await refresh(); }
   }
 
-  // Trucker check-off: summary then detailed, in one print. Same sheets as the Load sheets page.
+  // Trucker check-off: detailed then summary, in one print. Same sheets as the Load sheets page.
   async function printCheckoff(loadId) {
     if (V.pbusy) return;
     V.pbusy = true; renderPrintPanel();
@@ -630,8 +630,8 @@
       const r = await CheckoffPrint.fetch(loadId);
       if (!r) return;
       InvoicePrint.show([
-        `<div style="break-after:page">${CheckoffPrint.summaryHtml(r.data, r.chg)}</div>`,
-        CheckoffPrint.detailHtml(r.data, r.chg),
+        `<div style="break-after:page">${CheckoffPrint.detailHtml(r.data, r.chg)}</div>`,
+        CheckoffPrint.summaryHtml(r.data, r.chg),
       ], { margin: '12mm' });
     } catch (e) { console.error('[invoicing checkoff]', e); toast(errMsg(e), true); }
     finally { V.pbusy = false; renderPrintPanel(); }
