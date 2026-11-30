@@ -46,6 +46,10 @@
   .sumbar .btn { border-color:#fff; font-size:16px; padding:12px 18px; min-height:50px; }
   .item .subnote { grid-column:1 / -1; font-size:13.5px; color:var(--warn-text); background:var(--warn-bg); border-radius:8px; padding:6px 10px; }
   .item.sub { border-left:6px solid #f59e0b; }
+  /* Counted far below what was picked (e.g. 0 of 118): red, with a plain message, until the checker looks again. */
+  .item.zero { border-color:#dc2626; border-left-width:6px; background:#fff7f7; }
+  .item .alert { grid-column:1 / -1; background:#fef2f2; color:#991b1b; border:1px solid #fca5a5; border-radius:8px; padding:8px 10px; font-size:14px; font-weight:600; }
+  .item .acts .btn.none { background:#fff; color:#b91c1c; border-color:#fca5a5; font-size:13px; min-height:40px; margin-left:18px; }
   .item .acts .btn.subbtn { border-color:#f59e0b; color:var(--warn-text); }
   .item .acts .btn.subbtn.on { background:var(--warn-bg); font-weight:700; }
   /* Slide-in form: from the right on a tablet, up from the bottom on a phone. */
@@ -214,24 +218,29 @@
       ${eventList(l.events, 'hist-' + l.id)}`;
   }
 
+  // A count of 0 on an item that was picked (any quantity) is probably a slip, so it is flagged and ticking it asks first.
+  const isSuspect = (x, qty) => qty != null && qty === 0 && x.picked_qty != null && Number(x.picked_qty) > 0;
   function itemRow(l, x, c, locked) {
     const ok = !!(c && c.confirmed), qty = c && c.checked_qty != null ? Number(c.checked_qty) : null;
     const short = qty != null && qty < Number(x.required);
     const fill = x.picked_qty != null ? Number(x.picked_qty) : Number(x.required);
     const dis = locked ? 'disabled' : '';
     const sub = !!(c && c.sub_needed);
+    const sus = isSuspect(x, qty);
     const subBtn = short && !locked ? `<button class="btn small subbtn ${sub ? 'on' : ''}" data-sub="${esc(x.inventory_id)}">${sub ? 'Substitute needed ✎' : 'Needs substitute'}</button>` : '';
-    return `<div class="item ${ok ? 'ok' : ''} ${sub ? 'sub' : ''}" data-item="${esc(x.inventory_id)}">
+    return `<div class="item ${ok && !sus ? 'ok' : ''} ${sus ? 'zero' : ''} ${sub ? 'sub' : ''}" data-item="${esc(x.inventory_id)}">
       <div class="ic"><div class="desc">${esc(x.description || x.inventory_id)}</div>
         <div class="meta">${esc(x.inventory_id)} · ${esc(x.uom || '')} · ${areaName(x.area)} · ${x.picked_qty != null ? `picked ${fmt(x.picked_qty)}` : '<b style="color:var(--warn-text)">not picked</b>'}</div>${custChips((K.cust || new Map()).get(l.id + '|' + x.inventory_id))}</div>
       <div class="need">${fmt(x.required)}<small>on load</small></div>
       <div class="acts">
         <input type="number" inputmode="numeric" enterkeyhint="done" autocomplete="off" min="0" max="${Number(x.required)}" step="1" data-qty value="${qty != null ? qty : ''}" placeholder="Checked" aria-label="Checked quantity for ${esc(x.inventory_id)}" ${dis || (ok ? 'disabled' : '')}>
-        ${ok || locked ? '' : `<button class="btn small" data-fill="${fill}">= ${fmt(fill)}</button><button class="btn small" data-fill="0" aria-label="None here, 0">0</button>`}
+        ${ok || locked ? '' : `<button class="btn small primary" data-fill="${fill}">= ${fmt(fill)}</button>`}
         <label class="tick"><input type="checkbox" data-tick ${ok ? 'checked' : ''} ${dis} aria-label="Line checked for ${esc(x.inventory_id)}"> Checked</label>
+        ${ok || locked ? '' : `<button class="btn small none" data-fill="0" aria-label="None here, count 0">None here</button>`}
         ${subBtn}
         <span class="got">${ok ? `${short ? `<b style="color:var(--warn-text)">Short ${fmt(Number(x.required) - qty)}</b> · ` : ''}${esc(c.checker_name || '')} ${esc(stamp(c.checked_at))}` : ''}</span>
       </div>
+      ${sus ? `<div class="alert">Counted ${fmt(qty)}, but ${fmt(x.picked_qty)} ${Number(x.picked_qty) === 1 ? 'was' : 'were'} picked for this load. Look again in the staging area${ok ? '' : ' before ticking'}.</div>` : ''}
       ${sub ? `<div class="subnote"><b>Substitute needed</b>${c.sub_note ? ' — ' + esc(c.sub_note) : ''}${c.sub_resolved_at ? ' · <b>Completed by Invoicing</b>' : ''}</div>` : ''}
     </div>`;
   }
@@ -393,6 +402,7 @@
       if (!t.checked) { const n = qtyOf(row, line); saveItem(row, n === undefined ? null : n, false); return; }
       const n = qtyOf(row, line);
       if (n == null) { t.checked = false; toast('Enter the checked quantity first (or tap = ' + fmt(line.picked_qty != null ? line.picked_qty : line.required) + ')', true); return; }
+      if (isSuspect(line, n) && !confirm(`${line.description || line.inventory_id}\n\nPicked ${fmt(line.picked_qty)}, you counted ${fmt(n)}.\n\nIs that really all that is here?`)) { t.checked = false; return; }
       saveItem(row, n, true);
     }
   });
