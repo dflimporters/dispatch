@@ -9,8 +9,13 @@
 <title>Admin — Logistics Management System</title>
 <link rel="icon" type="image/png" href="assets/dfl-logo-color.png">
 <!--
-  Admin page (admin role only). Four tabs, each backed by security-definer functions that check
+  Admin page (admin role only). Tabs backed by security-definer functions that check
   the caller is an admin (supabase/migrations/20261027130000_admin_core.sql):
+
+    Overview     live board of every load (stage, age, truck fill, pick/check progress), exceptions,
+                 per-person numbers. admin_overview (20261201120000_admin_overview_spot_checks.sql).
+    Spot checks  count a load physically in the bay, or review its trail at a desk. Batchers see only
+                 that "someone is checking" (no name). admin_spot_*.
 
     Users        who has which dispatch roles, pending invites, invite / change roles / remove.
                  admin_users, admin_set_roles.
@@ -22,11 +27,27 @@
     Sync health  cron jobs, data freshness, recent failed HTTP calls, write queues, items that
                  need attention, and run-now buttons. admin_sync_health, admin_run_sync.
 
-  #users  #audit  #load  #load=ID  #sync
+  #overview  #spot  #spot=ID  #users  #audit  #load  #load=ID  #sync
 -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="common.css">
 <style>
+  .stages { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
+  .stage { flex:1 1 110px; background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:9px 12px; }
+  .stage .n { font-family:'Montserrat','Inter',sans-serif; font-size:22px; font-weight:800; color:var(--navy); font-variant-numeric:tabular-nums; }
+  .stage .t { font-size:12px; color:var(--text-muted); font-weight:500; }
+  .fillbar { height:8px; background:#e2e8f0; border-radius:999px; overflow:hidden; min-width:80px; display:inline-block; vertical-align:middle; }
+  .fillbar i { display:block; height:100%; }
+  .sev-critical td:first-child { box-shadow:inset 3px 0 0 var(--bad); }
+  .sev-warn td:first-child { box-shadow:inset 3px 0 0 var(--warn); }
+  .sev-info td:first-child { box-shadow:inset 3px 0 0 var(--border2); }
+  tr.stuck td { background:var(--warn-bg); }
+  tr.diff td { background:var(--bad-bg); }
+  tr.same td { background:var(--ok-bg); }
+  .cnt { width:90px; text-align:right; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:16px; }
+  .live-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--bad); margin-right:5px; animation:pulse 1.4s infinite; }
+  @keyframes pulse { 50% { opacity:.25; } }
   .tabs { margin-bottom:16px; }
   .panel { padding:16px 18px; margin-bottom:16px; }
   .panel h3 { font-family:'Montserrat','Inter',sans-serif; font-size:14px; font-weight:800; color:var(--navy); margin-bottom:10px; }
@@ -65,7 +86,8 @@
 <script>
   const ADMIN_ROLES = ['admin', 'manager', 'supervisor', 'invoicer', 'batcher', 'clerk', 'picker', 'checker', 'security'];
   const RN = { ...ROLE_NAMES, admin: 'Admin' };
-  const A = { tab: 'users', users: null, editing: null, audit: [], auditDone: false, load: null, hits: null, health: null, busy: false };
+  const A = { tab: 'users', users: null, editing: null, audit: [], auditDone: false, load: null, hits: null, health: null, busy: false,
+              ov: null, ovDate: '', ovEnv: 'live', spotList: [], spotHits: null, spot: null, beatTimer: null, ovTimer: null };
 
   const rpc = async (fn, args) => { const { data, error } = await sb.rpc(fn, args || {}); if (error) throw error; return data; };
   const main = () => document.getElementById('main');
@@ -82,18 +104,23 @@
   // Shell
   // ------------------------------------------------------------------
   // Supervisors get the read-only Load query; everything else is admin only (also enforced in the RPCs).
-  const ALL_TABS = [['users', 'Users'], ['audit', 'Audit log'], ['load', 'Load query'], ['sync', 'Sync health']];
+  const ALL_TABS = [['overview', 'Overview'], ['spot', 'Spot checks'], ['users', 'Users'], ['audit', 'Audit log'], ['load', 'Load query'], ['sync', 'Sync health']];
   const isAdmin = () => D.me.roles.includes('admin');
   const tabList = () => isAdmin() ? ALL_TABS : ALL_TABS.filter(([k]) => k === 'load');
   function tabsHtml() {
     return `<div class="seg tabs" role="tablist">${tabList().map(([k, l]) => `<button role="tab" data-tab="${k}" class="${A.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   }
+  const hashSpotId = () => { const m = /^#spot=(\d+)/.exec(location.hash); return m ? Number(m[1]) : null; };
   async function route() {
     const h = location.hash.replace('#', '').split('=')[0];
     A.tab = tabList().some(([k]) => k === h) ? h : tabList()[0][0];
+    clearInterval(A.beatTimer); clearInterval(A.ovTimer); A.beatTimer = A.ovTimer = null;
+    A.spot = null;
     draw();
     try {
-      if (A.tab === 'users') await loadUsers();
+      if (A.tab === 'overview') { await loadOverview(); A.ovTimer = setInterval(refreshOverview, 30000); }
+      else if (A.tab === 'spot') await loadSpot();
+      else if (A.tab === 'users') await loadUsers();
       else if (A.tab === 'audit') await loadAudit(true);
       else if (A.tab === 'load') { const id = hashLoadId(); if (id) await openLoad(id); }
       else if (A.tab === 'sync') await loadHealth();
@@ -104,10 +131,10 @@
     main().querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { location.hash = b.dataset.tab; });
   }
   function draw() {
-    const body = { users: usersHtml, audit: auditHtml, load: loadHtml, sync: syncHtml }[A.tab]();
+    const body = { overview: overviewHtml, spot: spotHtml, users: usersHtml, audit: auditHtml, load: loadHtml, sync: syncHtml }[A.tab]();
     main().innerHTML = tabsHtml() + body;
     bindTabs();
-    ({ users: bindUsers, audit: bindAudit, load: bindLoad, sync: bindSync })[A.tab]();
+    ({ overview: bindOverview, spot: bindSpot, users: bindUsers, audit: bindAudit, load: bindLoad, sync: bindSync })[A.tab]();
   }
 
   // ------------------------------------------------------------------
@@ -470,6 +497,261 @@
   }
   function bindSync() {
     main().querySelectorAll('[data-run]').forEach(b => b.onclick = () => runSync(b.dataset.run));
+  }
+
+  // ------------------------------------------------------------------
+  // Overview
+  // ------------------------------------------------------------------
+  const STAGES = [['batching', 'Batching'], ['ready', 'With clerk'], ['waiting', 'Awaiting pick'], ['picking', 'Picking'], ['checking', 'Checking'], ['confirming', 'Confirming'], ['done', 'Done']];
+  const STAGE_PILL = { batching: 'info', ready: 'info', waiting: 'done', picking: 'warn', checking: 'warn', confirming: 'warn', done: 'ok' };
+  const STUCK_MIN = { batching: 240, ready: 60, waiting: 180, picking: 180, checking: 90, confirming: 30 };   // same limits as admin_overview
+  const EX_LABEL = { qty_zero: 'Counted 0', qty_lowered: 'Qty lowered', short_pick: 'Short pick', overfull: 'Over capacity', underfull: 'Under-filled',
+                     write_partial: 'Write failed', stuck: 'Stuck', spot_pass: 'Spot check passed', spot_fail: 'Spot check failed',
+                     release: 'Released unchecked', ship_via: 'Trucker changed', reopened: 'Reopened', close_unshipped: 'Closed unshipped' };
+  const minsSince = iso => iso ? Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)) : null;
+  const dur = m => m == null ? '' : m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+  const pctOf = (a, b) => b ? Math.round(100 * a / b) : 0;
+
+  async function loadOverview() {
+    const [ov, sl] = await Promise.all([
+      rpc('admin_overview', { p_env: A.ovEnv, p_date: A.ovDate || null }),
+      rpc('admin_spot_list', { p_env: A.ovEnv, p_days: 14 })]);
+    A.ov = ov; A.spotList = sl;
+  }
+  async function refreshOverview() {   // timer: quiet, and only while nothing is being typed
+    if (A.tab !== 'overview' || document.hidden || A.busy) return;
+    const a = document.activeElement; if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
+    try { await loadOverview(); draw(); } catch (e) { console.warn('[overview]', e); }
+  }
+
+  function fillCell(l) {
+    if (!l.cap) return `<span class="muted">${fmt(l.vol)} vol · ${l.truck_type ? esc(l.truck_type) : 'no truck'}</span>`;
+    const p = pctOf(l.vol, l.cap), col = p > 100 ? 'var(--bad)' : p < 50 ? 'var(--warn)' : 'var(--ok)';
+    return `<span class="fillbar"><i style="width:${Math.min(100, p)}%;background:${col}"></i></span> <b>${p}%</b>
+      <div class="muted" style="font-size:11px">${fmt(l.vol)} / ${fmt(l.cap)} · ${esc(l.truck_type)}</div>`;
+  }
+  function flagsOf(l) {
+    const f = [];
+    if (l.zeroed) f.push(`<span class="pill bad" title="Picked lines the checker counted as 0">0 × ${l.zeroed}</span>`);
+    if (l.lowered) f.push(`<span class="pill warn" title="Lines the checker lowered">↓ ${l.lowered}</span>`);
+    if (l.short_items) f.push(`<span class="pill warn" title="Picked short of the shipments">short ${l.short_items}</span>`);
+    if (l.cap && l.vol > l.cap) f.push('<span class="pill bad">over</span>');
+    if (l.status === 'partial') f.push('<span class="pill bad">write partial</span>');
+    return f.join(' ');
+  }
+  function boardRow(l) {
+    const m = minsSince(l.stage_since), lim = STUCK_MIN[l.stage], stuck = lim && m != null && m > lim;
+    const prog = l.items ? `<span class="bar"><i style="width:${pctOf(l.picked_items, l.items)}%"></i></span> <span class="muted">${l.picked_items}/${l.items} · areas ${l.areas_done}/${l.areas}</span>` : '<span class="muted">—</span>';
+    const sp = l.spot ? (l.spot.live ? '<span class="pill bad"><span class="live-dot"></span>being checked</span>'
+                         : `<a class="pill ${l.spot.outcome === 'fail' ? 'bad' : l.spot.outcome === 'pass' ? 'ok' : 'info'}" href="#spot=${l.spot.id}">spot ${esc(l.spot.outcome || l.spot.status)}</a>`) : '';
+    return `<tr class="${stuck ? 'stuck' : ''}">
+      <td><a class="mono" href="#load=${l.id}"><b>${esc(l.load_nbr)}</b></a><div class="muted" style="font-size:11px">${esc(l.ship_via || '—')}${l.contractor ? ' · ' + esc(l.contractor) : ''}</div></td>
+      <td><span class="pill ${STAGE_PILL[l.stage]}">${esc((STAGES.find(s => s[0] === l.stage) || [, l.stage])[1])}</span>
+          ${l.stage === 'done' ? '' : `<div class="muted" style="font-size:11px${stuck ? ';color:var(--warn-text);font-weight:600' : ''}">${esc(dur(m))}${stuck ? ' ⚠' : ''}</div>`}</td>
+      <td>${fillCell(l)}</td>
+      <td class="num">${l.drops}<span class="muted"> drop${l.drops === 1 ? '' : 's'}</span><div class="muted" style="font-size:11px">${l.ships} shipment${l.ships === 1 ? '' : 's'}</div></td>
+      <td>${prog}</td>
+      <td class="hide-m">${l.pickers.length ? esc(l.pickers.join(', ')) : '<span class="muted">—</span>'}</td>
+      <td class="hide-m">${l.checker ? esc(l.checker) : '<span class="muted">—</span>'}</td>
+      <td class="hide-m">${l.batcher ? esc(l.batcher) : '<span class="muted">—</span>'}</td>
+      <td>${flagsOf(l)} ${sp}</td>
+      <td class="act">${l.status === 'draft' ? '' : `<button class="btn small" data-spot-start="${l.id}" title="Count this load in the bay">Spot check</button>`}</td></tr>`;
+  }
+  const peopleTable = (title, hint, head, rows) => `<div class="card panel"><h3>${title} <span class="muted">${hint}</span></h3>
+    ${rows.length ? `<div class="wrap"><table class="ships"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<div class="empty">Nothing yet.</div>'}</div>`;
+
+  function overviewHtml() {
+    const o = A.ov;
+    const ctl = `<div class="ctl">
+      <label class="field">Loads created on<input class="txt" type="date" id="ov-date" value="${esc(o ? o.date : A.ovDate)}"></label>
+      <label class="field">Environment<select id="ov-env"><option value="live" ${A.ovEnv === 'live' ? 'selected' : ''}>Live</option><option value="test" ${A.ovEnv === 'test' ? 'selected' : ''}>Test</option></select></label>
+      <button class="btn" id="ov-refresh">Refresh</button>
+      <button class="btn primary" id="ov-random" title="Pick a picked, not-yet-spot-checked load at random">Random spot check</button>
+      <span class="muted" style="margin-left:auto">${o ? 'Updated ' + esc(fullStamp(o.generated_at)) + (o.date === o.today ? ' · refreshes every 30 s' : '') : ''}</span></div>`;
+    if (!o) return `<div class="card panel">${ctl}<div class="empty">Loading…</div></div>`;
+    const L = o.loads, by = k => L.filter(l => l.stage === k).length;
+    const crit = o.exceptions.filter(e => e.sev === 'critical').length;
+    const spotToday = A.spotList.filter(s => s.status === 'done' && (s.finished_at || '').slice(0, 10) === o.date);
+    const avgFill = (() => { const f = L.filter(l => l.cap > 0 && l.status !== 'draft'); return f.length ? Math.round(f.reduce((t, l) => t + 100 * l.vol / l.cap, 0) / f.length) : null; })();
+    return `<div class="card panel">${ctl}
+      <div class="stages">${STAGES.map(([k, t]) => `<div class="stage"><div class="n">${by(k)}</div><div class="t">${t}</div></div>`).join('')}
+        <div class="stage"><div class="n" style="color:${crit ? 'var(--bad)' : 'var(--navy)'}">${o.exceptions.length}</div><div class="t">Exceptions${crit ? ` (${crit} critical)` : ''}</div></div>
+        <div class="stage"><div class="n">${avgFill == null ? '—' : avgFill + '%'}</div><div class="t">Avg truck fill</div></div>
+        <div class="stage"><div class="n">${spotToday.length}</div><div class="t">Spot checks${spotToday.some(s => s.outcome === 'fail') ? ' · ' + spotToday.filter(s => s.outcome === 'fail').length + ' failed' : ''}</div></div>
+      </div>
+      ${o.spot_open.length ? `<div class="warnbox info">${o.spot_open.map(s => `<span class="live-dot"></span>${esc(s.by || 'An admin')} is spot-checking <a class="mono" href="#spot=${s.id}">${esc(s.load_nbr)}</a>`).join(' · ')}</div>` : ''}
+      <h3>Loads <span class="muted">— ${L.length} on this list; amber = in a stage longer than usual</span></h3>
+      ${L.length ? `<div class="wrap"><table class="ships"><thead><tr><th>Load</th><th>Stage</th><th>Truck fill</th><th>Drops</th><th>Picking</th><th class="hide-m">Pickers</th><th class="hide-m">Checker</th><th class="hide-m">Batcher</th><th>Flags</th><th></th></tr></thead>
+        <tbody>${L.map(boardRow).join('')}</tbody></table></div>` : '<div class="empty">No loads for this day.</div>'}</div>
+      <div class="card panel"><h3>Exceptions <span class="muted">— what to look at first</span></h3>
+        ${o.exceptions.length ? `<div class="wrap"><table class="ships"><thead><tr><th>What</th><th>Load</th><th>Detail</th><th>When</th></tr></thead><tbody>
+          ${o.exceptions.map(e => `<tr class="sev-${e.sev}"><td><b>${esc(EX_LABEL[e.kind] || e.kind)}</b></td>
+            <td><a class="mono" href="#load=${e.load_id}">${esc(e.load_nbr || '')}</a></td><td>${esc(e.detail || '')}</td><td class="mono">${e.at ? esc(fullStamp(e.at)) : ''}</td></tr>`).join('')}</tbody></table></div>`
+        : '<div class="empty">Nothing flagged.</div>'}</div>
+      <div class="grid2">
+        ${peopleTable('Pickers', '— this list', ['Name', 'Lines', 'Loads', 'First', 'Last'], o.pickers.map(p => [esc(p.name), p.lines, p.loads, esc(stamp(p.first)), esc(stamp(p.last))]))}
+        ${peopleTable('Checkers', '— loads finished', ['Name', 'Loads', 'Lines', 'Lowered', 'Counted 0'], o.checkers.map(p => [esc(p.name), p.loads, p.lines, p.lowered || 0, p.zeroed ? `<b style="color:var(--bad)">${p.zeroed}</b>` : 0]))}
+        ${peopleTable('Batchers', '— loads built', ['Name', 'Loads', 'Avg fill', 'Over', 'Under 50%'], o.batchers.map(p => [esc(p.name), p.loads, p.avg_fill == null ? '—' : p.avg_fill + '%', p.overfull ? `<b style="color:var(--bad)">${p.overfull}</b>` : 0, p.underfull || 0]))}
+        ${peopleTable('Spot-check results', '— last 30 days, by who picked / checked the load', ['Name', 'Role', 'Checked', 'Failed'], o.spot_people.map(p => [esc(p.name), esc(p.role), p.checks, p.fails ? `<b style="color:var(--bad)">${p.fails}</b>` : 0]))}
+      </div>`;
+  }
+  async function startSpot(loadId, kind) {
+    if (A.busy) return; A.busy = true;
+    try { const id = await rpc('admin_spot_start', { p_load_id: Number(loadId), p_kind: kind || 'bay' }); A.busy = false; location.hash = 'spot=' + id; return; }
+    catch (e) { toast(errMsg(e), true); }
+    A.busy = false;
+  }
+  function bindOverview() {
+    const m = main();
+    const reload = async () => { try { await loadOverview(); } catch (e) { toast(errMsg(e), true); } draw(); };
+    const d = m.querySelector('#ov-date'); if (d) d.onchange = () => { A.ovDate = d.value; reload(); };
+    const e = m.querySelector('#ov-env'); if (e) e.onchange = () => { A.ovEnv = e.value; reload(); };
+    const r = m.querySelector('#ov-refresh'); if (r) r.onclick = reload;
+    const rd = m.querySelector('#ov-random'); if (rd) rd.onclick = async () => {
+      try { const id = await rpc('admin_spot_random', { p_env: A.ovEnv }); if (!id) { toast('No picked load is waiting for a spot check'); return; } await startSpot(id, 'bay'); }
+      catch (x) { toast(errMsg(x), true); }
+    };
+    m.querySelectorAll('[data-spot-start]').forEach(b => b.onclick = () => startSpot(b.dataset.spotStart, 'bay'));
+  }
+
+  // ------------------------------------------------------------------
+  // Spot checks
+  // ------------------------------------------------------------------
+  async function loadSpot() {
+    const id = hashSpotId();
+    if (id) {
+      A.spot = await rpc('admin_spot_get', { p_id: id });
+      if (A.spot.check.status === 'open') A.beatTimer = setInterval(() => rpc('admin_spot_beat', { p_id: id }).catch(() => {}), 30000);
+    } else { A.spot = null; A.spotList = await rpc('admin_spot_list', { p_env: A.ovEnv, p_days: 30 }); }
+  }
+  const outcomePill = s => s.status === 'open' ? '<span class="pill warn">in progress</span>' : s.status === 'cancelled' ? '<span class="pill done">cancelled</span>'
+    : `<span class="pill ${s.outcome === 'pass' ? 'ok' : 'bad'}">${esc(s.outcome)}</span>`;
+  function spotHtml() {
+    return A.spot ? spotDetailHtml(A.spot) : spotListHtml();
+  }
+  function spotListHtml() {
+    const list = A.spotList;
+    return `<div class="card panel"><div class="ctl">
+        <label class="field">Load, shipment or order number<input class="txt" id="sq" placeholder="e.g. L-1201-AM-03" autocomplete="off"></label>
+        <button class="btn" id="sq-go">Find</button>
+        <button class="btn primary" id="sq-random">Random spot check</button></div>
+      ${A.spotHits ? (A.spotHits.length ? `<div class="hits">${A.spotHits.map(h => `<div class="hit" style="cursor:default"><b class="mono">${esc(h.load_nbr)}</b>${statusPill(h.status)}<span>${esc(h.ship_via || '—')}</span>
+          <span style="margin-left:auto;display:flex;gap:6px"><button class="btn small primary" data-start="${h.id}" data-kind="bay">Count in bay</button><button class="btn small" data-start="${h.id}" data-kind="desk">Desk review</button></span></div>`).join('')}</div>` : '<div class="empty">No load matches.</div>') : ''}
+    </div>
+    <div class="card panel"><h3>Recent spot checks <span class="muted">— last 30 days · batchers only ever see "a check is in progress", never who</span></h3>
+      ${list.length ? `<div class="wrap"><table class="ships"><thead><tr><th>Load</th><th>Type</th><th>Result</th><th>Differences</th><th>Picked by</th><th>Checked by</th><th>By</th><th>When</th></tr></thead><tbody>
+        ${list.map(s => `<tr><td><a class="mono" href="#spot=${s.id}"><b>${esc(s.load_nbr)}</b></a></td><td>${s.kind === 'bay' ? 'Bay count' : 'Desk review'}</td><td>${outcomePill(s)}</td>
+          <td>${s.status === 'cancelled' ? '' : `${s.differ} of ${s.lines}${s.uncounted ? ` · ${s.uncounted} not counted` : ''}`}</td>
+          <td>${esc((s.pickers || []).join(', ')) || '—'}</td><td>${esc(s.checker || '—')}</td><td>${esc(s.by || '')}</td><td class="mono">${esc(fullStamp(s.started_at))}</td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="empty">No spot checks yet.</div>'}</div>`;
+  }
+  const diffOf = x => x.counted == null ? null : Number(x.counted) - Number(x.expected);
+  function spotRow(x) {
+    const open = A.spot.check.status === 'open', dv = diffOf(x);
+    return `<tr data-inv="${esc(x.inventory_id)}" class="${dv == null ? '' : dv === 0 ? 'same' : 'diff'}">
+      <td><b class="mono">${esc(x.inventory_id)}</b>${x.extra ? ' <span class="pill warn">not on list</span>' : ''}<div class="muted" style="font-size:11px">${esc(x.description || '')}</div></td>
+      <td class="num">${x.extra ? '—' : fmt(x.required)}</td><td class="num">${x.picked == null ? '—' : fmt(x.picked)}</td><td class="num">${x.checked == null ? '—' : fmt(x.checked)}</td>
+      <td class="num"><b>${fmt(x.expected)}</b></td>
+      <td>${open ? `<input class="txt cnt" type="number" min="0" step="any" inputmode="decimal" data-count value="${x.counted == null ? '' : x.counted}" placeholder="count">
+          <button class="btn small" data-eq title="Same as expected">=</button>` : (x.counted == null ? '—' : fmt(x.counted))}</td>
+      <td class="num" data-diff>${dv == null ? '' : dv === 0 ? '✓' : `<b style="color:var(--bad)">${dv > 0 ? '+' : ''}${dv}</b>`}</td>
+      <td>${open ? `<input class="txt" data-note value="${esc(x.note || '')}" placeholder="note" style="min-width:110px">` : esc(x.note || '')}</td></tr>`;
+  }
+  function spotSummary() {
+    const ls = A.spot.lines, counted = ls.filter(x => x.counted != null).length, bad = ls.filter(x => x.counted != null && diffOf(x) !== 0).length;
+    return `${counted} of ${ls.length} counted · <b style="color:${bad ? 'var(--bad)' : 'var(--ok-text)'}">${bad} difference${bad === 1 ? '' : 's'}</b>`;
+  }
+  function spotDetailHtml(s) {
+    const c = s.check, l = s.load, open = c.status === 'open';
+    return `<div class="card panel">
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+          <a href="#spot" class="btn small">← All spot checks</a>
+          <h3 style="margin:0;font-size:17px" class="mono">${esc(c.load_nbr)}</h3> ${outcomePill(c)}
+          <span class="pill info">${c.kind === 'bay' ? 'Bay count' : 'Desk review'}</span>
+          <a class="btn small" href="#load=${c.load_id}" style="margin-left:auto">Open load</a></div>
+        <div class="kv">
+          <div><small>Started</small>${esc(fullStamp(c.started_at))} · ${esc(c.started_name || '')}</div>
+          <div><small>Truck / trucker</small>${esc(l.truck_type || '—')} · ${esc(l.ship_via || '—')}${l.contractor ? ' · ' + esc(l.contractor) : ''}</div>
+          <div><small>Picked by</small>${s.pickers.length ? esc(s.pickers.join(', ')) : '—'}</div>
+          <div><small>Checked by</small>${esc(l.checker_done_name || '—')}${l.checker_done_at ? ' · ' + esc(stamp(l.checker_done_at)) : ''}</div>
+          <div><small>Load status</small>${esc(l.status)}${l.check_status ? ' · check ' + esc(l.check_status) : ''}</div></div>
+        ${open ? `<div class="warnbox info">${c.kind === 'bay' ? 'Count what is physically on the load and type it in. ' : 'Review the trail below. '}Batchers see that a check is in progress on this load, but not who is doing it. Nothing here changes the load.</div>` : ''}
+        ${c.note ? `<div class="warnbox">${esc(c.note)}</div>` : ''}
+      </div>
+      <div class="card panel"><h3>Trail <span class="muted">— required → picked → checked → what is really there</span> <span id="sp-sum" style="float:right;font-weight:500">${spotSummary()}</span></h3>
+        <div class="wrap"><table class="ships"><thead><tr><th>Item</th><th>On shipments</th><th>Picked</th><th>Checked</th><th>Expected</th><th>Counted</th><th>Diff</th><th>Note</th></tr></thead>
+          <tbody id="sp-rows">${s.lines.map(spotRow).join('')}</tbody></table></div>
+        ${open ? `<div class="ctl" style="margin-top:14px">
+            <label class="field">Item not on the list<input class="txt" id="x-inv" placeholder="Inventory ID"></label>
+            <label class="field" style="min-width:90px">Qty<input class="txt" id="x-qty" type="number" min="0" step="any" style="width:90px"></label>
+            <button class="btn" id="x-add">Add</button></div>
+          <label class="field" style="margin-top:10px">Finding / note<textarea class="txt" id="sp-note" rows="2" placeholder="Optional"></textarea></label>
+          <div class="ctl" style="margin-top:10px">
+            ${c.kind === 'bay' ? '<button class="btn primary" id="sp-finish">Finish check</button>'
+              : '<button class="btn primary" id="sp-pass">Looks right (pass)</button><button class="btn danger" id="sp-fail">Problem found (fail)</button>'}
+            <button class="btn" id="sp-cancel" style="margin-left:auto">Cancel check</button></div>` : ''}
+      </div>`;
+  }
+  function bindSpot() {
+    const m = main();
+    if (!A.spot) {
+      const go = async () => { const q = m.querySelector('#sq').value.trim(); try { A.spotHits = q ? await rpc('admin_load_find', { p_q: q }) : null; } catch (e) { toast(errMsg(e), true); } draw(); };
+      m.querySelector('#sq-go').onclick = go; m.querySelector('#sq').onkeydown = e => { if (e.key === 'Enter') go(); };
+      m.querySelector('#sq-random').onclick = async () => {
+        try { const id = await rpc('admin_spot_random', { p_env: A.ovEnv }); if (!id) { toast('No picked load is waiting for a spot check'); return; } await startSpot(id, 'bay'); } catch (e) { toast(errMsg(e), true); }
+      };
+      m.querySelectorAll('[data-start]').forEach(b => b.onclick = () => startSpot(b.dataset.start, b.dataset.kind));
+      return;
+    }
+    const s = A.spot, id = s.check.id;
+    const refreshRow = tr => {
+      const x = s.lines.find(y => y.inventory_id === tr.dataset.inv); if (!x) return;
+      const dv = diffOf(x);
+      tr.className = dv == null ? '' : dv === 0 ? 'same' : 'diff';
+      tr.querySelector('[data-diff]').innerHTML = dv == null ? '' : dv === 0 ? '✓' : `<b style="color:var(--bad)">${dv > 0 ? '+' : ''}${dv}</b>`;
+      m.querySelector('#sp-sum').innerHTML = spotSummary();
+    };
+    const save = async tr => {
+      const x = s.lines.find(y => y.inventory_id === tr.dataset.inv); if (!x) return;
+      const raw = tr.querySelector('[data-count]').value.trim();
+      if (raw === '') { return; }   // clearing a count is not supported; type 0 if there are none
+      const n = Number(raw); if (!(n >= 0)) { toast('Enter 0 or more', true); return; }
+      const note = tr.querySelector('[data-note]').value;
+      try { await rpc('admin_spot_count', { p_id: id, p_inventory_id: x.inventory_id, p_counted: n, p_note: note }); x.counted = n; x.note = note; refreshRow(tr); }
+      catch (e) { toast(errMsg(e), true); }
+    };
+    m.querySelectorAll('#sp-rows tr').forEach(tr => {
+      const cnt = tr.querySelector('[data-count]'); if (!cnt) return;
+      cnt.onchange = () => save(tr);
+      tr.querySelector('[data-note]').onchange = () => { if (cnt.value.trim() !== '') save(tr); };
+      tr.querySelector('[data-eq]').onclick = () => { cnt.value = s.lines.find(y => y.inventory_id === tr.dataset.inv).expected; save(tr); };
+    });
+    const add = m.querySelector('#x-add');
+    if (add) add.onclick = async () => {
+      const inv = m.querySelector('#x-inv').value.trim(), q = Number(m.querySelector('#x-qty').value);
+      if (!inv || !(q >= 0) || m.querySelector('#x-qty').value === '') { toast('Item and qty needed', true); return; }
+      try { await rpc('admin_spot_add_line', { p_id: id, p_inventory_id: inv, p_description: null, p_counted: q }); A.spot = await rpc('admin_spot_get', { p_id: id }); draw(); }
+      catch (e) { toast(errMsg(e), true); }
+    };
+    const finish = async outcome => {
+      const note = m.querySelector('#sp-note').value;
+      try {
+        let r;
+        try { r = await rpc('admin_spot_finish', { p_id: id, p_outcome: outcome, p_note: note }); }
+        catch (e) {
+          if (!/not counted yet/.test(errMsg(e))) throw e;
+          if (!confirm(errMsg(e) + '.\nFinish anyway?')) return;
+          const bad = s.lines.some(x => x.counted != null && diffOf(x) !== 0);
+          r = await rpc('admin_spot_finish', { p_id: id, p_outcome: bad ? 'fail' : 'pass', p_note: note });
+        }
+        toast('Spot check ' + r.outcome); location.hash = 'spot';
+      } catch (e) { toast(errMsg(e), true); }
+    };
+    const f = m.querySelector('#sp-finish'); if (f) f.onclick = () => finish(null);
+    const p = m.querySelector('#sp-pass'); if (p) p.onclick = () => finish('pass');
+    const x = m.querySelector('#sp-fail'); if (x) x.onclick = () => finish('fail');
+    const cn = m.querySelector('#sp-cancel');
+    if (cn) cn.onclick = async () => { if (!confirm('Cancel this spot check? Nothing is recorded against the load.')) return; try { await rpc('admin_spot_cancel', { p_id: id }); location.hash = 'spot'; } catch (e) { toast(errMsg(e), true); } };
   }
 
   // ------------------------------------------------------------------
