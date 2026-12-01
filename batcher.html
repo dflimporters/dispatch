@@ -29,7 +29,6 @@
 
   .lgrid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; align-items:start; }
   .lgrid .lcard { margin-bottom:0; padding:0; }
-  .audit-tag { display:inline-block; font-size:11.5px; font-weight:600; padding:2px 8px; border-radius:999px; background:var(--warn-bg); color:var(--warn-text); margin-left:6px; }
   .lsum { padding:10px 14px; cursor:pointer; user-select:none; }
   .lsum:hover { background:#f8fafc; border-radius:12px; }
   .lcard.open .lsum:hover { border-radius:12px 12px 0 0; }
@@ -89,28 +88,13 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3" integrity="sha384-dl/4LkSyQ4uEucc48NM6VDZLAjLLq9yMzZ5JLXumBq7Ld33XBof73hseOqPhO89+" crossorigin="anonymous"></script>
 <script src="common.js"></script>
+<script src="audit-tag.js"></script>
 <script>
   const B = { date: jmDate(0), free: [], hasSv: [], loads: [], dates: [], sel: new Set(), sync: null, busy: false, wave: loadWaveFilter('batcher'), tab: loadKindTab(),
     ltab: new Map(),
     drafts: new Map(), returning: new Set(), was: new Map(), poll: null, open: new Set(), seen: new Set(),
-    cycle: null, cycMap: new Map(), cycleOnly: false, ordAt: new Map(), focusOnly: false, audit: new Set() };
+    cycle: null, cycMap: new Map(), cycleOnly: false, ordAt: new Map(), focusOnly: false };
 
-  // A spot check is in progress on this load. Shows THAT, never WHO (an admin is double checking).
-  const AUDIT_TAG = ' <span class="audit-tag" title="Quality check in progress on this load">🔍 Being double-checked</span>';
-  async function pollAudit() {
-    try {
-      const { data, error } = await sb.rpc('dispatch_audit_active');
-      if (error) throw error;
-      const now = new Set((data || []).map(Number));
-      if ([...now].sort().join() === [...B.audit].sort().join()) return;
-      B.audit = now;
-      document.querySelectorAll('.lcard[data-load]').forEach(card => {   // paint in place, don't disturb anything being typed
-        const has = B.audit.has(Number(card.dataset.load)), tag = card.querySelector('.audit-tag');
-        if (has && !tag) card.querySelector('.lnbr')?.insertAdjacentHTML('afterend', AUDIT_TAG);
-        else if (!has && tag) tag.remove();
-      });
-    } catch (e) { console.warn('[audit]', e); }
-  }
 
   // Transfer cycle (transfers.html): the orders that were on the latest transfer list when it was built at the 2pm cut-off.
   // Flag only: shipments not on that list are tagged "not in cycle"; nothing is hidden or blocked (cycleOnly is an optional filter).
@@ -403,7 +387,7 @@
     const fit = bestFit(l.vol, l.drops);
     const tab = curTab(l);
     return `<div class="lcard st-${l.status}" data-load="${l.id}">
-      <div class="lhead"><div><span class="lnbr">${esc(l.load_nbr)}</span>${B.audit.has(l.id) ? AUDIT_TAG : ''}${l.confirm_requested_at || ['confirming', 'confirmed', 'partial'].includes(l.check_status) ? '' : ` <button class="btn small" data-act="renumber" title="Set the real load number">Edit #</button>`} ${loadKindTags(l)}<span class="muted">${esc(l.zones.join(', '))}</span></div>${statusPill(l.status)}</div>
+      <div class="lhead"><div><span class="lnbr" data-aud="${l.id}">${esc(l.load_nbr)}</span>${AuditTag.html(l.id)}${l.confirm_requested_at || ['confirming', 'confirmed', 'partial'].includes(l.check_status) ? '' : ` <button class="btn small" data-act="renumber" title="Set the real load number">Edit #</button>`} ${loadKindTags(l)}<span class="muted">${esc(l.zones.join(', '))}</span></div>${statusPill(l.status)}</div>
       ${l.returned_note && draft ? `<div class="warnbox bad">Sent back by the liaison: ${esc(l.returned_note)}</div>` : ''}
       ${draft ? `<div class="lctl">
           <label class="field">Wave <select data-f="wave">${['AM', 'PM'].map(w => `<option ${w === l.wave ? 'selected' : ''}>${w}</option>`).join('')}</select></label>
@@ -733,7 +717,7 @@
       refresh();
       keepFresh(refresh, () => B.busy || editing() || B.sel.size > 0, ['loads', 'load_shipments', 'load_events']);
       setInterval(() => { if (!B.busy && !editing() && !B.sel.size) refresh(); }, 60 * 1000);
-      pollAudit(); setInterval(() => { if (!document.hidden) pollAudit(); }, 20 * 1000);
+      AuditTag.start();
     },
   });
 </script>

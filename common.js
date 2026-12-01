@@ -553,6 +553,16 @@ function loadMatches(l, q) {
 function searchBox(q) {
   return `<input type="search" id="q" class="searchbox" value="${esc(q)}" placeholder="Search load number, ship via, zone or customer" aria-label="Search loads" autocomplete="off">`;
 }
+// Item search inside one load (checker / picker): matches item code or description, every word must appear.
+function itemSearchBox(q) {
+  return `<input type="search" id="iq" class="searchbox" value="${esc(q)}" placeholder="Find an item" aria-label="Find an item on this load" autocomplete="off" style="flex:1 1 140px;min-width:120px">`;
+}
+function itemMatches(x, q) {
+  const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = (String(x.inventory_id || '') + ' ' + String(x.description || '')).toLowerCase();
+  return words.every(w => hay.includes(w));
+}
 // A full load number typed in the search ("L-1118-...") belongs to a particular day: returns that day (YYYY-MM-DD), else null.
 // The year isn't in the number, so it is the latest year that doesn't put the date in the future.
 function loadNbrDay(q) {

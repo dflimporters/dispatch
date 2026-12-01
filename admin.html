@@ -111,11 +111,24 @@
     return `<div class="seg tabs" role="tablist">${tabList().map(([k, l]) => `<button role="tab" data-tab="${k}" class="${A.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   }
   const hashSpotId = () => { const m = /^#spot=(\d+)/.exec(location.hash); return m ? Number(m[1]) : null; };
+  // Having a load open here counts as reviewing it: the Coordinator and Checker screens show a
+  // "being double-checked" marker (never who). Beats every 30 s; ends when you leave the load or the page.
+  function setReview(id) {
+    if (A.reviewId === id) return;
+    if (A.reviewId) { rpc('admin_review_end', { p_load_id: A.reviewId }).catch(() => {}); clearInterval(A.reviewTimer); }
+    A.reviewId = id || null;
+    if (id) {
+      const beat = () => rpc('admin_review_beat', { p_load_id: id }).catch(e => console.warn('[review]', e));
+      beat(); A.reviewTimer = setInterval(beat, 30000);
+    }
+  }
+  window.addEventListener('pagehide', () => { if (A.reviewId) setReview(null); });
   async function route() {
     const h = location.hash.replace('#', '').split('=')[0];
     A.tab = tabList().some(([k]) => k === h) ? h : tabList()[0][0];
     clearInterval(A.beatTimer); clearInterval(A.ovTimer); A.beatTimer = A.ovTimer = null;
     A.spot = null;
+    setReview(A.tab === 'load' && isAdmin() ? hashLoadId() : null);
     draw();
     try {
       if (A.tab === 'overview') { await loadOverview(); A.ovTimer = setInterval(refreshOverview, 30000); }
@@ -280,19 +293,59 @@
     A.hits = q ? await rpc('admin_load_find', { p_q: q }) : null;
   }
   async function openLoad(id) {
-    A.load = await rpc('admin_load_detail', { p_load_id: id });
+    const [d, ln] = await Promise.all([rpc('admin_load_detail', { p_load_id: id }), rpc('admin_load_lines', { p_load_id: id })]);
+    A.load = d; A.loadLines = ln;
   }
-  function timeline(l, c) {
+  // Picking steps for the timeline: started, each area picked / staged (in time order), complete.
+  function pickSteps(p) {
+    const area = a => a === 0 ? 'Unassigned' : 'area ' + a;
+    const byTime = (a, b) => String(a[1]).localeCompare(String(b[1]));
+    const done = p.areas_done.map(a => ['Picked ' + area(a.area), a.at, a.by || '']).sort(byTime);
+    const staged = p.areas_staged.map(a => ['Staged ' + area(a.area), a.at, a.by || '']).sort(byTime);
+    const all = p.items > 0 && p.picked_items >= p.items;
+    return [['Picking started', A.loadLines && A.loadLines.first_pick_at, ''], ...done, ...staged,
+            ['Picking complete', all ? p.last_pick_at : null, all ? plural(p.items, 'item') : '']];
+  }
+  function timeline(l, c, p) {
     const steps = [
       ['Created', l.created_at, ''], ['Sent to liaison', l.sent_at, ''], ['Trucker confirmed', l.confirmed_at, ''],
       ['Written to Acumatica', l.applied_at, l.status === 'partial' ? 'partly' : ''],
+      ...(p ? pickSteps(p) : []),
       ['Checker finished', l.checker_done_at, l.checker_done_name || ''], ['Confirmed in Acumatica', l.check_status === 'confirmed' ? l.checked_at : null, ''],
       ['Driver claimed', c && c.claimed_at, c && c.claimed_name || ''], ['Delivering', c && c.delivering_at, ''],
       ['Delivered', c && c.completed_at, ''], ['Closed', l.closed_at || (c && c.closed_at), l.closed_reason || ''],
     ];
     return `<ul class="tl">${steps.map(([n, at, who]) => `<li class="${at ? '' : 'pending'}">${esc(n)}${at ? `<span>${esc(fullStamp(at))}${who ? ' · ' + esc(who) : ''}</span>` : ''}</li>`).join('')}</ul>`;
   }
-  const resultPillA = (r, d) => !r ? '<span class="muted">—</span>' :
+  // Every line of every shipment on the load: what was on it, what the picker recorded for that item
+  // (picking is per item across the whole load, so the number repeats for the same item on several
+  // shipments) and what the checker confirmed for this line.
+  function shipLinesHtml(d) {
+    const lines = (A.loadLines && A.loadLines.lines) || [];
+    if (!lines.length) return '<div class="card panel"><h3>Shipment lines</h3><div class="muted">No lines synced for these shipments.</div></div>';
+    const need = new Map();   // item -> total wanted on the load, to judge the picked number
+    lines.filter(x => !x.gone).forEach(x => need.set(x.inventory_id, (need.get(x.inventory_id) || 0) + Number(x.qty || 0)));
+    const info = new Map(d.shipments.map(s => [s.shipment_nbr, s]));
+    const groups = [...new Set(lines.map(x => x.shipment_nbr))];
+    const row = x => {
+      const total = need.get(x.inventory_id) || 0, pk = x.picked == null ? null : Number(x.picked), ck = x.checked == null ? null : Number(x.checked), q = Number(x.qty || 0);
+      const flag = [];
+      if (x.gone) flag.push('<span class="pill bad">shipment gone</span>');
+      if (pk != null && !x.gone && pk < total) flag.push(`<span class="pill warn">picked short (${fmt(pk)} of ${fmt(total)})</span>`);
+      if (pk != null && !x.gone && pk > total) flag.push(`<span class="pill warn">picked over (${fmt(pk)} of ${fmt(total)})</span>`);
+      if (ck != null && ck === 0 && q > 0) flag.push('<span class="pill bad">checker counted 0</span>');
+      else if (ck != null && ck < q) flag.push('<span class="pill warn">lowered</span>');
+      return `<tr class="${x.gone ? 'diff' : ''}"><td><b class="mono">${esc(x.inventory_id)}</b><div class="muted" style="font-size:11px">${esc(x.description || '')}</div></td>
+        <td class="num">${x.area === 0 ? '—' : x.area}</td><td class="num">${fmt(x.ordered)}</td><td class="num"><b>${fmt(q)}</b> <span class="muted">${esc(x.uom || '')}</span></td>
+        <td class="num">${pk == null ? '<span class="muted">—</span>' : fmt(pk)}${x.picked_by ? `<div class="muted" style="font-size:11px">${esc(x.picked_by)} · ${esc(stamp(x.picked_at))}</div>` : ''}${x.pick_note ? `<div class="muted" style="font-size:11px">“${esc(x.pick_note)}”</div>` : ''}</td>
+        <td class="num">${ck == null ? '<span class="muted">—</span>' : fmt(ck)}</td><td>${flag.join(' ')}</td></tr>`;
+    };
+    return `<div class="card panel"><h3>Shipment lines <span class="muted">— ${plural(lines.length, 'line')} · picked is per item for the whole load</span></h3>
+      ${groups.map(n => { const s = info.get(n) || {}, ls = lines.filter(x => x.shipment_nbr === n);
+        return `<div style="margin:10px 0 4px"><b class="mono">${esc(n)}</b> <span class="muted">${esc(s.customer_name || '')} · order ${esc(s.order_nbr || '—')} · ${esc(s.status || '')}</span></div>
+          <div class="wrap"><table class="ships"><thead><tr><th>Item</th><th>Area</th><th>Ordered</th><th>On shipment</th><th>Picked</th><th>Checked</th><th></th></tr></thead><tbody>${ls.map(row).join('')}</tbody></table></div>`; }).join('')}</div>`;
+  }
+  const resultPillA = (r, d) => !r ?'<span class="muted">—</span>' :
     `<span class="pill ${{ applied: 'ok', confirmed: 'ok', refused: 'warn', failed: 'bad', skipped: 'done' }[r] || 'info'}" title="${esc(d || '')}">${esc(r)}</span>`;
   // Cancel shipment: admin or supervisor only; only On Hold / Open shipments (Acumatica won't delete a confirmed one) on a
   // load that isn't confirmed or being confirmed. The server (dispatch-acu cancel_shipment) checks all of this again.
@@ -325,7 +378,7 @@
         ${l.sheet_stale_at ? '<div class="warnbox">The printed load sheet is out of date (trucker or shipments changed). Reprint it.</div>' : ''}
       </div>
       <div class="card panel" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px">
-        <div><h3>Timeline</h3>${timeline(l, claim)}</div>
+        <div><h3>Timeline</h3>${timeline(l, claim, p)}</div>
         <div><h3>Picking</h3>
           <div class="kv" style="grid-template-columns:1fr 1fr">
             <div><small>Items picked</small>${p.picked_items} of ${p.items}</div>
@@ -357,6 +410,7 @@
             <td>${resultPillA(s.check_result, s.check_detail)}${s.check_detail ? `<div class="muted">${esc(s.check_detail)}</div>` : ''}</td>
             <td>${canCancelShip(l, s) ? `<button class="btn small danger" data-cancel-ship="${esc(s.shipment_nbr)}" title="Acumatica can't cancel a shipment, so this deletes it there and tells the warehouse what to take back">Cancel shipment</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div></div>
+      ${shipLinesHtml(d)}
       <div class="card panel"><h3>ShipVia history</h3>
         ${vias.length ? `<div class="wrap"><table class="ships"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Detail</th></tr></thead><tbody>
           ${vias.map(a => `<tr><td class="mono">${esc(fullStamp(a.at))}</td><td>${esc(a.actor_name || 'System / Acumatica')}</td>
