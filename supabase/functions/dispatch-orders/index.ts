@@ -508,7 +508,11 @@ Deno.serve(async (req) => {
   const { data: u, error: uErr } = token ? await admin.auth.getUser(token) : { data: null, error: true } as any;
   if (uErr || !u?.user) return json({ ok: false, error: 'Sign in first' }, 401);
   const { data: roleRows } = await admin.from('dispatch_roles').select('role').eq('user_id', u.user.id);
-  if (!(roleRows ?? []).some(r => r.role === 'batcher')) return json({ ok: false, error: 'Only the coordinator can use the Sales Orders tab' }, 403);
+  const roles = (roleRows ?? []).map(r => r.role);
+  // Everything here is coordinator-only, except reading the customer's PO (read-only), which the Invoicing page also needs.
+  const PO_ROLES = ['batcher', 'invoicer', 'supervisor', 'manager', 'admin'];
+  const allowed = p.action === 'get_po' ? roles.some(r => PO_ROLES.includes(r)) : roles.includes('batcher');
+  if (!allowed) return json({ ok: false, error: p.action === 'get_po' ? 'Your role cannot open POs' : 'Only the coordinator can use the Sales Orders tab' }, 403);
   const { data: prof } = await admin.from('profiles').select('full_name').eq('id', u.user.id).maybeSingle();
   const actor = prof?.full_name ?? u.user.email ?? 'unknown';
 
