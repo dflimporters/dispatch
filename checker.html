@@ -75,6 +75,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3" integrity="sha384-dl/4LkSyQ4uEucc48NM6VDZLAjLLq9yMzZ5JLXumBq7Ld33XBof73hseOqPhO89+" crossorigin="anonymous"></script>
 <script src="common.js"></script>
+<script src="audit-tag.js"></script>
 <script>
   const AREAS = [[1, 'Area 1'], [2, 'Area 2'], [3, 'Area 3'], [4, 'Area 4'], [5, 'Area 5'], [6, 'Area 6'], [7, 'Area 7'], [0, 'Unassigned']];
   const K = { q: '', date: jmDate(0), loads: [], picks: new Map(), items: new Map(), areaDone: [], staged: [], sel: null, filter: 'all', busy: false };
@@ -169,7 +170,7 @@
     const btn = l => {
       const s = checkState(l);
       const st = l.checker_done_at || (s.total && s.ticked === s.total) ? 'ok' : s.ticked ? 'part' : '';
-      return `<button class="rl ${cur && cur.id === l.id ? 'on' : ''}" data-open="${l.id}"><span class="dot ${st}"></span><span class="rb"><span class="lnbr">${esc(l.load_nbr)}</span>${loadKindTags(l)}<span class="sub">${esc(l.ship_via || '')} · ${l.checker_done_at ? 'checked' : `${s.ticked}/${s.total}`}${(K.gone || []).some(g => g.load_id === l.id) ? ' · <b style="color:var(--bad-text)">shipment deleted</b>' : ''}${s.short ? ` · <b style="color:var(--warn-text)">${s.short} short</b>` : ''}${s.subs ? ` · <b style="color:var(--warn-text)">${s.subs} sub</b>` : ''}</span></span></button>`;
+      return `<button class="rl ${cur && cur.id === l.id ? 'on' : ''}" data-open="${l.id}"><span class="dot ${st}"></span><span class="rb"><span class="lnbr" data-aud="${l.id}">${esc(l.load_nbr)}</span>${AuditTag.html(l.id)}${loadKindTags(l)}<span class="sub">${esc(l.ship_via || '')} · ${l.checker_done_at ? 'checked' : `${s.ticked}/${s.total}`}${(K.gone || []).some(g => g.load_id === l.id) ? ' · <b style="color:var(--bad-text)">shipment deleted</b>' : ''}${s.short ? ` · <b style="color:var(--warn-text)">${s.short} short</b>` : ''}${s.subs ? ` · <b style="color:var(--warn-text)">${s.subs} sub</b>` : ''}</span></span></button>`;
     };
     return `<nav class="rail" aria-label="Loads">${todo.map(btn).join('')}${done.length ? `<div class="rh">Checked</div>${done.map(btn).join('')}` : ''}</nav>`;
   }
@@ -195,10 +196,10 @@
     const unchecked = all.length - s.ticked;
     const f = K.filter || 'all';
     const isShort = x => { const c = got.get(x.inventory_id); return !!(c && c.checked_qty != null && Number(c.checked_qty) < Number(x.required)); };
-    const lines = all.filter(x => f === 'todo' ? !(got.get(x.inventory_id) || {}).confirmed : f === 'short' ? isShort(x) : true);
+    const lines = all.filter(x => (f === 'todo' ? !(got.get(x.inventory_id) || {}).confirmed : f === 'short' ? isShort(x) : true) && itemMatches(x, K.iq));
     const shortN = all.filter(isShort).length;
     return `
-      <div class="lhead" style="margin-bottom:6px"><div><span class="lnbr">${esc(l.load_nbr)}</span> ${shipsTag(l)}${loadKindTags(l)}${waveTag(l.wave)} ${loadOriginTags(l)}<b>${esc(l.truck_type || '')}</b>
+      <div class="lhead" style="margin-bottom:6px"><div><span class="lnbr" data-aud="${l.id}">${esc(l.load_nbr)}</span>${AuditTag.html(l.id)} ${shipsTag(l)}${loadKindTags(l)}${waveTag(l.wave)} ${loadOriginTags(l)}<b>${esc(l.truck_type || '')}</b>
         <span class="target">${esc(l.ship_via || '')}</span> <span class="muted">${esc(l.contractor || '')}</span> ${truckerChgPill(l)}</div>${checkPill(l)}</div>
       <div class="zchips"><span class="zl">Zones (${l.zones.length}):</span>${l.zones.map(z => `<span class="zchip">${esc(z)}</span>`).join('') || '<span class="muted">none</span>'}</div>
       <div class="muted" style="margin-bottom:10px">${plural(l.count, 'shipment')} · ${plural(all.length, 'item')}${s.areas ? ` · ${s.staged}/${s.areas} areas staged` : ''}${!finished && who ? ` · Checking: <b>${esc(who)}</b> <button class="back" data-whochange style="margin:0 0 0 6px">Change</button>` : ''}</div>
@@ -207,9 +208,9 @@
       ${finished ? `<div class="warnbox info">${withAcumatica(l) ? 'Invoicing has this load in Acumatica now.' : 'Check finished. Invoicing confirms this load in Acumatica.'}</div>` : ''}
       ${!all.length ? '<div class="warnbox bad">No item lines for this load\'s shipments' + (D.env === 'live' ? ' (the live line sync may not be running yet).' : '; pull fresh TEST data.') + '</div>' : ''}
       ${!finished && !who && all.length ? whoPrompt(l) : `
-      ${all.length ? `<div class="fbar"><div class="seg" id="fSeg"><button data-filter="all" class="${f === 'all' ? 'on' : ''}">All ${all.length}</button><button data-filter="todo" class="${f === 'todo' ? 'on' : ''}">Unchecked ${unchecked}</button><button data-filter="short" class="${f === 'short' ? 'on' : ''}">Short ${shortN}</button></div></div>` : ''}
+      ${all.length ? `<div class="fbar"><div class="seg" id="fSeg"><button data-filter="all" class="${f === 'all' ? 'on' : ''}">All ${all.length}</button><button data-filter="todo" class="${f === 'todo' ? 'on' : ''}">Unchecked ${unchecked}</button><button data-filter="short" class="${f === 'short' ? 'on' : ''}">Short ${shortN}</button></div>${itemSearchBox(K.iq || '')}</div>` : ''}
       ${lines.map(x => itemRow(l, x, got.get(x.inventory_id), locked)).join('')}
-      ${all.length && !lines.length ? `<div class="card"><div class="empty">${f === 'short' ? 'No short lines.' : 'Every line is checked.'}</div></div>` : ''}
+      ${all.length && !lines.length ? `<div class="card"><div class="empty">${K.iq ? `Nothing matches “${esc(K.iq)}”.` : f === 'short' ? 'No short lines.' : 'Every line is checked.'}</div></div>` : ''}
       ${all.length ? `<div class="sumbar">
         <span><b>${s.ticked}</b> of ${s.total} lines checked${s.short ? ` · ${s.short} short` : ''}${s.subs ? ` · ${plural(s.subs, 'substitution')} needed` : ''}${unchecked && !finished ? ` · ${unchecked} to go` : ''}</span><span class="spacer"></span>
         ${finished ? (canReopen ? '<button class="btn small" data-act="reopen">Reopen check</button>' : '')
@@ -352,7 +353,7 @@
     if (t.closest('#sortBtn')) { toggleSort(); render(); return; }
     const fl = t.closest('[data-filter]');
     if (fl) { K.filter = fl.dataset.filter; render(); return; }
-    if (op) { K.sel = Number(op.dataset.open); K.filter = 'all'; render(); const pm = document.querySelector('.pkmain'); if (pm) pm.scrollIntoView({ block: 'start' }); return; }
+    if (op) { K.sel = Number(op.dataset.open); K.filter = 'all'; K.iq = ''; render(); const pm = document.querySelector('.pkmain'); if (pm) pm.scrollIntoView({ block: 'start' }); return; }
     const wh = t.closest('[data-who]'), wg = t.closest('[data-whogo]');
     if (wh || wg) {
       const nm = wh ? wh.dataset.who : (document.getElementById('whoName') || {}).value;
@@ -378,6 +379,7 @@
     if (b.dataset.act === 'reopen') act(async () => { const { error } = await sb.rpc('dispatch_check_reopen', { p_load_id: l.id }); if (error) throw error; });
   });
   document.getElementById('app').addEventListener('input', e => {
+    if (e.target.id === 'iq') { K.iq = e.target.value; render(); return; }
     if (e.target.id === 'q') {
       K.q = e.target.value;
       const d = loadNbrDay(K.q);
@@ -420,7 +422,7 @@
     page: 'checker', role: 'checker', title: 'Checker',
     onEnvChange: () => { K.sel = null; refresh(); },
     onReady: () => {
-      refresh();
+      refresh(); AuditTag.start();
       keepFresh(refresh, () => K.busy || K.saving > 0 || editing(), ['pick_lines', 'pick_area_status', 'stage_area_status', 'check_items', 'loads']);
     },
   });
