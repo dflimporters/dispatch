@@ -483,10 +483,11 @@ function pickupLabel(iso, short) {
   return niceDate(d) + ' ' + t;
 }
 function pickupDur(min) { min = Math.abs(Math.round(min)); return min < 60 ? min + ' min' : Math.floor(min / 60) + ' h' + (min % 60 ? ' ' + (min % 60) + ' min' : ''); }
-// k: none (no time yet) | late | soon (within PICKUP_SOON_MIN) | ok (later today) | later (another day). mins: minutes until pickup.
+// k: none (no time yet) | here (truck is in the bay: BAY scan or by hand) | late | soon (within PICKUP_SOON_MIN) | ok (later today) | later (another day). mins: minutes until pickup.
 function pickupState(l) {
   if (!l || !l.pickup_at) return { k: 'none', mins: null };
   const mins = (Date.parse(l.pickup_at) - Date.now()) / 60000;
+  if (l.bay_arrived_at) return { k: 'here', mins };   // truck is in the bay (QR scan or marked by hand): nothing is late any more
   const k = mins < 0 ? 'late' : mins <= PICKUP_SOON_MIN ? 'soon' : pickupYmd(l.pickup_at) !== jmDate(0) ? 'later' : 'ok';
   return { k, mins };
 }
@@ -495,12 +496,19 @@ function pickupTag(l, finished) {
   const s = pickupState(l);
   if (s.k === 'none') return '<span class="pill done" title="Ask the trucker what time they are coming">No pickup time</span>';
   const lab = pickupLabel(l.pickup_at, true);
+  if (s.k === 'here') return `<span class="pill ok" title="Truck scanned in at the loading bay">Due ${esc(lab)} · ${l.bay_left_at ? 'left ' + esc(pickupClock(l.bay_left_at)) : 'here ' + esc(pickupClock(l.bay_arrived_at))}</span>`;
   if (finished || s.k === 'ok') return `<span class="pill ${finished ? 'done' : 'ok'}">Due ${esc(lab)}</span>`;
   if (s.k === 'later') return `<span class="pill info">${esc(pickupLabel(l.pickup_at))}</span>`;
   if (s.k === 'late') return `<span class="pill bad">Due ${esc(lab)} · ${pickupDur(s.mins)} overdue</span>`;
   return `<span class="pill warn">Due ${esc(lab)} · in ${pickupDur(s.mins)}</span>`;
 }
 // Sort: today's and overdue pickups by time, then pickups on later days, then loads with no time. Ties keep load order.
+// Arrival badge for a load with no pickup time: "Truck here 10:42" / "Left 11:20". Empty until the truck has scanned in.
+function bayTag(l) {
+  if (!l || !l.bay_arrived_at) return '';
+  return l.bay_left_at ? `<span class="pill done" title="Arrived ${esc(pickupClock(l.bay_arrived_at))}">Left ${esc(pickupClock(l.bay_left_at))}</span>`
+    : `<span class="pill ok" title="Scanned in at the loading bay">Truck here ${esc(pickupClock(l.bay_arrived_at))}</span>`;
+}
 function pickupRank(l) { const s = pickupState(l); return s.k === 'none' ? 2 : s.k === 'later' ? 1 : 0; }
 function pickupCmp(a, b) {
   return pickupRank(a) - pickupRank(b)
@@ -516,8 +524,9 @@ function pickupHeading(prev, l) {
 // Checker / picker nudge: the pickup is close or past and work is left. left = number of items still to do.
 function pickupNudge(l, left, what) {
   const s = pickupState(l);
-  if (!left || (s.k !== 'late' && s.k !== 'soon')) return '';
+  if (!left || (s.k !== 'late' && s.k !== 'soon' && s.k !== 'here')) return '';
   const lab = pickupLabel(l.pickup_at, true);
+  if (s.k === 'here') return l.bay_left_at ? '' : `<div class="warnbox bad">Truck arrived at ${esc(pickupClock(l.bay_arrived_at))} and is waiting. ${plural(left, 'item')} still to ${what}.</div>`;
   return s.k === 'late'
     ? `<div class="warnbox bad">Pickup was due ${esc(lab)}, ${pickupDur(s.mins)} ago. ${plural(left, 'item')} still to ${what}.</div>`
     : `<div class="warnbox">Pickup due ${esc(lab)} (in ${pickupDur(s.mins)}). ${plural(left, 'item')} still to ${what}.</div>`;

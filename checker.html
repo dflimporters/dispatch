@@ -200,7 +200,8 @@
     const shortN = all.filter(isShort).length;
     return `
       <div class="lhead" style="margin-bottom:6px"><div><span class="lnbr" data-aud="${l.id}">${esc(l.load_nbr)}</span>${AuditTag.html(l.id)} ${shipsTag(l)}${loadKindTags(l)}${waveTag(l.wave)} ${loadOriginTags(l)}<b>${esc(l.truck_type || '')}</b>
-        <span class="target">${esc(l.ship_via || '')}</span> <span class="muted">${esc(l.contractor || '')}</span> ${truckerChgPill(l)}</div><div>${pickupTag(l, finished)} ${checkPill(l)}</div></div>
+        <span class="target">${esc(l.ship_via || '')}</span> <span class="muted">${esc(l.contractor || '')}</span> ${truckerChgPill(l)}</div><div>${pickupTag(l, finished)} ${l.pickup_at ? '' : bayTag(l)} ${checkPill(l)}
+        <button class="btn small" data-act="bay_arrival" title="For a truck that could not scan in at the bay">${l.bay_arrived_at ? 'Clear arrival' : 'Truck arrived'}</button>${l.bay_arrived_at ? ` <button class="btn small" data-act="bay_departure">${l.bay_left_at ? 'Clear left' : 'Truck left'}</button>` : ''}</div></div>
       <div class="zchips"><span class="zl">Zones (${l.zones.length}):</span>${l.zones.map(z => `<span class="zchip">${esc(z)}</span>`).join('') || '<span class="muted">none</span>'}</div>
       <div class="muted" style="margin-bottom:10px">${plural(l.count, 'shipment')} · ${plural(all.length, 'item')}${s.areas ? ` · ${s.staged}/${s.areas} areas staged` : ''}${!finished && who ? ` · Checking: <b>${esc(who)}</b> <button class="back" data-whochange style="margin:0 0 0 6px">Change</button>` : ''}</div>
       ${goneBanner((K.gone || []).filter(g => g.load_id === l.id))}
@@ -376,6 +377,11 @@
       const s = checkState(l);
       if (!confirm(`Finish checking ${l.load_nbr}?\n\n${s.short ? `${plural(s.short, 'item')} checked short. ` : ''}${s.subs ? `${plural(s.subs, 'item')} flagged for substitution. ` : ''}It goes to Invoicing, and you can't change lines after this unless you reopen it.`)) return;
       act(async () => { await saveChain; const { error } = await sb.rpc('dispatch_check_finish', { p_load_id: l.id }); if (error) throw error; const nx = K.loads.find(x => x.id !== l.id && !x.checker_done_at); if (nx) { K.sel = nx.id; K.filter = 'all'; } toast('Check finished. With Invoicing now.', false, { action: { label: 'Undo', fn: () => act(async () => { const r = await sb.rpc('dispatch_check_reopen', { p_load_id: l.id }); if (r.error) throw r.error; toast('Check reopened'); }) } }); });
+    }
+    if (b.dataset.act === 'bay_arrival' || b.dataset.act === 'bay_departure') {
+      const kind = b.dataset.act === 'bay_arrival' ? 'arrival' : 'departure';
+      const clear = kind === 'arrival' ? !!l.bay_arrived_at : !!l.bay_left_at;
+      act(async () => { const { error } = await sb.rpc('bay_mark', { p_load: l.id, p_kind: kind, p_clear: clear }); if (error) throw error; });
     }
     if (b.dataset.act === 'reopen') act(async () => { const { error } = await sb.rpc('dispatch_check_reopen', { p_load_id: l.id }); if (error) throw error; });
   });

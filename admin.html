@@ -82,6 +82,7 @@
 <div class="page" id="app"><div class="empty">Loading…</div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3" integrity="sha384-dl/4LkSyQ4uEucc48NM6VDZLAjLLq9yMzZ5JLXumBq7Ld33XBof73hseOqPhO89+" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
 <script src="common.js"></script>
 <script>
   const ADMIN_ROLES = ['admin', 'manager', 'supervisor', 'invoicer', 'batcher', 'clerk', 'picker', 'checker', 'security'];
@@ -104,7 +105,7 @@
   // Shell
   // ------------------------------------------------------------------
   // Supervisors get the read-only Load query; everything else is admin only (also enforced in the RPCs).
-  const ALL_TABS = [['overview', 'Overview'], ['spot', 'Spot checks'], ['users', 'Users'], ['audit', 'Audit log'], ['load', 'Load query'], ['sync', 'Sync health']];
+  const ALL_TABS = [['overview', 'Overview'], ['spot', 'Spot checks'], ['users', 'Users'], ['audit', 'Audit log'], ['load', 'Load query'], ['bay', 'Loading bay'], ['sync', 'Sync health']];
   const isAdmin = () => D.me.roles.includes('admin');
   const tabList = () => isAdmin() ? ALL_TABS : ALL_TABS.filter(([k]) => k === 'load');
   function tabsHtml() {
@@ -137,6 +138,7 @@
       else if (A.tab === 'audit') await loadAudit(true);
       else if (A.tab === 'load') { const id = hashLoadId(); if (id) await openLoad(id); }
       else if (A.tab === 'sync') await loadHealth();
+      else if (A.tab === 'bay') await loadBay();
     } catch (e) { main().innerHTML = tabsHtml() + `<div class="err">${esc(errMsg(e))}</div>`; bindTabs(); return; }
     draw();
   }
@@ -144,10 +146,10 @@
     main().querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { location.hash = b.dataset.tab; });
   }
   function draw() {
-    const body = { overview: overviewHtml, spot: spotHtml, users: usersHtml, audit: auditHtml, load: loadHtml, sync: syncHtml }[A.tab]();
+    const body = { overview: overviewHtml, spot: spotHtml, users: usersHtml, audit: auditHtml, load: loadHtml, bay: bayHtml, sync: syncHtml }[A.tab]();
     main().innerHTML = tabsHtml() + body;
     bindTabs();
-    ({ overview: bindOverview, spot: bindSpot, users: bindUsers, audit: bindAudit, load: bindLoad, sync: bindSync })[A.tab]();
+    ({ overview: bindOverview, spot: bindSpot, users: bindUsers, audit: bindAudit, load: bindLoad, bay: bindBay, sync: bindSync })[A.tab]();
   }
 
   // ------------------------------------------------------------------
@@ -372,6 +374,8 @@
           <div><small>Trucker (ShipVia)</small>${esc(l.ship_via || '—')}${l.contractor ? ' · ' + esc(l.contractor) : ''}</div>
           <div><small>Truck</small>${esc(l.truck_type || '—')}</div>
           <div><small>Pickup time</small>${l.pickup_at ? `${esc(pickupLabel(l.pickup_at))}${l.pickup_set_name ? ` <span class="muted">· set by ${esc(l.pickup_set_name)}</span>` : ''}` : '—'}</div>
+          <div><small>Truck at bay</small>${l.bay_arrived_at ? `Arrived ${esc(pickupClock(l.bay_arrived_at))}` : 'Not arrived'}${l.bay_left_at ? ` · left ${esc(pickupClock(l.bay_left_at))}` : ''}
+            ${l.closed_at ? '' : `<span class="bayact"><button class="btn small" data-bay="arrival">${l.bay_arrived_at ? 'Clear arrival' : 'Mark arrived'}</button> <button class="btn small" data-bay="departure">${l.bay_left_at ? 'Clear left' : 'Mark left'}</button></span>`}</div>
           <div><small>Shipments</small>${d.shipments.length}</div>
           <div><small>Driver</small>${claim ? esc(claim.claimed_name || 'Not claimed') + ' · ' + esc(claim.status) : '—'}</div>
           <div><small>Notes</small>${esc(l.notes || '—')}</div>
@@ -457,6 +461,12 @@
         if (r.touched) alert(`Shipment ${nbr} is deleted.\n\nSome of it was already picked or checked. Take these back off and return them to stock:\n\n${(r.lines || []).map(x => `${x.qty} x ${x.description || x.inventory_id}`).join('\n')}\n\nThe pickers, checker and Invoicing now see this on ${l.load_nbr} until a supervisor clears it.`);
         await openLoad(l.id);
       } catch (e) { toast(errMsg(e), true); b.disabled = false; }
+      draw();
+    });
+    m.querySelectorAll('[data-bay]').forEach(b => b.onclick = async () => {
+      const l = A.load.load, kind = b.dataset.bay, clear = kind === 'arrival' ? !!l.bay_arrived_at : !!l.bay_left_at;
+      try { await rpc('bay_mark', { p_load: l.id, p_kind: kind, p_clear: clear }); toast(clear ? 'Cleared' : (kind === 'arrival' ? 'Marked arrived' : 'Marked left')); await openLoad(l.id); }
+      catch (e) { toast(errMsg(e), true); }
       draw();
     });
     const rel = m.querySelector('#release-load');
@@ -552,6 +562,90 @@
   }
   function bindSync() {
     main().querySelectorAll('[data-run]').forEach(b => b.onclick = () => runSync(b.dataset.run));
+  }
+
+  // ------------------------------------------------------------------
+  // Loading bay: switch the QR check-in on, calibrate the bay circle, print the QR, see recent scans.
+  // The trucker side is driver/bay.html; database side is supabase/migrations/20261203120000_bay_arrival.sql.
+  // ------------------------------------------------------------------
+  async function loadBay() {
+    const [s, scans] = await Promise.all([
+      sb.from('bay_settings').select('*').single().then(r => { if (r.error) throw r.error; return r.data; }),
+      sb.from('bay_scans').select('*').order('at', { ascending: false }).limit(40).then(r => { if (r.error) throw r.error; return r.data; }),
+    ]);
+    A.bay = { s, scans };
+  }
+  const bayUrl = () => new URL('driver/bay.html', location.href).href;
+  function bayQr() {
+    try { const q = qrcode(0, 'M'); q.addData(bayUrl()); q.make(); return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); } catch (e) { return ''; }
+  }
+  function bayHtml() {
+    if (!A.bay) return '<div class="empty">Loading…</div>';
+    const { s, scans } = A.bay;
+    const when = t => esc(new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Jamaica' }));
+    return `
+      <div class="card panel"><h3>Loading-bay check-in</h3>
+        <div class="kv">
+          <div><small>Status</small>${s.enabled ? '<span class="pill ok">On</span>' : '<span class="pill done">Off (truckers see “not switched on”)</span>'}</div>
+          <div><small>Bay position</small>${s.lat == null ? '<span class="pill warn">Not calibrated</span>' : `${s.lat.toFixed(5)}, ${s.lng.toFixed(5)} <span class="muted">· ±${Math.round(s.calibrated_accuracy_m)} m, ${esc(s.calibrated_by || '')} ${when(s.calibrated_at)}</span>`}</div>
+          <div><small>Radius</small>${s.radius_m} m (strict: outside it, or a fix worse than ${s.max_accuracy_m} m, is refused)</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
+          <button class="btn primary" id="bay-cal">Calibrate bay (stand in the bay)</button>
+          <button class="btn" id="bay-test" ${s.lat == null ? 'disabled' : ''}>Test from here</button>
+          <label class="muted">Radius (m) <input id="bay-radius" type="number" min="20" max="5000" value="${s.radius_m}" style="width:80px"></label>
+          <button class="btn" id="bay-rad">Save radius</button>
+          <button class="btn ${s.enabled ? '' : 'primary'}" id="bay-toggle" ${s.lat == null && !s.enabled ? 'disabled' : ''}>${s.enabled ? 'Switch off' : 'Switch on'}</button>
+        </div>
+        <div id="bay-out" class="muted" style="margin-top:8px">Calibrate on a phone, standing in the middle of the bay, in the open if you can. It only saves a fix of 30 m or better.</div>
+      </div>
+      <div class="card panel"><h3>QR code for the bay wall</h3>
+        <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+          <div style="width:180px;background:#fff;padding:4px">${bayQr()}</div>
+          <div class="muted" style="max-width:420px">Opens <span class="mono">${esc(bayUrl())}</span>. Print it and post it in the bay. The same code serves Arrival and Departure.
+            Staff can mark a truck by hand (Arrived / Left) from the load in Load query if a phone or location fails.</div>
+        </div>
+      </div>
+      <div class="card panel"><h3>Recent scans</h3>
+        ${scans.length ? `<table class="tbl"><thead><tr><th>When</th><th>Kind</th><th>Trucker</th><th>Driver</th><th>Distance</th><th>Result</th></tr></thead><tbody>${scans.map(x => `
+          <tr><td>${when(x.at)}</td><td>${x.kind === 'arrival' ? 'Arrival' : 'Departure'}${x.source === 'manual' ? ' <span class="tag">by hand</span>' : ''}</td>
+          <td>${esc(x.ship_via || x.trucker_key || '—')}</td><td>${esc(x.driver_name || x.actor_name || '—')}</td>
+          <td>${x.distance_m == null ? '—' : x.distance_m + ' m'}</td>
+          <td>${x.accepted ? `<span class="pill ok">Logged</span>${x.flag === 'no_arrival' ? ' <span class="pill warn">no arrival logged</span>' : ''}` : `<span class="pill bad" title="${esc(x.reject_reason || '')}">Refused</span>`}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No scans yet.</div>'}
+      </div>`;
+  }
+  function bayPosition(out) {
+    out.textContent = 'Getting your location… (up to 20 s)';
+    return new Promise(resolve => {
+      if (!navigator.geolocation) { out.textContent = 'This browser cannot share a location.'; resolve(null); return; }
+      navigator.geolocation.getCurrentPosition(
+        p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
+        e => { out.textContent = 'Could not get a location: ' + (e.message || 'blocked'); resolve(null); },
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+    });
+  }
+  function bindBay() {
+    const out = document.getElementById('bay-out'); if (!out) return;
+    const done = async msg => { await loadBay(); draw(); const o = document.getElementById('bay-out'); if (o && msg) o.textContent = msg; };
+    const go = async (fn) => { try { await fn(); } catch (e) { out.textContent = errMsg(e); } };
+    document.getElementById('bay-cal').onclick = () => go(async () => {
+      const p = await bayPosition(out); if (!p) return;
+      await rpc('bay_calibrate', { p_lat: p.lat, p_lng: p.lng, p_accuracy: p.acc });
+      toast('Bay position saved'); await done('Saved. Accuracy ±' + Math.round(p.acc) + ' m.');
+    });
+    document.getElementById('bay-test').onclick = () => go(async () => {
+      const p = await bayPosition(out); if (!p) return;
+      const r = await rpc('bay_test', { p_lat: p.lat, p_lng: p.lng });
+      out.textContent = `From here: ${r.distance_m} m from the bay centre (radius ${r.radius_m} m) → ${r.inside ? 'would be ACCEPTED' : 'would be REFUSED'} (phone accuracy ±${Math.round(p.acc)} m).`;
+    });
+    document.getElementById('bay-rad').onclick = () => go(async () => {
+      await rpc('bay_set', { p_enabled: null, p_radius: Number(document.getElementById('bay-radius').value) });
+      toast('Radius saved'); await done();
+    });
+    document.getElementById('bay-toggle').onclick = () => go(async () => {
+      await rpc('bay_set', { p_enabled: !A.bay.s.enabled, p_radius: null });
+      toast(A.bay.s.enabled ? 'Bay check-in switched off' : 'Bay check-in switched on'); await done();
+    });
   }
 
   // ------------------------------------------------------------------
@@ -736,7 +830,7 @@
         <div class="kv">
           <div><small>Started</small>${esc(fullStamp(c.started_at))} · ${esc(c.started_name || '')}</div>
           <div><small>Truck / trucker</small>${esc(l.truck_type || '—')} · ${esc(l.ship_via || '—')}${l.contractor ? ' · ' + esc(l.contractor) : ''}</div>
-          <div><small>Pickup time</small>${l.pickup_at ? esc(pickupLabel(l.pickup_at)) : '—'}</div>
+          <div><small>Pickup time</small>${l.pickup_at ? esc(pickupLabel(l.pickup_at)) : '—'}${l.bay_arrived_at ? ` · ${bayTag(l)}` : ''}</div>
           <div><small>Picked by</small>${s.pickers.length ? esc(s.pickers.join(', ')) : '—'}</div>
           <div><small>Checked by</small>${esc(l.checker_done_name || '—')}${l.checker_done_at ? ' · ' + esc(stamp(l.checker_done_at)) : ''}</div>
           <div><small>Load status</small>${esc(l.status)}${l.check_status ? ' · check ' + esc(l.check_status) : ''}</div></div>

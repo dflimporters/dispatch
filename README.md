@@ -58,6 +58,13 @@ items are still to pick or check. Admin Overview has a pickup column, sort and "
 `pickup_soon` exceptions; Spot checks and Load query show it with its history. Load sheets and Invoicing show it.
 Shared helpers (`pickupTag`, `pickupCmp`, `pickupState`, `pickupLabel`) are in `common.js`.
 A bay-arrival time (QR scan) is planned separately and will fill the arrival time on the same pages.
+### Loading-bay arrival (QR)
+
+A QR code in the bay opens `driver/bay.html` (no accounts). The trucker picks their name (Ship Via) from truckers with an open load, then taps **Arrival** or **Departure**; both buttons are always shown. The phone position is checked against the bay circle (**strict**: outside `bay_settings.radius_m`, no location, or a fix worse than 100 m is refused with "ask the checker or supervisor"). Arrival stamps `loads.bay_arrived_at` on every open, not-yet-collected load of that trucker (one scan covers several loads); departure stamps `bay_left_at`, and a departure with no arrival is accepted and flagged (`bay_scans.flag = no_arrival`). Every press is a `bay_scans` row (including refused ones, with the distance); every load change is a `load_events` row (kind `bay`).
+
+Admin **Loading bay** tab: switch it on/off (off by default: truckers see "not switched on"), **Calibrate bay** (stand in the bay on a phone; saves only a fix of 30 m or better), **Test from here**, radius (starts at 500 m), the printable QR, recent scans. Checker and admin (Load query) can mark a truck arrived/left by hand (`bay_mark`) when a phone or location fails.
+
+The arrival clears the pickup warnings: `pickupState` returns `here`, the badge reads "Due 3:30 PM · here 3:12 PM", the admin `pickup_late` exception stops, and while the bay is switched on it also flags a finished load whose truck never arrived. Not yet built: plate master list, notification strip.
 
 ## Picking and checking
 
