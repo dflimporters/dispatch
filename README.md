@@ -44,6 +44,21 @@ Only drafts can change wave, so a number that reached Acumatica never changes.
 
 BATCHnn placeholders are no longer needed: a shipment still carrying one counts as unloaded.
 
+## Pickup time
+
+Each load has one pickup time (`loads.pickup_at`, a real timestamp, so a Friday load collected Sunday is just a later
+date). The coordinator asks the trucker right after batching and enters it on the load's **Trucker** tab
+(`batcher.html`; day defaults to today, Today / Tomorrow / Sunday shortcuts). Batcher, clerk, supervisor, manager and
+admin can set it (`dispatch_set_pickup`, null clears it) until the load is closed; every change is a `load_events`
+row (`kind = 'pickup'`, detail from/to). Sending a load to the liaison without one asks "send anyway?".
+
+It only sorts and warns, never blocks. Picker and checker order loads by it (today's and overdue first, then later days,
+then none) with Due / overdue badges from `PICKUP_SOON_MIN` (120 min) before the time, and a nudge on the open load when
+items are still to pick or check. Admin Overview has a pickup column, sort and "at risk" strip, plus `pickup_late` /
+`pickup_soon` exceptions; Spot checks and Load query show it with its history. Load sheets and Invoicing show it.
+Shared helpers (`pickupTag`, `pickupCmp`, `pickupState`, `pickupLabel`) are in `common.js`.
+A bay-arrival time (QR scan) is planned separately and will fill the arrival time on the same pages.
+
 ## Picking and checking
 
 1. A load can be picked once its trucker is locked in (`done`/`partial`). The pick list is

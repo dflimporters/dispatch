@@ -345,6 +345,8 @@ input[data-qty] { scroll-margin: 35vh 0; }
 .rl.on { border-color:var(--navy); box-shadow:inset 4px 0 0 var(--navy); background:#f1f5f9; }
 .rl .rb { display:flex; flex-direction:column; gap:2px; min-width:0; }
 .rl .sub { font-size:12px; color:var(--text-muted); }
+.rl .pkt { margin-top:2px; }
+.rl .pkt .pill { font-size:11px; padding:1px 7px; }
 .dot { flex:none; width:12px; height:12px; border-radius:50%; background:#cbd5e1; }
 .dot.part { background:#f59e0b; } .dot.ok { background:#16a34a; } .dot.bad { background:#dc2626; }
 @media (max-width:760px) { .pk { grid-template-columns:1fr; } .rail { position:static; flex-direction:row; overflow-x:auto; max-height:none; } .rl { width:auto; flex:none; } .rail .rh { display:none; } }

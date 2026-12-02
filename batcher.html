@@ -73,6 +73,15 @@
   .ltabs .tb { font-style:normal; font-size:11px; font-weight:600; padding:1px 7px; border-radius:999px; background:#e2e8f0; color:#475569; }
   .ltabs .tb.warn { background:#fef3c7; color:#92400e; }
   .ltabs .tb.ok { background:#d1fae5; color:#065f46; }
+  .pkbox { background:var(--accent-bg); border:1px solid #bfdbfe; border-radius:10px; padding:8px 12px; margin:0 0 10px; }
+  .pkrow { display:flex; align-items:flex-end; gap:10px; flex-wrap:wrap; font-size:13px; }
+  .pkrow + .pkrow, .pkrow + .muted { margin-top:8px; }
+  .pkrow .field { margin:0; }
+  .pkrow .field input { width:auto; }
+  .pkrow b { align-self:center; color:var(--navy); }
+  .pkchips { display:flex; gap:6px; align-self:center; }
+  .pkchip { font:inherit; font-size:12px; font-weight:500; border:1px solid var(--border2); background:var(--surface); color:var(--text); border-radius:999px; padding:3px 10px; cursor:pointer; }
+  .pkchip.on { border-color:var(--navy); background:var(--navy); color:#fff; }
   .shead { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.3px; color:var(--navy); margin:12px 2px 6px; display:flex; gap:8px; align-items:center; }
   .shead .n { color:var(--text-muted); font-weight:500; text-transform:none; letter-spacing:0; }
   .kpi.clk { cursor:pointer; }
@@ -91,7 +100,7 @@
 <script src="audit-tag.js"></script>
 <script>
   const B = { date: jmDate(0), free: [], hasSv: [], loads: [], dates: [], sel: new Set(), sync: null, busy: false, wave: loadWaveFilter('batcher'), tab: loadKindTab(),
-    ltab: new Map(),
+    ltab: new Map(), pk: new Map(),   // pk: pickup day/time typed but not saved, per load id
     drafts: new Map(), returning: new Set(), was: new Map(), poll: null, open: new Set(), seen: new Set(),
     cycle: null, cycMap: new Map(), cycleOnly: false, ordAt: new Map(), focusOnly: false };
 
@@ -143,6 +152,7 @@
     vol: ['Volume (high first)', (a, b) => b.vol - a.vol],
     value: ['Value (high first)', (a, b) => b.value - a.value],
     drops: ['Drops (most first)', (a, b) => b.drops - a.drops],
+    pickup: ['Pickup time (soonest first)', pickupCmp],
   };
   B.q = ''; B.status = 'all'; B.sortBy = 'newest';
   function loadMatches(l, terms) {
@@ -394,7 +404,7 @@
           <label class="field">Truck <select data-f="truck_type"><option value="">Pick…</option>${D.truckTypes.map(t => `<option ${t.name === l.truck_type ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
           <input class="txt" data-f="notes" value="${esc(l.notes || '')}" placeholder="Note for the liaison" style="flex:1;min-width:140px">
         </div>` : `<div class="lstats">${esc(l.truck_type || 'no truck')}${l.ship_via ? ` · <span class="target">${esc(l.ship_via)}</span> ${esc(l.contractor || '')}` : ''}${l.notes ? ` · ${esc(l.notes)}` : ''}</div>`}
-      <div class="lstats">${waveTag(l.wave)}<span>${plural(l.count, 'shipment')}</span><span>${l.drops} / ${MAX_DROPS} drops</span>${capBar(l)}<span>${fmt(l.qty)} qty</span><span><b>${money(l.value)}</b></span>
+      <div class="lstats">${waveTag(l.wave)}${pickupTag(l)}<span>${plural(l.count, 'shipment')}</span><span>${l.drops} / ${MAX_DROPS} drops</span>${capBar(l)}<span>${fmt(l.qty)} qty</span><span><b>${money(l.value)}</b></span>
         ${draft && fit && fitLabel(fit) !== l.truck_type ? `<span>best fit: ${esc(fitLabel(fit))}</span>` : ''}</div>
       ${loadWarnings(l)}
       ${tabsBar(l)}
@@ -418,7 +428,35 @@
     const badge = l.status === 'draft' ? '<i class="tb mute">not sent</i>'
       : l.status === 'ready' ? '<i class="tb warn">needs trucker</i>'
       : l.ship_via ? `<i class="tb ok">${esc(l.ship_via)}</i>` : '';
-    return `<div class="ltabs" role="tablist"><button role="tab" data-ltab="details" class="${t === 'details' ? 'on' : ''}">Details <i class="tb mute">${l.count}</i></button><button role="tab" data-ltab="trucker" class="${t === 'trucker' ? 'on' : ''}">Trucker ${badge}</button></div>`;
+    const pk = l.pickup_at ? `<i class="tb ok" title="Pickup time">${esc(pickupLabel(l.pickup_at, true))}</i>` : '<i class="tb warn">needs pickup time</i>';
+    return `<div class="ltabs" role="tablist"><button role="tab" data-ltab="details" class="${t === 'details' ? 'on' : ''}">Details <i class="tb mute">${l.count}</i></button><button role="tab" data-ltab="trucker" class="${t === 'trucker' ? 'on' : ''}">Trucker ${badge} ${pk}</button></div>`;
+  }
+
+  // Pickup time: the coordinator asks the trucker what time they are coming and enters it here (any status until the
+  // load is closed). Day defaults to today; a weekend load picked on Friday gets Sunday. Sorts and warns only.
+  const canPickup = () => !!(D.me && D.me.roles.some(r => ['batcher', 'clerk', 'supervisor', 'manager', 'admin'].includes(r)));
+  function pkDraft(l) {
+    if (!B.pk.has(l.id)) B.pk.set(l.id, l.pickup_at
+      ? { day: pickupYmd(l.pickup_at), time: new Date(Date.parse(l.pickup_at) + JM_OFFSET_H * 3600e3).toISOString().slice(11, 16) }
+      : { day: jmDate(0), time: '' });
+    return B.pk.get(l.id);
+  }
+  function pickupBox(l) {
+    const d = pkDraft(l), ro = !canPickup() || !!l.closed_at;
+    const dow = new Date(jmDate(0) + 'T12:00:00Z').getUTCDay();
+    const chips = [['Today', jmDate(0)], ['Tomorrow', jmDate(1)], ['Sunday', jmDate((7 - dow) % 7 || 7)]]
+      .map(([n, ymd]) => `<button type="button" class="pkchip ${d.day === ymd ? 'on' : ''}" data-pkday="${ymd}">${n}</button>`).join('');
+    return `<div class="pkbox">
+      <div class="pkrow"><b>Pickup time</b> ${pickupTag(l)}${l.pickup_set_name ? `<span class="muted">set by ${esc(l.pickup_set_name)}, ${esc(stamp(l.pickup_set_at))}</span>` : ''}</div>
+      ${ro ? '' : `<div class="pkrow">
+        <label class="field">Day<input type="date" data-pk="day" value="${esc(d.day)}"></label>
+        <label class="field">Time<input type="time" data-pk="time" value="${esc(d.time)}" step="300"></label>
+        <span class="pkchips">${chips}</span>
+        <button class="btn primary small" data-act="pk_save">Save</button>
+        ${l.pickup_at ? '<button class="btn small" data-act="pk_clear">Clear</button>' : ''}
+      </div>
+      ${l.pickup_at ? '' : '<div class="muted">Ask the trucker what time they are coming for this load, then enter it here.</div>'}`}
+    </div>`;
   }
   function truckerPane(l) {
     let body;
@@ -426,7 +464,7 @@
     else if (l.status === 'ready') body = readyBody(l);
     else body = writtenBody(l);
     const ro = !canTruck() && l.status !== 'draft';
-    return (ro ? '<div class="warnbox info">View only: this needs the Trucker Liaison role.</div><fieldset disabled style="border:0;padding:0;margin:0;min-width:0">' + body + '</fieldset>' : body)
+    return pickupBox(l) + (ro ?'<div class="warnbox info">View only: this needs the Trucker Liaison role.</div><fieldset disabled style="border:0;padding:0;margin:0;min-width:0">' + body + '</fieldset>' : body)
       + eventList(l.events, 'hist-' + l.id);
   }
 
@@ -539,7 +577,7 @@
         await rpc('dispatch_create_load', { p_env: D.env, p_date: B.date, p_wave: p.wave, p_truck_type: p.truck_type, p_shipments: p.nbrs });
       }
       B.sel.clear();
-      toast(`${plural(plan.length, 'draft load')} created`);
+      toast(`${plural(plan.length, 'draft load')} created. Ask each trucker for a pickup time (Trucker tab).`);
     });
   }
 
@@ -582,6 +620,8 @@
   document.getElementById('app').addEventListener('click', e => {
     const lt = e.target.closest('[data-ltab]');
     if (lt) { B.ltab.set(Number(lt.closest('[data-load]').dataset.load), lt.dataset.ltab); render(); return; }
+    const pc = e.target.closest('[data-pkday]');
+    if (pc) { const l = B.loads.find(x => x.id === Number(pc.closest('[data-load]').dataset.load)); if (l) { pkDraft(l).day = pc.dataset.pkday; render(); } return; }
     const kp = e.target.closest('.kpi[data-status]');
     if (kp) { B.status = B.status === kp.dataset.status ? 'all' : kp.dataset.status; render(); return; }
     const chip = e.target.closest('[data-date]');
@@ -639,7 +679,25 @@
       return;
     }
     if (id && ['return_open','return_cancel','return','call','confirm','apply','unconfirm','unstick'].includes(a)) { liaisonAction(a, id); return; }
-    if (a === 'send') { act(() => rpc('dispatch_load_action', { p_id: id, p_action: 'send' })); return; }
+    if (a === 'pk_save' || a === 'pk_clear') {
+      const l = B.loads.find(x => x.id === id);
+      let iso = null;
+      if (a === 'pk_save') {
+        const d = pkDraft(l);
+        if (!d.day || !d.time) { toast('Enter the day and the time the trucker is coming.', true); return; }
+        const t = new Date(`${d.day}T${d.time}:00-05:00`);
+        if (isNaN(t)) { toast('That day or time is not valid.', true); return; }
+        if (t.getTime() < Date.now() - 60e3 && !confirm(`${pickupLabel(t.toISOString())} has already passed. Save it anyway?`)) return;
+        iso = t.toISOString();
+      }
+      act(async () => { await rpc('dispatch_set_pickup', { p_id: id, p_at: iso }); B.pk.delete(id); toast(iso ? `${l.load_nbr}: pickup ${pickupLabel(iso)}` : `${l.load_nbr}: pickup time cleared`); });
+      return;
+    }
+    if (a === 'send') {
+      const l = B.loads.find(x => x.id === id);
+      if (l && !l.pickup_at && !confirm(`${l.load_nbr} has no pickup time yet.\n\nAsk the trucker what time they are coming and enter it on the Trucker tab. Send to the liaison anyway?`)) { B.ltab.set(id, 'trucker'); render(); return; }
+      act(() => rpc('dispatch_load_action', { p_id: id, p_action: 'send' })); return;
+    }
     if (a === 'pull_back') { act(() => rpc('dispatch_load_action', { p_id: id, p_action: 'pull_back' })); return; }
     if (a === 'delete') {
       const l = B.loads.find(x => x.id === id);
@@ -651,6 +709,7 @@
   // Typing only redraws the list, so the box keeps focus.
   document.getElementById('app').addEventListener('input', e => {
     const dc = e.target.closest('[data-load]');
+    if (dc && e.target.dataset.pk) { const l = B.loads.find(x => x.id === Number(dc.dataset.load)); if (l) pkDraft(l)[e.target.dataset.pk] = e.target.value; return; }
     if (dc && e.target.dataset.d) { const l = B.loads.find(x => x.id === Number(dc.dataset.load)); if (l) draftOf(l)[e.target.dataset.d] = e.target.value; return; }
     if (e.target.id !== 'loadQ') return;
     B.q = e.target.value;

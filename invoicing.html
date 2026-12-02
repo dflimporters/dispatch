@@ -318,8 +318,8 @@
     const bad = pMismatch(l);
     return `<div class="grp"><div class="gh">
         <button class="btn small" data-lopen="${l.id}" aria-expanded="${open}">${open ? 'Hide' : 'Open'}</button>
-        <span class="lnbr">${esc(l.load_nbr)}</span>${waveTag(l.wave)} <b>${esc(l.truck_type || '')}</b> <span class="target">${esc(l.ship_via || '')}</span>
-        <span class="muted">${plural(l.ships.length, 'shipment')} · ${shorts.length ? `<b style="color:var(--warn-text)">${plural(shorts.length, 'short item')}</b>` : 'nothing short'}</span>
+        <span class="lnbr">${esc(l.load_nbr)}</span>${waveTag(l.wave)} <b>${esc(l.truck_type || '')}</b> <span class="target">${esc(l.ship_via || '')}</span>${l.pickup_at ? ` <span class="muted" title="Pickup time agreed with the trucker">pickup ${esc(pickupLabel(l.pickup_at))}</span>` : ''}
+        <span class="muted">${plural(l.ships.length, 'shipment')} ·${shorts.length ? `<b style="color:var(--warn-text)">${plural(shorts.length, 'short item')}</b>` : 'nothing short'}</span>
         ${pendPill(l)}<span class="gval">${locked ? '' : `${D.me && D.me.roles.includes('admin') ? `<button class="btn small" data-closeout="${l.id}" title="The goods can't ship: take this load off the list without confirming it">Close out</button> ` : ''}<button class="btn primary small" data-confirm="${l.id}">${l.check_status === 'partial' ? 'Retry confirm' : 'Confirm in Acumatica'}</button>`}</span></div>
       ${goneOf(l).length ? `<div style="padding:0 14px">${goneBanner(goneOf(l), { ack: true })}</div>` : ''}
       ${open ? `<div style="padding:10px 14px">
@@ -368,7 +368,7 @@
     for (let i = 0; i < nbrs.length; i += 150) {
       const chunk = nbrs.slice(i, i + 150);
       const [ls, iv] = await Promise.all([
-        sb.from('load_shipments').select('shipment_nbr, loads(load_nbr, wave, load_date, ship_via, truck_type, check_status)').eq('env', D.env).in('shipment_nbr', chunk),
+        sb.from('load_shipments').select('shipment_nbr, loads(load_nbr, wave, load_date, ship_via, truck_type, check_status, pickup_at)').eq('env', D.env).in('shipment_nbr', chunk),
         sb.from('shipment_invoicing').select('*').eq('env', D.env).in('shipment_nbr', chunk),
       ]);
       if (ls.error) throw ls.error;
@@ -415,7 +415,7 @@
     for (let i = 0; i < nbrs.length; i += 150) {
       const c = nbrs.slice(i, i + 150);
       const [a, b] = await Promise.all([
-        sb.from('load_shipments').select('shipment_nbr, loads(id, load_nbr, wave, load_date, ship_via, truck_type)').eq('env', D.env).in('shipment_nbr', c),
+        sb.from('load_shipments').select('shipment_nbr, loads(id, load_nbr, wave, load_date, ship_via, truck_type, pickup_at)').eq('env', D.env).in('shipment_nbr', c),
         sb.from('invoice_prints').select('shipment_nbr,print_no,printed_at,printed_name').eq('env', D.env).is('voided_at', null).in('shipment_nbr', c).order('print_no'),
       ]);
       if (a.error) throw a.error;
@@ -507,7 +507,7 @@
         const allOn = g.rows.every(x => V.psel.has(x.nbr)), nUn = g.rows.filter(x => !V.prints.has(x.nbr)).length;
         return `<div class="grp"><div class="gh">
           <label><input type="checkbox" data-pgrp="${esc(k)}" ${allOn ? 'checked' : ''}> ${g.load ? `<span class="lnbr">${esc(k)}</span>` : 'Not on a load'}</label>
-          ${g.load ? `${waveTag(g.load.wave)} <b>${esc(g.load.truck_type || '')}</b> <span class="target">${esc(g.load.ship_via || '')}</span>` : ''}
+          ${g.load ? `${waveTag(g.load.wave)} <b>${esc(g.load.truck_type || '')}</b> <span class="target">${esc(g.load.ship_via || '')}</span>${g.load.pickup_at ? ` <span class="muted" title="Pickup time agreed with the trucker">pickup ${esc(pickupLabel(g.load.pickup_at))}</span>` : ''}` : ''}
           <span class="muted">${plural(g.rows.length, 'invoice')}${nUn ? ` · ${nUn} not printed` : ' · all printed'}</span>
           <span class="gval">${g.load ? (V.marks.has(g.load.id) ? `<span class="muted">Marked printed</span> <button class="btn small" data-pmark="${g.load.id}" data-to="0" ${V.pbusy ? 'disabled' : ''}>Undo</button>` : `<button class="btn small" data-pmark="${g.load.id}" data-to="1" ${V.pbusy ? 'disabled' : ''} title="Printed from Acumatica? Hide this load from the list">Mark printed</button>`) : ''} ${g.load ? `<button class="btn small" data-pcheck="${g.load.id}" ${V.pbusy ? 'disabled' : ''} title="Trucker check-off sheets for this load: the item-by-item detail, then the summary">Check-off sheets</button>` : ''} <button class="btn small" data-pload="${esc(k)}" ${V.pbusy ? 'disabled' : ''}>Print load</button></span></div>
           <table class="inv"><thead><tr><th class="cb"></th><th>Invoice</th><th>Shipment</th><th>Customer</th><th class="r">Value</th><th>Print</th></tr></thead><tbody>

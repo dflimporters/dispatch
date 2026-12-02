@@ -78,7 +78,7 @@
     }
     L.days = [addDays(L.date, 1), L.date, addDays(L.date, -1)];   // the day after, the chosen day, the day before
     const { data: loads, error } = await sb.from('loads')
-      .select('id,load_nbr,load_date,wave,seq,truck_type,ship_via,contractor,status,check_status,sheet_stale_at')
+      .select('id,load_nbr,load_date,wave,seq,truck_type,ship_via,contractor,status,check_status,sheet_stale_at,pickup_at')
       .eq('env', D.env).in('load_date', L.days).in('status', ['done', 'partial']).order('seq').order('wave');
     if (error) throw error;
     const all = loads || [];
@@ -143,7 +143,7 @@
           <button class="btn small" data-act="printdet" title="Item by item, with the customers taking each, and tick boxes for the trucker">Check-off: Detailed</button>
           <button class="btn small primary" data-act="print">${m ? 'Reprint load sheet' : 'Print load sheet'}</button>
         </div></div>
-      <div class="lstats"><span><b>${esc(l.ship_via || '—')}</b>${l.contractor ? ' · ' + esc(l.contractor) : ''}</span>${l.truck_type ? `<span>${esc(l.truck_type)}</span>` : ''}</div>
+      <div class="lstats"><span><b>${esc(l.ship_via || '—')}</b>${l.contractor ? ' · ' + esc(l.contractor) : ''}</span>${l.truck_type ? `<span>${esc(l.truck_type)}</span>` : ''}${l.pickup_at ? `<span title="Pickup time agreed with the trucker">Pickup <b>${esc(pickupLabel(l.pickup_at))}</b></span>` : ''}</div>
     </div>`;
   }
 
@@ -345,6 +345,7 @@
   function sheetHtml(s, chg) {
     const link = new URL('driver/?c=' + s.code, location.href).href;
     const stops = s.stops || [];
+    const pl = (L.loads || []).find(x => x.load_nbr === s.load_nbr);
     return `<div class="sheet">
       <div class="sh"><img src="assets/dfl-logo-color.png" alt="DFL Importers"><div class="t">Load sheet<b>${esc(s.load_nbr)}</b></div></div>
       ${changeBanner(chg)}
@@ -356,6 +357,7 @@
           <div class="who">${esc(s.trucker || s.ship_via || '')}</div>
           <div class="sub">${esc(s.ship_via || '')}${s.truck_type ? ' · ' + esc(s.truck_type) : ''}</div>
           <div class="sub">${esc(niceDate(s.load_date))}${s.wave && s.wave !== 'ACU' ? ' · ' + esc(s.wave) : ''} · ${plural(stops.length, 'stop')} · ${fmt(s.units)} items</div>
+          ${pl && pl.pickup_at ? `<div class="sub">Pickup: ${esc(pickupLabel(pl.pickup_at))}</div>` : ''}
         </div>
       </div>
       <div class="how"><b>Driver:</b> open the DFL Driver app and scan this QR code, or type the code above. Check the load number and your name on the screen before you take responsibility for the load.</div>
