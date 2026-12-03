@@ -467,6 +467,72 @@ function shipsTag(l) {
 }
 
 // ------------------------------------------------------------------
+// Pickup time (loads.pickup_at, set on the coordinator's Trucker tab). One real timestamp per load, so a Friday
+// load collected on Sunday is just a later date. It only sorts and warns, never blocks. Jamaica time throughout.
+// ------------------------------------------------------------------
+const PICKUP_SOON_MIN = 120;   // warn from this many minutes before the pickup time
+const JM_TZ = 'America/Jamaica';
+function pickupYmd(iso) { return new Intl.DateTimeFormat('en-CA', { timeZone: JM_TZ }).format(new Date(iso)); }
+function pickupClock(iso) { return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: JM_TZ }); }
+// "Today 3:30 PM" / "Tomorrow 3:30 PM" / "Sun, 7 Dec 10:00 AM". short drops "Today ".
+function pickupLabel(iso, short) {
+  if (!iso) return '';
+  const d = pickupYmd(iso), t = pickupClock(iso);
+  if (d === jmDate(0)) return short ? t : 'Today ' + t;
+  if (d === jmDate(1)) return 'Tomorrow ' + t;
+  return niceDate(d) + ' ' + t;
+}
+function pickupDur(min) { min = Math.abs(Math.round(min)); return min < 60 ? min + ' min' : Math.floor(min / 60) + ' h' + (min % 60 ? ' ' + (min % 60) + ' min' : ''); }
+// k: none (no time yet) | here (truck is in the bay: BAY scan or by hand) | late | soon (within PICKUP_SOON_MIN) | ok (later today) | later (another day). mins: minutes until pickup.
+function pickupState(l) {
+  if (!l || !l.pickup_at) return { k: 'none', mins: null };
+  const mins = (Date.parse(l.pickup_at) - Date.now()) / 60000;
+  if (l.bay_arrived_at) return { k: 'here', mins };   // truck is in the bay (QR scan or marked by hand): nothing is late any more
+  const k = mins < 0 ? 'late' : mins <= PICKUP_SOON_MIN ? 'soon' : pickupYmd(l.pickup_at) !== jmDate(0) ? 'later' : 'ok';
+  return { k, mins };
+}
+// Badge for a load. finished = the work is done (picked and checked), so no warning colours, just the time.
+function pickupTag(l, finished) {
+  const s = pickupState(l);
+  if (s.k === 'none') return '<span class="pill done" title="Ask the trucker what time they are coming">No pickup time</span>';
+  const lab = pickupLabel(l.pickup_at, true);
+  if (s.k === 'here') return `<span class="pill ok" title="Truck scanned in at the loading bay">Due ${esc(lab)} · ${l.bay_left_at ? 'left ' + esc(pickupClock(l.bay_left_at)) : 'here ' + esc(pickupClock(l.bay_arrived_at))}</span>`;
+  if (finished || s.k === 'ok') return `<span class="pill ${finished ? 'done' : 'ok'}">Due ${esc(lab)}</span>`;
+  if (s.k === 'later') return `<span class="pill info">${esc(pickupLabel(l.pickup_at))}</span>`;
+  if (s.k === 'late') return `<span class="pill bad">Due ${esc(lab)} · ${pickupDur(s.mins)} overdue</span>`;
+  return `<span class="pill warn">Due ${esc(lab)} · in ${pickupDur(s.mins)}</span>`;
+}
+// Sort: today's and overdue pickups by time, then pickups on later days, then loads with no time. Ties keep load order.
+// Arrival badge for a load with no pickup time: "Truck here 10:42" / "Left 11:20". Empty until the truck has scanned in.
+function bayTag(l) {
+  if (!l || !l.bay_arrived_at) return '';
+  return l.bay_left_at ? `<span class="pill done" title="Arrived ${esc(pickupClock(l.bay_arrived_at))}">Left ${esc(pickupClock(l.bay_left_at))}</span>`
+    : `<span class="pill ok" title="Scanned in at the loading bay">Truck here ${esc(pickupClock(l.bay_arrived_at))}</span>`;
+}
+function pickupRank(l) { const s = pickupState(l); return s.k === 'none' ? 2 : s.k === 'later' ? 1 : 0; }
+function pickupCmp(a, b) {
+  return pickupRank(a) - pickupRank(b)
+    || (a.pickup_at && b.pickup_at ? Date.parse(a.pickup_at) - Date.parse(b.pickup_at) : 0)
+    || (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0) || (a.id - b.id);
+}
+// Rail section heading when the sorted list moves from today's pickups into later days / no time. Pass the previous load (or null).
+function pickupHeading(prev, l) {
+  const r = pickupRank(l);
+  if (r === 0 || (prev && pickupRank(prev) === r)) return '';
+  return `<div class="rh">${r === 1 ? 'Later pickups' : 'No pickup time yet'}</div>`;
+}
+// Checker / picker nudge: the pickup is close or past and work is left. left = number of items still to do.
+function pickupNudge(l, left, what) {
+  const s = pickupState(l);
+  if (!left || (s.k !== 'late' && s.k !== 'soon' && s.k !== 'here')) return '';
+  const lab = pickupLabel(l.pickup_at, true);
+  if (s.k === 'here') return l.bay_left_at ? '' : `<div class="warnbox bad">Truck arrived at ${esc(pickupClock(l.bay_arrived_at))} and is waiting. ${plural(left, 'item')} still to ${what}.</div>`;
+  return s.k === 'late'
+    ? `<div class="warnbox bad">Pickup was due ${esc(lab)}, ${pickupDur(s.mins)} ago. ${plural(left, 'item')} still to ${what}.</div>`
+    : `<div class="warnbox">Pickup due ${esc(lab)} (in ${pickupDur(s.mins)}). ${plural(left, 'item')} still to ${what}.</div>`;
+}
+
+// ------------------------------------------------------------------
 // Pickup / donation / promotion customers (dispatch_customer_kinds: PROMOTION class plus a
 // hand-kept list). Shipments on a PICKUP* ship via count as pickup whatever the customer.
 // If the lookup fails the pages still work; only the ship-via rule applies.
@@ -944,8 +1010,9 @@ function eventList(evs, key) {
     call: e.outcome || 'Call', confirm:'Trucker confirmed', unconfirm:'Confirmation undone', writeback:'Acumatica', unstick:'Marked stuck', delete:'Deleted',
     pick_done:'Picked', pick_reopen:'Pick reopened', check_save:'Split saved', check_done:'Check finished', check_reopen:'Check reopened', check_confirm:'Confirmed in Acumatica',
     sub_flag:'Substitute needed', sub_unflag:'Substitute flag removed', sub_resolve:'Substitution complete', sub_reopen:'Substitution reopened', sub_override:'Printed past substitution warning',
-    shipment_gone:'Shipment deleted in Acumatica', shipment_cancel:'Shipment cancelled', gone_ack:'Deleted shipment cleared' }[e.kind] || e.kind);
-  return `<details ${key ? keep(key) : ''}><summary>History (${evs.length})</summary><ul class="evs">${evs.map(e => `<li><b>${esc(label(e))}</b>${e.ship_via ? ' · ' + esc(e.ship_via) : ''}${e.contractor ? ' · ' + esc(e.contractor) : ''}${e.note ? ' — ' + esc(e.note) : ''}
+    shipment_gone:'Shipment deleted in Acumatica', shipment_cancel:'Shipment cancelled', gone_ack:'Deleted shipment cleared', pickup:'Pickup time' }[e.kind] || e.kind);
+  const pk = e => e.kind === 'pickup' && e.detail ? ` · ${e.detail.from ? esc(pickupLabel(e.detail.from)) : 'none'} → ${e.detail.to ? esc(pickupLabel(e.detail.to)) : 'cleared'}` : '';
+  return `<details ${key ? keep(key) : ''}><summary>History (${evs.length})</summary><ul class="evs">${evs.map(e => `<li><b>${esc(label(e))}</b>${pk(e)}${e.ship_via ? ' · ' + esc(e.ship_via) : ''}${e.contractor ? ' · ' + esc(e.contractor) : ''}${e.note ? ' — ' + esc(e.note) : ''}
     <span style="float:right">${esc(e.actor_name || '')}, ${esc(stamp(e.created_at))}</span></li>`).join('')}</ul></details>`;
 }
 

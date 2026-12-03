@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f2044">
+<meta name="robots" content="noindex, nofollow">
+<title>DFL Loading Bay</title>
+<!--
+  Loading-bay check-in. The QR code posted in the bay opens this page. The trucker picks their name (Ship Via),
+  taps Arrival or Departure, and the phone's position is checked against the bay circle (strict: outside the
+  radius or no good fix is refused, and the screen says to ask the checker or supervisor). No accounts, same as
+  the driver app: every call is anon. Switched on/off and calibrated in Admin ("Loading bay").
+  Database side: supabase/migrations/20261203120000_bay_arrival.sql.
+-->
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="driver.css">
+<style>
+  .bay-pick { display: grid; gap: 8px; margin: 12px 0; }
+  .bay-pick button, .bay-act button { font: inherit; font-size: 18px; padding: 16px; border-radius: 12px; border: 2px solid #c9d1e0; background: #fff; text-align: left; }
+  .bay-pick button.on { border-color: #0f2044; background: #e8eefb; font-weight: 700; }
+  .bay-act { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+  .bay-act button { text-align: center; font-weight: 700; font-size: 20px; padding: 22px 8px; background: #0f2044; color: #fff; border-color: #0f2044; }
+  .bay-act button.dep { background: #fff; color: #0f2044; }
+  .bay-act button:disabled { opacity: .5; }
+  .bay-msg { margin-top: 16px; padding: 14px; border-radius: 10px; font-size: 17px; }
+  .bay-msg.ok { background: #e3f6e8; color: #14532d; }
+  .bay-msg.bad { background: #fde8e8; color: #7f1d1d; }
+  .bay-msg.warn { background: #fff4d6; color: #7a4b00; }
+  input.bay-name { width: 100%; box-sizing: border-box; font: inherit; font-size: 18px; padding: 14px; border: 2px solid #c9d1e0; border-radius: 12px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <img src="../assets/dfl-logo-white.png" alt="DFL Importers">
+  <span class="app">Loading bay</span>
+</header>
+<main id="app"><p class="lead">Loading…</p></main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3" integrity="sha384-dl/4LkSyQ4uEucc48NM6VDZLAjLLq9yMzZ5JLXumBq7Ld33XBof73hseOqPhO89+" crossorigin="anonymous"></script>
+<script>
+'use strict';
+const SUPABASE_URL = 'https://hzagwndglwhcepsirafi.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_5rAinfDT1K9kwEQnqYwlOA_-C5tk_6h';
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+});
+const GPS_WAIT_MS = 15000;   // the bay check needs a real fix, so wait longer than the delivery buttons do
+const LS = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+};
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function uuid() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+function deviceId() { let d = LS.get('lm.device'); if (!d) { d = uuid(); LS.set('lm.device', d); } return d; }
+
+const S = { truckers: null, enabled: true, key: LS.get('bay.key'), name: LS.get('bay.name') || '', busy: false, msg: null };
+
+function getPosition() {
+  return new Promise(resolve => {
+    if (!navigator.geolocation) { resolve({ error: 'This phone cannot share its location.' }); return; }
+    navigator.geolocation.getCurrentPosition(
+      p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }),
+      e => resolve({ error: e && e.code === 1 ? 'Location is blocked for this page. Allow location in your browser settings and try again.' : 'Could not get your location. Move into the open and try again.' }),
+      { enableHighAccuracy: true, timeout: GPS_WAIT_MS, maximumAge: 0 });
+  });
+}
+
+async function load() {
+  const { data, error } = await sb.rpc('bay_candidates');
+  if (error) { S.msg = { k: 'bad', t: 'No signal or the service is unavailable. Try again, or ask the checker or supervisor to mark you.' }; S.truckers = S.truckers || []; }
+  else { S.enabled = data.enabled; S.truckers = data.truckers || []; if (S.key && !S.truckers.some(t => t.key === S.key)) S.key = null; }
+  render();
+}
+
+function render() {
+  const app = document.getElementById('app');
+  if (S.truckers === null) return;
+  if (!S.enabled) { app.innerHTML = '<p class="lead">Loading-bay check-in is not switched on yet. Ask the checker or supervisor.</p>'; return; }
+  const m = S.msg ? `<div class="bay-msg ${S.msg.k}">${esc(S.msg.t)}</div>` : '';
+  app.innerHTML = `
+    <p class="lead">Who are you?</p>
+    <div class="bay-pick">${S.truckers.length ? S.truckers.map(t => `<button data-k="${esc(t.key)}" class="${t.key === S.key ? 'on' : ''}">${esc(t.name)}${t.loads > 1 ? ` · ${t.loads} loads` : ''}</button>`).join('')
+      : '<p>No trucker has a load ready today. Ask the checker or supervisor.</p>'}</div>
+    <p class="lead">Your name</p>
+    <input class="bay-name" id="nm" autocomplete="name" value="${esc(S.name)}" placeholder="Driver name">
+    <div class="bay-act">
+      <button id="arr" ${S.busy ? 'disabled' : ''}>Arrival</button>
+      <button id="dep" class="dep" ${S.busy ? 'disabled' : ''}>Departure</button>
+    </div>
+    ${S.busy ? '<div class="bay-msg warn">Getting your location…</div>' : m}`;
+  app.querySelectorAll('.bay-pick button').forEach(b => b.onclick = () => { S.key = b.dataset.k; LS.set('bay.key', S.key); S.msg = null; render(); });
+  document.getElementById('nm').oninput = e => { S.name = e.target.value; LS.set('bay.name', S.name); };
+  document.getElementById('arr').onclick = () => press('arrival');
+  document.getElementById('dep').onclick = () => press('departure');
+}
+
+async function press(kind) {
+  if (S.busy) return;
+  if (!S.key) { S.msg = { k: 'warn', t: 'Pick your name from the list first.' }; render(); return; }
+  if (!S.name.trim()) { S.msg = { k: 'warn', t: 'Enter your name first.' }; render(); return; }
+  S.busy = true; S.msg = null; render();
+  const pos = await getPosition();
+  if (pos.error) { S.busy = false; S.msg = { k: 'bad', t: pos.error + ' If it keeps failing, ask the checker or supervisor to mark you.' }; render(); return; }
+  const { data, error } = await sb.rpc('bay_scan', {
+    p_kind: kind, p_trucker_key: S.key, p_device: deviceId(), p_name: S.name.trim(),
+    p_lat: pos.lat, p_lng: pos.lng, p_accuracy: pos.accuracy,
+  });
+  S.busy = false;
+  if (error) S.msg = { k: 'bad', t: (error.message || 'Something went wrong') + ' Try again, or ask the checker or supervisor to mark you.' };
+  else if (!data.ok) S.msg = { k: 'bad', t: data.reason };
+  else {
+    const word = kind === 'arrival' ? 'Arrival' : 'Departure';
+    S.msg = { k: data.flag ? 'warn' : 'ok', t: `${word} logged at ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Jamaica' })}.`
+      + (data.flag === 'no_arrival' ? ' (No arrival was logged for this load, so the office has been flagged.)' : '') + (data.note ? ' ' + data.note : '') };
+  }
+  render();
+}
+
+load();
+setInterval(() => { if (!S.busy) load(); }, 60000);
+</script>
+</body>
+</html>

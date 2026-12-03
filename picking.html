@@ -85,7 +85,7 @@
     const loads = (await fetchLoadsView(P.date, { events: false })).filter(l => ['done', 'partial'].includes(l.status) && l.check_status !== 'confirmed' && !l.checker_done_at && !l.closed_at);
     await loadKinds();
     await markTruckerChanges(loads);
-    P.loads = loads.sort((a, b) => isSpecialLoad(b) - isSpecialLoad(a) || (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0)); // pickup / donation / promotion first, then in load-number (creation) order
+    P.loads = loads.sort((a, b) => isSpecialLoad(b) - isSpecialLoad(a) || pickupCmp(a, b)); // pickup / donation / promotion first, then by pickup time (today's, then later days, then none), ties in load-number (creation) order
     await loadPicks();
   }
   // Pick lines and area status for the loads already on screen: one request, so a save shows quickly.
@@ -151,16 +151,16 @@
         <div class="kpi ${allLines.some(x => x.picked_qty != null && Number(x.picked_qty) < Number(x.required)) ? 'warn' : ''}"><div class="l">Short</div><div class="v">${allLines.filter(x => x.picked_qty != null && Number(x.picked_qty) < Number(x.required)).length}</div><div class="s">lines picked short</div></div>
         <div class="kpi"><div class="l">Cases</div><div class="v">${fmt(allLines.reduce((s, x) => s + Number(x.required), 0))}</div><div class="s">to pick</div></div>
       </div>
-      ${mine.length ? `<div class="pk">${rail(mine, cur)}<div class="pkmain">${cur ? goneBanner((P.gone || []).filter(g => g.load_id === cur.id)) : ''}${fbar}${groups.length ? groups.map(groupHTML).join('') : `<div class="card"><div class="empty">${noneMsg}</div></div>`}</div></div>` : empty}`);
+      ${mine.length ? `<div class="pk">${rail(mine, cur)}<div class="pkmain">${cur ? goneBanner((P.gone || []).filter(g => g.load_id === cur.id)) : ''}${cur ? pickupNudge(cur, curLines.filter(x => x.picked_qty == null).length, 'pick') : ''}${fbar}${groups.length ? groups.map(groupHTML).join('') : `<div class="card"><div class="empty">${noneMsg}</div></div>`}</div></div>` : empty}`);
   }
 
   // Left rail: one button per load, with a dot for how far along its picking is (in the area chosen above).
   function rail(mine, cur) {
     const btn = (key, on, inner) => `<button class="rl ${on ? 'on' : ''}" data-open="${key}">${inner}</button>`;
-    return `<nav class="rail" aria-label="Loads">${mine.map(l => {
+    return `<nav class="rail" aria-label="Loads">${mine.map((l, i) => {
       const lines = (P.lists.get(l.id) || []).filter(inArea), got = lines.filter(x => x.picked_qty != null).length;
       const st = lines.length && got === lines.length ? 'ok' : got ? 'part' : '';
-      return btn(l.id, cur && cur.id === l.id, `<span class="dot ${st}"></span><span class="rb"><span class="lnbr">${esc(l.load_nbr)}</span>${loadKindTags(l)}<span class="sub">${esc(l.ship_via || '')} · ${got}/${lines.length}</span></span>`);
+      return pickupHeading(i ? mine[i - 1] : null, l) + btn(l.id, cur && cur.id === l.id, `<span class="dot ${st}"></span><span class="rb"><span class="lnbr">${esc(l.load_nbr)}</span>${loadKindTags(l)}<span class="sub">${esc(l.ship_via || '')} · ${got}/${lines.length}</span><span class="pkt">${pickupTag(l, st === 'ok')}</span></span>`);
     }).join('')}</nav>`;
   }
 
@@ -177,7 +177,7 @@
         + `<button class="btn small" data-reopen ${ids} ${locked ? 'disabled' : ''}>Reopen</button>`
       : `<button class="btn primary small" data-areadone ${ids} ${locked || every.some(x => x.picked_qty == null) ? 'disabled' : ''}>${areaName(a)} done</button>`;
     return `<section class="grp" data-item="g:${l.id}:${a}">
-      <div class="ghead"><div class="gl"><b>${areaName(a)}</b><span class="lnbr">${esc(l.load_nbr)}</span>${shipsTag(l)}${loadKindTags(l)}${waveTag(l.wave)}${loadOriginTags(l)}<span class="target">${esc(l.ship_via || '')}</span>${truckerChgPill(l)}${l.check_status ? '<span class="pill info">Being checked</span>' : ''}${dn ? '<span class="pill ok">picked</span>' : ''}${stg ? '<span class="pill ok">staged</span>' : ''}</div><div class="gr">${btns}</div></div>
+      <div class="ghead"><div class="gl"><b>${areaName(a)}</b><span class="lnbr">${esc(l.load_nbr)}</span>${shipsTag(l)}${loadKindTags(l)}${waveTag(l.wave)}${loadOriginTags(l)}<span class="target">${esc(l.ship_via || '')}</span>${pickupTag(l, !!dn)}${truckerChgPill(l)}${l.check_status ? '<span class="pill info">Being checked</span>' : ''}${dn ? '<span class="pill ok">picked</span>' : ''}${stg ? '<span class="pill ok">staged</span>' : ''}</div><div class="gr">${btns}</div></div>
       ${lines.slice().sort(itemSorter()).map(x => itemRow(l, x, locked)).join('')}
     </section>`;
   }
