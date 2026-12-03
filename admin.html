@@ -579,6 +579,32 @@
   function bayQr() {
     try { const q = qrcode(0, 'M'); q.addData(bayUrl()); q.make(); return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); } catch (e) { return ''; }
   }
+  // Letter-size (8.5x11 in) poster with a big QR. Opens in a new tab and starts the print dialog.
+  function bayPrintPoster() {
+    const svg = bayQr(); if (!svg) { toast('Could not make the QR code'); return; }
+    const title = 'Truckers: scan here on arrival';
+    const sub = 'Scan again when you leave';
+    const w = window.open('', '_blank'); if (!w) { toast('Allow pop-ups to print the poster'); return; }
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Loading bay QR</title>
+<style>
+  @page { size: letter portrait; margin: 0.5in; }
+  html, body { margin: 0; background: #fff; color: #000; font-family: Arial, Helvetica, sans-serif; }
+  .page { width: 7.5in; height: 10in; display: flex; flex-direction: column; align-items: center; justify-content: space-between; text-align: center; }
+  h1 { font-size: 54pt; line-height: 1.05; margin: 0.2in 0 0; }
+  .qr { width: 6.5in; height: 6.5in; }
+  .qr svg { width: 100%; height: 100%; display: block; }
+  h2 { font-size: 30pt; margin: 0; font-weight: 600; }
+  p { font-size: 16pt; margin: 0 0 0.1in; color: #333; }
+</style></head><body>
+<div class="page">
+  <h1>${esc(title)}</h1>
+  <div class="qr">${svg}</div>
+  <div><h2>${esc(sub)}</h2><p>Use your phone camera. Allow location when asked.</p></div>
+</div>
+<script>window.onload = () => setTimeout(() => window.print(), 300);<\/script>
+</body></html>`);
+    w.document.close();
+  }
   function bayHtml() {
     if (!A.bay) return '<div class="empty">Loading…</div>';
     const { s, scans } = A.bay;
@@ -602,7 +628,7 @@
       <div class="card panel"><h3>QR code for the bay wall</h3>
         <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
           <div style="width:180px;background:#fff;padding:4px">${bayQr()}</div>
-          <div class="muted" style="max-width:420px">Opens <span class="mono">${esc(bayUrl())}</span>. Print it and post it in the bay. The same code serves Arrival and Departure.
+          <div class="muted" style="max-width:420px"><button class="btn primary" id="bay-print" style="margin-bottom:8px">Print poster (letter size)</button><br>Opens <span class="mono">${esc(bayUrl())}</span>. Print it and post it in the bay. The same code serves Arrival and Departure.
             Staff can mark a truck by hand (Arrived / Left) from the load in Load query if a phone or location fails.</div>
         </div>
       </div>
@@ -628,6 +654,7 @@
     const out = document.getElementById('bay-out'); if (!out) return;
     const done = async msg => { await loadBay(); draw(); const o = document.getElementById('bay-out'); if (o && msg) o.textContent = msg; };
     const go = async (fn) => { try { await fn(); } catch (e) { out.textContent = errMsg(e); } };
+    document.getElementById('bay-print').onclick = bayPrintPoster;
     document.getElementById('bay-cal').onclick = () => go(async () => {
       const p = await bayPosition(out); if (!p) return;
       await rpc('bay_calibrate', { p_lat: p.lat, p_lng: p.lng, p_accuracy: p.acc });
