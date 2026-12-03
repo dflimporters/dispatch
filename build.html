@@ -300,7 +300,8 @@
     i = i || { kind: 'count' };
     return `<h2>${isNew ? 'Add item' : 'Edit details'}</h2>
       <label class="f" for="f_name">Name</label><input id="f_name" maxlength="80" value="${esc(i.name || '')}" placeholder="e.g. Lighting, Sprinklers, Back door 2">
-      ${isNew ? `<label class="f" for="f_kind">How is progress measured?</label><select id="f_kind">${Object.entries(KINDS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>` : ''}
+      <label class="f" for="f_kind">How is progress measured?</label><select id="f_kind">${Object.entries(KINDS).map(([k, l]) => `<option value="${k}" ${k === i.kind ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      ${isNew ? '' : '<div class="hint" id="f_kindhint" hidden>Changing this resets the amount done. Steps you already added are kept.</div>'}
       <div id="f_count" ${i.kind === 'count' ? '' : 'hidden'} class="two">
         <div><label class="f" for="f_target">Target (total)</label><input id="f_target" type="number" min="0" step="any" inputmode="decimal" value="${i.target == null ? '' : esc(i.target)}" placeholder="e.g. 108"></div>
         <div><label class="f" for="f_unit">Unit</label><input id="f_unit" maxlength="20" value="${esc(i.unit || '')}" placeholder="e.g. bays, ft, lights"></div>
@@ -313,12 +314,17 @@
   }
   function wireKind(d) {
     const k = d.querySelector('#f_kind'); if (!k) return;
-    const sync = () => { d.querySelector('#f_count').hidden = k.value !== 'count'; d.querySelector('#f_checks').hidden = k.value !== 'checklist'; };
+    const orig = k.dataset.orig || k.value; k.dataset.orig = orig;
+    const sync = () => {
+      d.querySelector('#f_count').hidden = k.value !== 'count';
+      d.querySelector('#f_checks').hidden = k.value !== 'checklist';
+      const h = d.querySelector('#f_kindhint'); if (h) h.hidden = k.value === orig;
+    };
     k.onchange = sync; sync();
   }
   async function saveItem(id) {
     const g = s => document.getElementById(s);
-    const kind = g('f_kind') ? g('f_kind').value : (X.items.find(x => x.id === Number(id)) || {}).kind;
+    const kind = g('f_kind').value;
     const lines = g('f_lines') ? g('f_lines').value.split('\n').map(s => s.trim()).filter(Boolean) : [];
     const ok = await call('build_save_item', { p_id: id ? Number(id) : null, p_name: g('f_name').value, p_kind: kind,
       p_unit: g('f_unit').value, p_target: num(g('f_target').value), p_owner: g('f_owner').value, p_due: g('f_due').value || null,
