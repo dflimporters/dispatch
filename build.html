@@ -23,6 +23,7 @@
 <link rel="stylesheet" href="common.css">
 <style>
   .bwrap { max-width:960px; margin:0 auto; }
+  .bwrap.wide { max-width:none; }
   .btabs { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:14px; }
   .btabs .grow { flex:1; }
   .overall { display:flex; align-items:center; gap:10px 14px; padding:14px 16px; margin-bottom:14px; flex-wrap:wrap; }
@@ -71,7 +72,7 @@
   .dlg .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
   .dlg .btns { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; flex-wrap:wrap; }
   .dlg .hint { font-size:12px; color:var(--text-dim); margin-top:4px; }
-  .frame { width:100%; height:calc(100vh - 230px); min-height:480px; border:1px solid var(--border2); border-radius:12px; background:#fff; display:block; }
+  .frame { width:100%; height:calc(100vh - 260px); min-height:520px; border:1px solid var(--border2); border-radius:12px; background:#fff; display:block; }
   .plans-head { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
   .plans-head .grow { flex:1; min-width:180px; }
   .plans-head b { color:var(--navy); }
@@ -194,9 +195,18 @@
     else body = plansHtml();
     // keep scroll when redrawing after an update
     const y = window.scrollY;
-    app.innerHTML = `<div class="bwrap">${tabs}${body}</div><div class="lms-foot"><b>DFL Importers &amp; Distributors</b> · Warehouse build</div>`;
+    app.innerHTML = `<div class="bwrap ${X.tab === 'progress' ? '' : 'wide'}">${tabs}${body}</div><div class="lms-foot"><b>DFL Importers &amp; Distributors</b> · Warehouse build</div>`;
     window.scrollTo(0, y);
+    fitFrames();
   }
+  // The model and the plans fill the window: from the top of the frame to the bottom edge.
+  function fitFrames() {
+    document.querySelectorAll('iframe.frame').forEach(f => {
+      const top = f.getBoundingClientRect().top;
+      f.style.height = Math.max(520, window.innerHeight - top - 20) + 'px';
+    });
+  }
+  window.addEventListener('resize', fitFrames);
 
   function progressHtml() {
     if (!X.loaded) return skeleton(3);
