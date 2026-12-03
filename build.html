@@ -89,7 +89,7 @@
 (function () {
   'use strict';
   const BUCKET = 'build-files';
-  const MODEL_PATH = 'model/warehouse-3d.html';
+  const MODEL_PATHS = ['model/warehouse-3d.html', 'warehouse-3d.html'];
   const PLANS_DIR = 'plans';
   const TABS = [['progress', 'Progress'], ['model', '3D model'], ['plans', 'Plans']];
   const KINDS = { count: 'Count (x of y)', checklist: 'Checklist (tick steps)', percent: 'Percent (0 to 100)' };
@@ -237,7 +237,7 @@
   function modelHtml() {
     const m = X.model;
     if (!m) { loadModel(); return `<div class="card" style="padding:18px">${skeleton(1)}</div>`; }
-    if (m.missing) return `<div class="empty-state"><p><b>The 3D model hasn't been uploaded yet.</b></p><p>Ask Joel to upload <code>${MODEL_PATH}</code> to the <code>${BUCKET}</code> storage bucket.</p></div>`;
+    if (m.missing) return `<div class="empty-state"><p><b>The 3D model hasn't been uploaded yet.</b></p><p>Ask Joel to upload <code>${MODEL_PATHS[0]}</code> to the <code>${BUCKET}</code> storage bucket.</p></div>`;
     if (m.error) return `<div class="err-state"><p>${esc(m.error)}</p><button class="btn" data-act="retrymodel">Try again</button></div>`;
     return `<iframe id="modelframe" class="frame" title="3D warehouse model" sandbox="allow-scripts allow-pointer-lock" allowfullscreen></iframe>
       <div class="notes">Drag to look around. Use the model's own controls for layouts and views.</div>`;
@@ -245,11 +245,18 @@
   async function loadModel() {
     if (X.modelBusy) return; X.modelBusy = true;
     try {
-      const { data, error } = await sb.storage.from(BUCKET).download(MODEL_PATH);
-      if (error) {
-        const miss = /not.?found|does not exist|404|Object not/i.test(String(error.message || error.error || '') + String(error.statusCode || ''));
-        X.model = miss ? { missing: true } : { error: "Couldn't load the model: " + errMsg(error) };
-      } else X.model = { html: await data.text() };
+      // The file may have been uploaded into model/ or straight into the bucket's top level.
+      let last = null, data = null;
+      for (const path of MODEL_PATHS) {
+        const r = await sb.storage.from(BUCKET).download(path);
+        if (!r.error) { data = r.data; break; }
+        last = r.error;
+      }
+      if (data) X.model = { html: await data.text() };
+      else {
+        const miss = /not.?found|does not exist|404|Object not/i.test(String(last.message || last.error || '') + String(last.statusCode || ''));
+        X.model = miss ? { missing: true } : { error: "Couldn't load the model: " + errMsg(last) };
+      }
     } catch (e) { X.model = { error: "Couldn't load the model: " + errMsg(e) }; }
     X.modelBusy = false;
     if (X.tab === 'model') { render(); const f = document.getElementById('modelframe'); if (f && X.model.html) f.srcdoc = X.model.html; }
@@ -273,10 +280,14 @@
   async function loadPlans() {
     if (X.plansBusy) return; X.plansBusy = true;
     try {
-      const { data, error } = await sb.storage.from(BUCKET).list(PLANS_DIR, { limit: 100, sortBy: { column: 'name', order: 'desc' } });
-      if (error) throw error;
-      const files = (data || []).filter(f => /\.pdf$/i.test(f.name)).map(f => ({ name: f.name, path: PLANS_DIR + '/' + f.name }))
-        .sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }));   // RevC before RevB
+      // PDFs may be in plans/ or straight in the bucket's top level; show both.
+      const found = [];
+      for (const dir of [PLANS_DIR, '']) {
+        const { data, error } = await sb.storage.from(BUCKET).list(dir, { limit: 100 });
+        if (error) throw error;
+        (data || []).filter(f => /\.pdf$/i.test(f.name)).forEach(f => found.push({ name: f.name, path: dir ? dir + '/' + f.name : f.name }));
+      }
+      const files = found.sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }));   // RevC before RevB
       X.plans = { files, sel: files[0] && files[0].name, url: null };
       if (files.length) await fetchPlan(files[0]);
     } catch (e) { X.plans = { files: [], err: "Couldn't load the plans: " + errMsg(e) }; }
