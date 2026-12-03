@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0f2044">
+<meta name="robots" content="noindex, nofollow">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Build progress — Logistics Management System</title>
+<!--
+  Warehouse build progress (Kingston racking and staging project). For the project manager (role
+  'projects') and admins. Three tabs:
+    Progress  racking / fencing / loading doors / cameras / WiFi, and any item you add. An item is a
+              count (x of y bays), a checklist (door 3 cut, door 3 installed) or a percent.
+    3D model  the full model (projects/warehouse-racking/model/warehouse-3d.html), read from the private
+              storage bucket 'build-files' at model/warehouse-3d.html.
+    Plans     the plan PDFs, from build-files/plans/, newest revision first, with download and print.
+  Everything goes through the build_* database functions (supabase/migrations/20261203150000_*.sql).
+  This page does NOT use startPage(): that loads truck types and ship-via codes, which a 'projects' user
+  (deliberately) cannot read.
+-->
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="common.css">
+<style>
+  .bwrap { max-width:960px; margin:0 auto; }
+  .bwrap.wide { max-width:none; }
+  .btabs { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:14px; }
+  .btabs .grow { flex:1; }
+  .overall { display:flex; align-items:center; gap:10px 14px; padding:14px 16px; margin-bottom:14px; flex-wrap:wrap; }
+  .overall .big { font-size:30px; font-weight:800; color:var(--navy); font-variant-numeric:tabular-nums; min-width:76px; }
+  .overall .txt { flex:1 1 200px; min-width:0; }
+  .overall .txt small { display:block; color:var(--text-muted); margin-top:3px; }
+  .bar { height:12px; background:var(--border); border-radius:999px; overflow:hidden; }
+  .bar i { display:block; height:100%; background:#0f9f6e; border-radius:999px; transition:width .25s; }
+  .bar.part i { background:#2563eb; }
+  .bar.none i { background:var(--border2); }
+  .item { padding:14px 16px; margin-bottom:12px; }
+  .item h3 { font-size:17px; color:var(--navy); margin:0; }
+  .item .top { display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:8px; }
+  .item .fig { font-variant-numeric:tabular-nums; font-weight:700; color:var(--text); }
+  .item .fig small { font-weight:500; color:var(--text-muted); }
+  .meta { display:flex; gap:6px; flex-wrap:wrap; margin-top:9px; font-size:12px; }
+  .meta span { background:var(--bg); border:1px solid var(--border); border-radius:999px; padding:2px 9px; color:var(--text-muted); }
+  .meta span.late { background:#fef2f2; border-color:#fecaca; color:#b91c1c; font-weight:600; }
+  .notes { font-size:13px; color:var(--text-muted); margin-top:8px; white-space:pre-wrap; }
+  .upd { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:12px; }
+  .upd input[type=number] { width:110px; font:inherit; font-size:16px; padding:7px 9px; border:1.5px solid var(--border2); border-radius:8px; text-align:right; background:var(--surface); color:var(--text); }
+  .upd input[type=text] { flex:1 1 160px; min-width:120px; font:inherit; font-size:14px; padding:8px 10px; border:1.5px solid var(--border2); border-radius:8px; background:var(--surface); color:var(--text); }
+  .checks { margin-top:6px; }
+  .chk { display:flex; align-items:center; gap:10px; padding:9px 4px; border-top:1px solid var(--border); font-size:15px; }
+  .chk:first-child { border-top:0; }
+  .chk input[type=checkbox] { width:22px; height:22px; flex:none; }
+  .chk label { flex:1; cursor:pointer; }
+  .chk.done label { color:var(--text-muted); text-decoration:line-through; }
+  .chk small { color:var(--text-dim); font-size:11.5px; white-space:nowrap; }
+  .chk .x { border:0; background:none; color:var(--text-dim); font-size:18px; cursor:pointer; padding:2px 6px; }
+  .rowact { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  details.more { margin-top:14px; }
+  details.more > summary { cursor:pointer; color:var(--text-muted); font-size:13px; font-weight:600; }
+  .log { font-size:13px; }
+  .log div { padding:6px 0; border-top:1px solid var(--border); display:flex; gap:10px; }
+  .log div:first-child { border-top:0; }
+  .log time { color:var(--text-dim); white-space:nowrap; font-size:12px; min-width:92px; }
+  .log b { font-weight:600; }
+  dialog { border:0; border-radius:14px; padding:0; width:min(520px, calc(100vw - 24px)); max-height:calc(100vh - 24px); box-shadow:0 20px 60px rgba(0,0,0,.35); background:var(--surface); color:var(--text); }
+  dialog::backdrop { background:rgba(15,32,68,.55); }
+  .dlg { padding:18px 18px 16px; }
+  .dlg h2 { margin:0 0 12px; font-size:19px; color:var(--navy); }
+  .dlg label.f { display:block; font-size:12.5px; font-weight:600; color:var(--text-muted); margin:11px 0 4px; }
+  .dlg input, .dlg select, .dlg textarea { width:100%; font:inherit; font-size:15px; padding:9px 10px; border:1.5px solid var(--border2); border-radius:8px; background:var(--surface); color:var(--text); }
+  .dlg textarea { min-height:84px; resize:vertical; }
+  .dlg .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .dlg .btns { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; flex-wrap:wrap; }
+  .dlg .hint { font-size:12px; color:var(--text-dim); margin-top:4px; }
+  .frame { width:100%; height:calc(100vh - 260px); min-height:520px; border:1px solid var(--border2); border-radius:12px; background:#fff; display:block; }
+  .plans-head { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+  .plans-head .grow { flex:1; min-width:180px; }
+  .plans-head b { color:var(--navy); }
+  .oldrevs a { display:block; padding:6px 0; border-top:1px solid var(--border); color:var(--navy); cursor:pointer; text-decoration:underline; font-size:14px; }
+  .asg { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:10px; font-size:13px; }
+  .asg .lab { color:var(--text-muted); font-weight:600; }
+  .asg .none { color:var(--text-dim); font-size:12.5px; }
+  .achip { font:inherit; font-size:12.5px; font-weight:600; border:1.5px solid var(--border2); background:var(--surface); color:var(--text); border-radius:999px; padding:2px 10px; cursor:default; }
+  button.achip { cursor:pointer; }
+  button.achip:hover { border-color:var(--navy); }
+  .achip.done { background:#ecfdf5; border-color:#0f9f6e; color:#047857; }
+  .achip.me { box-shadow:0 0 0 2px rgba(15,32,68,.18); }
+  .sasg { display:inline-flex; gap:5px; flex-wrap:wrap; }
+  .chk .at { font-size:13px; font-weight:700; color:var(--navy); border:1px solid var(--border2); border-radius:6px; padding:1px 7px; }
+  .filterbar { display:flex; gap:8px; align-items:center; margin:0 0 12px; font-size:13px; color:var(--text-muted); }
+  .filterbar select { font:inherit; font-size:14px; padding:6px 9px; border:1.5px solid var(--border2); border-radius:8px; background:var(--surface); color:var(--text); max-width:60vw; }
+  .pick { display:flex; gap:10px; align-items:center; padding:8px 4px; border-top:1px solid var(--border); font-size:15px; cursor:pointer; }
+  .pick input { width:20px; height:20px; flex:none; }
+  .pick small { color:var(--text-dim); font-size:12px; }
+  .mbox { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; width:100%; flex-basis:100%; }
+  .mbox button { font:inherit; font-size:13px; font-weight:600; border:1px solid var(--border2); background:var(--surface); color:var(--navy); border-radius:999px; padding:3px 10px; cursor:pointer; }
+  .men { color:var(--navy); background:#e0e7ff; border-radius:4px; padding:0 3px; }
+  @media (max-width:560px) { .overall .big { font-size:24px; min-width:60px; } .frame { height:70vh; } }
+  @media print { .btabs, #chrome, .upd, .rowact { display:none !important; } }
+</style>
+</head>
+<body>
+<div class="page" id="app"><div class="skel-wrap"><div class="skel-card"><div class="skel w40"></div><div class="skel w70"></div><div class="skel w55"></div></div></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3" integrity="sha384-dl/4LkSyQ4uEucc48NM6VDZLAjLLq9yMzZ5JLXumBq7Ld33XBof73hseOqPhO89+" crossorigin="anonymous"></script>
+<script src="common.js"></script>
+<script>
+(function () {
+  'use strict';
+  const BUCKET = 'build-files';
+  const MODEL_PATHS = ['model/warehouse-3d.html', 'warehouse-3d.html'];
+  const PLANS_DIR = 'plans';
+  const TABS = [['progress', 'Progress'], ['model', '3D model'], ['plans', 'Plans']];
+  const KINDS = { count: 'Count (x of y)', checklist: 'Checklist (tick steps)', percent: 'Percent (0 to 100)' };
+  const X = { tab: 'progress', items: [], archived: [], log: [], busy: false, loaded: false,
+              me: null, edit: false, team: [], people: [], assign: [], filter: 'all',
+              model: null,        // { html } | { missing:true } | { error }
+              plans: null,        // { files:[{name,path}], sel:name, url, err }
+              planBlobs: new Map() };
+
+  const num = v => (v === '' || v == null) ? null : Number(v);
+  const fnum = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+  // Progress 0..1, or null when there is nothing to measure yet (no target, empty checklist).
+  function frac(i) {
+    if (i.kind === 'percent') return Math.min(1, Number(i.done) / 100);
+    if (i.kind === 'checklist') return i.checks.length ? i.checks.filter(c => c.done).length / i.checks.length : null;
+    return Number(i.target) > 0 ? Math.min(1, Number(i.done) / Number(i.target)) : null;
+  }
+  function figure(i) {
+    if (i.kind === 'percent') return `${fnum(i.done)}<small>%</small>`;
+    if (i.kind === 'checklist') { const d = i.checks.filter(c => c.done).length; return `${d} <small>of ${i.checks.length} steps</small>`; }
+    return `${fnum(i.done)} <small>${i.target == null ? (i.unit ? esc(i.unit) + ' so far, no target set' : 'so far, no target set') : 'of ' + fnum(i.target) + (i.unit ? ' ' + esc(i.unit) : '')}</small>`;
+  }
+
+  // ---------------------------------------------------------------- data
+  async function load() {
+    const { data, error } = await sb.rpc('build_list');
+    if (error) throw error;
+    X.items = data.items || []; X.archived = data.archived || []; X.log = data.log || [];
+    X.me = data.me; X.edit = !!data.can_edit; X.team = data.team || []; X.people = data.people || []; X.assign = data.assign || [];
+    X.loaded = true;
+  }
+
+  // ---------------------------------------------------------------- people and assignments
+  const akey = a => a.user_id ? 'u:' + a.user_id : 'p:' + a.person_id;
+  const asgOf = (itemId, checkId) => X.assign.filter(a => a.item_id === itemId && (a.check_id || null) === (checkId || null));
+  const isMine = a => !!a.user_id && a.user_id === X.me;
+  const canTick = a => X.edit || isMine(a);
+  const anyone = () => [...X.team.map(t => ({ key: 'u:' + t.id, name: t.name })), ...X.people.map(p => ({ key: 'p:' + p.id, name: p.name }))];
+  function chip(a) {
+    const label = esc(a.name) + (isMine(a) ? ' (you)' : '');
+    const tip = (a.done ? 'Part done' + (a.done_at ? ' ' + stamp(a.done_at) : '') + (a.done_by ? ' by ' + a.done_by : '') : 'Part not done yet')
+      + (canTick(a) ? (X.edit && !isMine(a) ? '. Click to tick it off for them.' : '. Click to change.') : '');
+    const cls = 'achip' + (a.done ? ' done' : '') + (isMine(a) ? ' me' : '');
+    return canTick(a)
+      ? `<button class="${cls}" data-act="togassign" data-id="${a.id}" title="${esc(tip)}" aria-pressed="${a.done}">${a.done ? '✓ ' : ''}${label}</button>`
+      : `<span class="${cls}" title="${esc(tip)}">${a.done ? '✓ ' : ''}${label}</span>`;
+  }
+  // Item matches the person filter when they are on the item or on any of its steps.
+  function matchesFilter(i) {
+    if (X.filter === 'all') return true;
+    return X.assign.some(a => a.item_id === i.id && (X.filter === 'me' ? isMine(a) : akey(a) === X.filter));
+  }
+  // Highlights @Name for people we know. One pass, longest names first, so "@Ann" never splits "@Ann Lee".
+  function mentionHtml(text) {
+    const h = esc(text);
+    const names = anyone().map(x => esc(x.name)).sort((a, b) => b.length - a.length);
+    if (!names.length) return h;
+    const re = new RegExp('@(' + names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'g');
+    return h.replace(re, '<b class="men">@$1</b>');
+  }
+  function closeMention() { const b = document.getElementById('mbox'); if (b) b.remove(); }
+  async function call(fn, args, okMsg) {
+    if (X.busy) return false;
+    X.busy = true;
+    try {
+      const { error } = await sb.rpc(fn, args);
+      if (error) throw error;
+      await load();
+      if (okMsg) toast(okMsg);
+      return true;
+    } catch (e) { toast(errMsg(e), true); return false; }
+    finally { X.busy = false; render(); }
+  }
+
+  // ---------------------------------------------------------------- render
+  function render() {
+    const app = document.getElementById('app');
+    const tabs = `<div class="btabs"><div class="seg" role="tablist">${TABS.map(([k, l]) =>
+      `<button role="tab" data-act="tab" data-k="${k}" class="${X.tab === k ? 'on' : ''}" aria-selected="${X.tab === k}">${l}</button>`).join('')}</div></div>`;
+    let body = '';
+    if (X.tab === 'progress') body = progressHtml();
+    else if (X.tab === 'model') body = modelHtml();
+    else body = plansHtml();
+    // keep scroll when redrawing after an update
+    const y = window.scrollY;
+    app.innerHTML = `<div class="bwrap ${X.tab === 'progress' ? '' : 'wide'}">${tabs}${body}</div><div class="lms-foot"><b>DFL Importers &amp; Distributors</b> · Warehouse build</div>`;
+    window.scrollTo(0, y);
+    fitFrames();
+  }
+  // The model and the plans fill the window: from the top of the frame to the bottom edge.
+  function fitFrames() {
+    document.querySelectorAll('iframe.frame').forEach(f => {
+      const top = f.getBoundingClientRect().top;
+      f.style.height = Math.max(520, window.innerHeight - top - 20) + 'px';
+    });
+  }
+  window.addEventListener('resize', fitFrames);
+
+  function progressHtml() {
+    if (!X.loaded) return skeleton(3);
+    const known = X.items.map(frac).filter(f => f != null);
+    const all = known.length ? known.reduce((a, b) => a + b, 0) / known.length : null;
+    const overall = `<div class="card overall">
+      <div class="big">${all == null ? '—' : Math.round(all * 100) + '%'}</div>
+      <div class="txt"><b>Overall build</b>
+        <div class="bar ${all == null ? 'none' : ''}" style="margin-top:6px"><i style="width:${all == null ? 0 : Math.round(all * 100)}%"></i></div>
+        <small>Average of the ${known.length} item${known.length === 1 ? '' : 's'} that have a target${X.items.length > known.length ? ` (${X.items.length - known.length} ${X.items.length - known.length === 1 ? 'still needs' : 'still need'} a target)` : ''}.</small></div>
+      ${X.edit ? '<button class="btn primary" data-act="add">+ Add item</button>' : ''}</div>`;
+    const myOpen = X.assign.filter(a => isMine(a) && !a.done).length;
+    const banner = !X.edit ? '<div class="warnbox info" style="margin-bottom:12px">You can see everything here and tick off your own tasks. Only the project manager changes the rest.</div>' : '';
+    const mine = myOpen ? `<div class="warnbox info" style="margin-bottom:12px">You have ${plural(myOpen, 'open task')} assigned to you. <button class="btn small" data-act="showmine">Show them</button></div>` : '';
+    const filt = `<div class="filterbar"><label for="pfilter">Show</label><select id="pfilter">${[['all', 'Everything'], ['me', 'Assigned to me'], ...anyone().map(x => [x.key, x.name])]
+      .map(([k, l]) => `<option value="${esc(k)}" ${X.filter === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${X.filter !== 'all' ? '<button class="btn small" data-act="showall">Clear</button>' : ''}</div>`;
+    const shown = X.items.filter(matchesFilter);
+    const items = shown.length ? shown.map(itemHtml).join('') :
+      X.items.length ? '<div class="empty-state"><p>Nothing here is assigned to that person.</p></div>'
+        : `<div class="empty-state"><p>No items yet.</p>${X.edit ? '<button class="btn primary" data-act="add">+ Add item</button>' : ''}</div>`;
+    const arch = X.edit && X.archived.length ? `<details class="more"><summary>Archived items (${X.archived.length})</summary>${
+      X.archived.map(a => `<div class="chk"><label>${esc(a.name)}</label><button class="btn small" data-act="restore" data-id="${a.id}">Restore</button></div>`).join('')}</details>` : '';
+    const log = `<details class="more" ${keep('blog')}><summary>Recent activity</summary><div class="log" style="margin-top:8px">${
+      X.log.length ? X.log.map(l => `<div><time>${esc(stamp(l.at))}</time><span>${mentionHtml(l.note)} <small style="color:var(--text-dim)">· ${esc(l.actor || '')}</small></span></div>`).join('') : '<div>Nothing yet.</div>'}</div></details>`;
+    return banner + overall + mine + filt + items + arch + log;
+  }
+
+  function itemHtml(i) {
+    const f = frac(i), pct = f == null ? null : Math.round(f * 100);
+    const late = i.due && i.due < jmDate(0) && (f == null || f < 1);
+    const complete = f != null && f >= 1;
+    let ctl = '';
+    if (i.kind === 'checklist') {
+      ctl = `<div class="checks">${i.checks.map(c => `<div class="chk ${c.done ? 'done' : ''}">
+          <input type="checkbox" id="c${c.id}" data-chk="${c.id}" ${c.done ? 'checked' : ''} ${X.edit ? '' : 'disabled'}>
+          <label for="c${c.id}">${esc(c.label)}</label><span class="sasg">${asgOf(i.id, c.id).map(chip).join('')}</span>${c.done && c.done_at ? `<small>${esc(stamp(c.done_at))}</small>` : ''}
+          ${X.edit ? `<button class="x at" data-act="assign" data-id="${i.id}" data-check="${c.id}" title="Assign people to this step" aria-label="Assign people to ${esc(c.label)}">@</button>
+          <button class="x" data-act="rmchk" data-id="${c.id}" title="Remove this line" aria-label="Remove ${esc(c.label)}">×</button>` : ''}</div>`).join('') || '<div class="notes">No steps yet.' + (X.edit ? ' Add one below.' : '') + '</div>'}</div>
+        ${X.edit ? `<div class="upd"><input type="text" id="nc${i.id}" placeholder="Add a step, e.g. Back door 2: installed" data-enter="addchk" data-id="${i.id}"><button class="btn" data-act="addchk" data-id="${i.id}">Add step</button></div>` : ''}`;
+    } else if (!X.edit) {
+      ctl = '';
+    } else {
+      ctl = `<div class="upd"><input type="number" id="v${i.id}" min="0" ${i.kind === 'percent' ? 'max="100"' : (i.target != null ? 'max="' + i.target + '"' : '')} step="any" value="${esc(i.done)}" inputmode="decimal" aria-label="${i.kind === 'percent' ? 'Percent done' : 'Amount done'}" data-enter="setdone" data-id="${i.id}">
+        <input type="text" id="n${i.id}" placeholder="Note (optional)" maxlength="200" data-enter="setdone" data-id="${i.id}" data-mention>
+        <button class="btn primary" data-act="setdone" data-id="${i.id}">Update</button></div>`;
+    }
+    const ia = asgOf(i.id, null);
+    const asg = `<div class="asg"><span class="lab">Assigned:</span>${ia.map(chip).join('') || '<span class="none">no one yet</span>'}${X.edit ? `<button class="btn small" data-act="assign" data-id="${i.id}">@ Assign</button>` : ''}</div>`;
+    return `<div class="card item">
+      <div class="top"><h3>${esc(i.name)}${complete ? ' <span style="color:#0f9f6e">✓</span>' : ''}</h3><div class="fig">${figure(i)}${pct == null ? '' : ` &nbsp;·&nbsp; ${pct}%`}</div></div>
+      <div class="bar ${pct == null ? 'none' : (complete ? '' : 'part')}"><i style="width:${pct == null ? 0 : pct}%"></i></div>
+      ${i.kind === 'count' && i.target == null ? '<div class="notes">' + (X.edit ? 'Set a target (Edit details) to see a progress bar.' : 'No target set yet.') + '</div>' : ''}
+      ${asg}
+      ${ctl}
+      <div class="meta">${i.owner ? `<span>Owner: ${esc(i.owner)}</span>` : ''}${i.due ? `<span class="${late ? 'late' : ''}">${late ? 'Overdue · ' : 'Due '}${esc(niceDate(i.due))}</span>` : ''}<span>Updated ${esc(stamp(i.updated_at))}${i.updated_by && i.updated_by !== 'seed' ? ' by ' + esc(i.updated_by) : ''}</span></div>
+      ${i.notes ? `<div class="notes">${esc(i.notes)}</div>` : ''}
+      <div class="rowact">${X.edit ? `<button class="btn small" data-act="edit" data-id="${i.id}">Edit details</button>` : ''}<button class="btn small" data-act="note" data-id="${i.id}">Add note</button>${X.edit ? `<button class="btn small" data-act="archive" data-id="${i.id}">Archive</button>` : ''}</div>
+    </div>`;
+  }
+
+  // ---------------------------------------------------------------- dialogs
+  function openDialog(html) {
+    let d = document.getElementById('dlg');
+    if (!d) { d = document.createElement('dialog'); d.id = 'dlg'; document.body.appendChild(d); d.addEventListener('click', e => { if (e.target === d) d.close(); }); }
+    d.innerHTML = `<div class="dlg">${html}</div>`;
+    if (!d.open) d.showModal();
+    return d;
+  }
+  // Assign people to an item (checkId null) or to one step. `preset` = keys to tick (default: who is assigned now).
+  function openAssign(itemId, checkId, preset) {
+    const item = X.items.find(i => i.id === itemId); if (!item) return;
+    const step = checkId ? item.checks.find(c => c.id === checkId) : null;
+    const cur = new Set(preset || asgOf(itemId, checkId).map(akey));
+    const row = (k, name, sub) => `<label class="pick"><input type="checkbox" data-pk="${esc(k)}" ${cur.has(k) ? 'checked' : ''}><span>${esc(name)}${sub ? ` <small>${esc(sub)}</small>` : ''}</span></label>`;
+    openDialog(`<h2>Assign: ${esc(item.name)}${step ? ' · ' + esc(step.label) : ''}</h2>
+      <div class="hint">People with a login can tick off their own part. For everyone else you tick it off for them. You decide when the ${step ? 'step' : 'item'} itself is done.</div>
+      <label class="f">People with a login</label>
+      ${X.team.map(t => row('u:' + t.id, t.name, t.email)).join('') || '<div class="hint">No one yet. Ask Joel to give them the Project team role.</div>'}
+      <label class="f">People without a login</label>
+      ${X.people.map(p => row('p:' + p.id, p.name, [p.company, p.phone].filter(Boolean).join(' · '))).join('') || '<div class="hint">No one added yet.</div>'}
+      <details class="more"><summary>+ Add a person without a login</summary>
+        <label class="f" for="ap_name">Name</label><input id="ap_name" maxlength="60" placeholder="e.g. Marcus Brown">
+        <div class="two"><div><label class="f" for="ap_co">Company</label><input id="ap_co" maxlength="60" placeholder="e.g. Fence builder"></div>
+        <div><label class="f" for="ap_ph">Phone</label><input id="ap_ph" maxlength="30" inputmode="tel"></div></div>
+        <div class="btns" style="margin-top:10px"><button class="btn" data-act="addperson" data-id="${itemId}" data-check="${checkId || ''}">Add person</button></div></details>
+      <div class="btns"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="saveassign" data-id="${itemId}" data-check="${checkId || ''}">Save</button></div>`);
+  }
+  const tickedKeys = () => [...document.querySelectorAll('#dlg [data-pk]:checked')].map(b => b.dataset.pk);
+  function formHtml(i) {
+    const isNew = !i;
+    i = i || { kind: 'count' };
+    return `<h2>${isNew ? 'Add item' : 'Edit details'}</h2>
+      <label class="f" for="f_name">Name</label><input id="f_name" maxlength="80" value="${esc(i.name || '')}" placeholder="e.g. Lighting, Sprinklers, Back door 2">
+      <label class="f" for="f_kind">How is progress measured?</label><select id="f_kind">${Object.entries(KINDS).map(([k, l]) => `<option value="${k}" ${k === i.kind ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      ${isNew ? '' : '<div class="hint" id="f_kindhint" hidden>Changing this resets the amount done. Steps you already added are kept.</div>'}
+      <div id="f_count" ${i.kind === 'count' ? '' : 'hidden'} class="two">
+        <div><label class="f" for="f_target">Target (total)</label><input id="f_target" type="number" min="0" step="any" inputmode="decimal" value="${i.target == null ? '' : esc(i.target)}" placeholder="e.g. 108"></div>
+        <div><label class="f" for="f_unit">Unit</label><input id="f_unit" maxlength="20" value="${esc(i.unit || '')}" placeholder="e.g. bays, ft, lights"></div>
+      </div>
+      <div id="f_checks" hidden><label class="f" for="f_lines">Steps (one per line)</label><textarea id="f_lines" placeholder="Doorway cut&#10;Door installed"></textarea><div class="hint">You can add or remove steps later.</div></div>
+      <div class="two"><div><label class="f" for="f_owner">Owner / contractor</label><input id="f_owner" maxlength="60" value="${esc(i.owner || '')}"></div>
+      <div><label class="f" for="f_due">Due date</label><input id="f_due" type="date" value="${esc(i.due || '')}"></div></div>
+      <label class="f" for="f_notes">Notes</label><textarea id="f_notes" maxlength="1000">${esc(i.notes || '')}</textarea>
+      <div class="btns"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="saveitem" data-id="${i.id || ''}">${isNew ? 'Add item' : 'Save'}</button></div>`;
+  }
+  function wireKind(d) {
+    const k = d.querySelector('#f_kind'); if (!k) return;
+    const orig = k.dataset.orig || k.value; k.dataset.orig = orig;
+    const sync = () => {
+      d.querySelector('#f_count').hidden = k.value !== 'count';
+      d.querySelector('#f_checks').hidden = k.value !== 'checklist';
+      const h = d.querySelector('#f_kindhint'); if (h) h.hidden = k.value === orig;
+    };
+    k.onchange = sync; sync();
+  }
+  async function saveItem(id) {
+    const g = s => document.getElementById(s);
+    const kind = g('f_kind').value;
+    const lines = g('f_lines') ? g('f_lines').value.split('\n').map(s => s.trim()).filter(Boolean) : [];
+    const ok = await call('build_save_item', { p_id: id ? Number(id) : null, p_name: g('f_name').value, p_kind: kind,
+      p_unit: g('f_unit').value, p_target: num(g('f_target').value), p_owner: g('f_owner').value, p_due: g('f_due').value || null,
+      p_notes: g('f_notes').value, p_checks: lines }, id ? 'Saved' : 'Item added');
+    if (ok) document.getElementById('dlg').close();
+  }
+
+  // ---------------------------------------------------------------- 3D model
+  function modelHtml() {
+    const m = X.model;
+    if (!m) { loadModel(); return `<div class="card" style="padding:18px">${skeleton(1)}</div>`; }
+    if (m.missing) return `<div class="empty-state"><p><b>The 3D model hasn't been uploaded yet.</b></p><p>Ask Joel to upload <code>${MODEL_PATHS[0]}</code> to the <code>${BUCKET}</code> storage bucket.</p></div>`;
+    if (m.error) return `<div class="err-state"><p>${esc(m.error)}</p><button class="btn" data-act="retrymodel">Try again</button></div>`;
+    return `<iframe id="modelframe" class="frame" title="3D warehouse model" sandbox="allow-scripts allow-pointer-lock" allowfullscreen></iframe>
+      <div class="notes">Drag to look around. Use the model's own controls for layouts and views.</div>`;
+  }
+  async function loadModel() {
+    if (X.modelBusy) return; X.modelBusy = true;
+    try {
+      // The file may have been uploaded into model/ or straight into the bucket's top level.
+      let last = null, data = null;
+      for (const path of MODEL_PATHS) {
+        const r = await sb.storage.from(BUCKET).download(path);
+        if (!r.error) { data = r.data; break; }
+        last = r.error;
+      }
+      if (data) X.model = { html: await data.text() };
+      else {
+        const miss = /not.?found|does not exist|404|Object not/i.test(String(last.message || last.error || '') + String(last.statusCode || ''));
+        X.model = miss ? { missing: true } : { error: "Couldn't load the model: " + errMsg(last) };
+      }
+    } catch (e) { X.model = { error: "Couldn't load the model: " + errMsg(e) }; }
+    X.modelBusy = false;
+    if (X.tab === 'model') { render(); const f = document.getElementById('modelframe'); if (f && X.model.html) f.srcdoc = X.model.html; }
+  }
+
+  // ---------------------------------------------------------------- plans
+  function revOf(name) { const m = /Rev([A-Z]+)/i.exec(name); return m ? m[1].toUpperCase() : ''; }
+  function plansHtml() {
+    const p = X.plans;
+    if (!p) { loadPlans(); return `<div class="card" style="padding:18px">${skeleton(1)}</div>`; }
+    if (p.err) return `<div class="err-state"><p>${esc(p.err)}</p><button class="btn" data-act="retryplans">Try again</button></div>`;
+    if (!p.files.length) return `<div class="empty-state"><p><b>No plans uploaded yet.</b></p><p>Ask Joel to upload the PDF to <code>${BUCKET}/${PLANS_DIR}/</code>.</p></div>`;
+    const sel = p.files.find(f => f.name === p.sel) || p.files[0];
+    const rev = revOf(sel.name), latest = sel === p.files[0];
+    return `<div class="plans-head"><div class="grow"><b>${esc(sel.name)}</b>${rev ? ` · Rev ${esc(rev)}` : ''}${latest ? ' · <span style="color:#0f9f6e;font-weight:600">latest</span>' : ' · <span style="color:#b45309;font-weight:600">older revision</span>'}</div>
+        <button class="btn" data-act="dlplan">Download</button><button class="btn" data-act="printplan">Print</button><button class="btn" data-act="openplan">Open in new tab</button></div>
+      ${p.url ? `<iframe id="planframe" class="frame" title="${esc(sel.name)}" src="${p.url}"></iframe>` : skeleton(1)}
+      <div class="notes">Sheets 1 to 4 are meant to be printed large (24 × 36, fit to paper). On a phone, use Download or Open in new tab.</div>
+      ${p.files.length > 1 ? `<details class="more"><summary>Other revisions (${p.files.length - 1})</summary><div class="oldrevs">${p.files.filter(f => f !== sel).map(f => `<a data-act="pickplan" data-name="${esc(f.name)}">${esc(f.name)}</a>`).join('')}</div></details>` : ''}`;
+  }
+  async function loadPlans() {
+    if (X.plansBusy) return; X.plansBusy = true;
+    try {
+      // PDFs may be in plans/ or straight in the bucket's top level; show both.
+      const found = [];
+      for (const dir of [PLANS_DIR, '']) {
+        const { data, error } = await sb.storage.from(BUCKET).list(dir, { limit: 100 });
+        if (error) throw error;
+        (data || []).filter(f => /\.pdf$/i.test(f.name)).forEach(f => found.push({ name: f.name, path: dir ? dir + '/' + f.name : f.name }));
+      }
+      const files = found.sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }));   // RevC before RevB
+      X.plans = { files, sel: files[0] && files[0].name, url: null };
+      if (files.length) await fetchPlan(files[0]);
+    } catch (e) { X.plans = { files: [], err: "Couldn't load the plans: " + errMsg(e) }; }
+    X.plansBusy = false;
+    if (X.tab === 'plans') render();
+  }
+  async function fetchPlan(f) {
+    let b = X.planBlobs.get(f.path);
+    if (!b) {
+      const { data, error } = await sb.storage.from(BUCKET).download(f.path);
+      if (error) throw error;
+      b = { blob: data, url: URL.createObjectURL(data) };
+      X.planBlobs.set(f.path, b);
+    }
+    X.plans.url = b.url;
+  }
+  const curPlan = () => X.plans && X.plans.files.find(f => f.name === X.plans.sel);
+
+  // ---------------------------------------------------------------- events
+  document.addEventListener('click', async e => {
+    if (!e.target.closest('#mbox')) closeMention();
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const id = b.dataset.id, A = b.dataset.act;
+    const item = id ? X.items.find(x => x.id === Number(id)) : null;
+    switch (A) {
+      case 'tab': X.tab = b.dataset.k; try { history.replaceState(null, '', '#' + X.tab); } catch (x) {} render();
+        if (X.tab === 'model' && X.model && X.model.html) { const f = document.getElementById('modelframe'); if (f) f.srcdoc = X.model.html; }
+        break;
+      case 'add': { const d = openDialog(formHtml(null)); wireKind(d); break; }
+      case 'edit': if (item) { const d = openDialog(formHtml(item)); wireKind(d); } break;
+      case 'close': document.getElementById('dlg').close(); break;
+      case 'saveitem': saveItem(id); break;
+      case 'setdone': {
+        const v = document.getElementById('v' + id).value;
+        if (v === '') { toast('Enter a number first', true); break; }
+        const n = document.getElementById('n' + id);
+        await call('build_set_done', { p_id: Number(id), p_done: Number(v), p_note: n ? n.value : null }, 'Updated'); break;
+      }
+      case 'addchk': {
+        const t = document.getElementById('nc' + id); if (!t.value.trim()) { toast('Type the step first', true); break; }
+        await call('build_add_check', { p_item_id: Number(id), p_label: t.value }, 'Step added'); break;
+      }
+      case 'rmchk': { const c = X.items.flatMap(i => i.checks).find(c => c.id === Number(id));
+        if (c && confirm(`Remove "${c.label}"?`)) await call('build_remove_check', { p_check_id: Number(id) }); break; }
+      case 'archive': if (item && confirm(`Archive "${item.name}"? It leaves the list but can be restored.`)) await call('build_archive_item', { p_id: Number(id), p_archived: true }, 'Archived'); break;
+      case 'restore': await call('build_archive_item', { p_id: Number(id), p_archived: false }, 'Restored'); break;
+      case 'note': if (item) {
+        const d = openDialog(`<h2>Add a note: ${esc(item.name)}</h2><label class="f" for="f_note">Note</label><textarea id="f_note" maxlength="500" data-mention placeholder="e.g. @Marcus Brown delayed by rain, back on Monday. Type @ to tag someone."></textarea>
+          <div class="btns"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="savenote" data-id="${item.id}">Save note</button></div>`);
+        d.querySelector('#f_note').focus(); } break;
+      case 'savenote': { const t = document.getElementById('f_note').value;
+        if (await call('build_note', { p_id: Number(id), p_note: t }, 'Note added')) document.getElementById('dlg').close(); break; }
+      case 'assign': openAssign(Number(id), b.dataset.check ? Number(b.dataset.check) : null); break;
+      case 'saveassign': {
+        const keys = tickedKeys();
+        const ok = await call('build_assign_set', { p_item_id: Number(id), p_check_id: b.dataset.check ? Number(b.dataset.check) : null,
+          p_users: keys.filter(k => k[0] === 'u').map(k => k.slice(2)), p_people: keys.filter(k => k[0] === 'p').map(k => Number(k.slice(2))) }, 'Assignments saved');
+        if (ok) document.getElementById('dlg').close(); break;
+      }
+      case 'addperson': {
+        const g = s => document.getElementById(s), name = g('ap_name').value.trim();
+        if (!name) { toast('Type the person\'s name first', true); break; }
+        const keys = tickedKeys(), had = new Set(X.people.map(p => p.id));
+        if (await call('build_people_save', { p_id: null, p_name: name, p_company: g('ap_co').value, p_phone: g('ap_ph').value, p_active: true }, 'Person added')) {
+          const np = X.people.find(p => !had.has(p.id));
+          openAssign(Number(id), b.dataset.check ? Number(b.dataset.check) : null, np ? [...keys, 'p:' + np.id] : keys);
+        }
+        break;
+      }
+      case 'togassign': { const a = X.assign.find(x => x.id === Number(id)); if (a) await call('build_assign_done', { p_assign_id: a.id, p_done: !a.done }); break; }
+      case 'showmine': X.filter = 'me'; render(); break;
+      case 'showall': X.filter = 'all'; render(); break;
+      case 'pickmention': {
+        const t = X.mTarget; if (!t) break;
+        const ins = '@' + b.dataset.name + ' ';
+        t.value = t.value.slice(0, X.mStart) + ins + t.value.slice(t.selectionStart);
+        const pos = X.mStart + ins.length; closeMention(); t.focus(); t.setSelectionRange(pos, pos); break;
+      }
+      case 'retrymodel': X.model = null; render(); break;
+      case 'retryplans': X.plans = null; render(); break;
+      case 'pickplan': { const f = X.plans.files.find(x => x.name === b.dataset.name); X.plans.sel = f.name; X.plans.url = null; render();
+        try { await fetchPlan(f); } catch (x) { toast(errMsg(x), true); } render(); break; }
+      case 'dlplan': { const f = curPlan(); const h = f && X.planBlobs.get(f.path); if (!h) break;
+        const a = document.createElement('a'); a.href = h.url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); break; }
+      case 'openplan': { const f = curPlan(); const h = f && X.planBlobs.get(f.path); if (h) window.open(h.url, '_blank', 'noopener'); break; }
+      case 'printplan': { const f = curPlan(); const h = f && X.planBlobs.get(f.path); if (!h) break;
+        const fr = document.getElementById('planframe');
+        try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (x) { window.open(h.url, '_blank', 'noopener'); toast('Opened in a new tab. Press Ctrl+P there to print.'); }
+        break; }
+    }
+  });
+  // @ in a note: suggest people (with or without a login) and insert the name.
+  document.addEventListener('input', e => {
+    const t = e.target; if (!t.dataset || !('mention' in t.dataset)) return;
+    closeMention();
+    const pos = t.selectionStart, m = /(^|\s)@([^\s@]{0,30})$/.exec(t.value.slice(0, pos));
+    if (!m) return;
+    const q = m[2].toLowerCase();
+    const hits = anyone().map(x => x.name).filter(n => n.toLowerCase().includes(q)).slice(0, 6);
+    if (!hits.length) return;
+    const box = document.createElement('div'); box.id = 'mbox'; box.className = 'mbox';
+    box.innerHTML = hits.map(n => `<button type="button" data-act="pickmention" data-name="${esc(n)}">@${esc(n)}</button>`).join('');
+    t.insertAdjacentElement('afterend', box);
+    X.mTarget = t; X.mStart = pos - m[2].length - 1;
+  });
+  document.addEventListener('change', async e => {
+    if (e.target.id === 'pfilter') { X.filter = e.target.value; render(); return; }
+    const c = e.target.dataset && e.target.dataset.chk; if (!c) return;
+    const box = e.target, want = box.checked;
+    const ok = await call('build_set_check', { p_check_id: Number(c), p_done: want });
+    if (!ok) { box.checked = !want; }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || !e.target.dataset || !e.target.dataset.enter) return;
+    e.preventDefault();
+    const b = document.querySelector(`[data-act="${e.target.dataset.enter}"][data-id="${e.target.dataset.id}"]`); if (b) b.click();
+  });
+
+  // ---------------------------------------------------------------- start
+  (async function boot() {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) {
+      gate(`<h2>Build progress</h2><p>Sign in with your DFL Microsoft account.</p>
+        <button class="btn primary ms" id="signin">${MS_LOGO}Sign in with Microsoft</button>`);
+      document.getElementById('signin').onclick = signIn;
+      return;
+    }
+    const { data: me, error } = await sb.rpc('dispatch_me');
+    if (error) { gate(`<h2>Something went wrong</h2><p>${esc(errMsg(error))}</p><button class="btn" onclick="signOut()">Sign out</button>`); return; }
+    D.me = me;
+    if (!['projects', 'projects_team', 'admin'].some(r => me.roles.includes(r))) {
+      gate(`<h2>No access to the build page</h2><p>You're signed in as <b>${esc(session.user.email)}</b>, but this account doesn't have the Projects or Project team role. Ask Joel to add it.</p>
+        <button class="btn" onclick="signOut()">Sign out</button>`);
+      return;
+    }
+    const nav = me.roles.includes('admin') && me.roles.length > 1 ? [['index.html?all=1', 'All pages', false]] : [];
+    drawChrome({ title: 'Warehouse build progress', nav, name: me.name || session.user.email, roles: me.roles });
+    const h = (location.hash || '').slice(1); if (TABS.some(([k]) => k === h)) X.tab = h;
+    render();
+    try { await load(); } catch (e) { document.getElementById('app').innerHTML = `<div class="bwrap">${errBox(e, "Couldn't load the build items")}</div>`; return; }
+    render();
+  })();
+})();
+</script>
+</body>
+</html>

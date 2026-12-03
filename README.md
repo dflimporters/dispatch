@@ -19,6 +19,16 @@ portal's pull-request flow. Both use the same Supabase project (`hzagwndglwhceps
 
 | `admin.html` | **Admin**: users and roles (invite, edit, remove), audit log, load lookup, sync health with run-now. Backed by `admin_*` functions that check the caller has the `admin` role (migration `20261027130000_admin_core.sql`); changes are written to `audit_log`. | Microsoft, `admin` role |
 
+| `build.html` | **Build progress** (warehouse racking project): progress per item (count, checklist or percent; add your own), the 3D model, and the plans PDF with download / print. For the project manager and admins. | Microsoft, `projects` or `admin` role |
+
+### Build progress and the `projects` role
+
+`build.html` does not use `startPage()` (that loads truck types and ship-via codes, which a `projects` user must not read). Data is in `build_items` / `build_checks` / `build_log` (RLS on, no grants; only the `build_*` functions, which need `projects` or `admin`). The model (`model/warehouse-3d.html`) and plan PDFs (`plans/*.pdf`) are in the **private** storage bucket `build-files`, not in this public repo; upload them with the Supabase dashboard (or `supabase storage cp`) and re-upload after each new plan revision. Migration `20261203150000_build_progress.sql`.
+
+**Safety:** `dispatch_has_role()` with no argument means "any dispatch role" and is used by ~47 policies and functions (shipments, loads, customers, values). The migration redefines it so "any role" **excludes `projects` and `projects_team`**. If you write a new check that tests `dispatch_roles` directly, list the roles explicitly and never include either.
+
+**Assignments** (migration `20261203190000_build_assignments.sql`): items and single steps can have assignees. People with a login are everyone holding `projects`, `projects_team` or `admin`; people without one (contractors) live in `build_people` and are added by the project manager. An assignee's tick (`build_assign_done`) only marks their own part; the PM (`projects` / `admin`) ticks for anyone and alone decides when an item or step is done. Role `projects_team` ("Project team") is read-only on the build page, can tick its own parts and add notes. No emails are sent; `@name` in a note is only a suggestion box and a highlight in the activity log.
+
 `common.js` / `common.css` are shared by the signed-in pages (top bar with the DFL logo over the system name, tab strip, page title, sign-in gate; logos in `assets/`). Role keys in the database stay
 `batcher` / `clerk`; only the visible names changed.
 
