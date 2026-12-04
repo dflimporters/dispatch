@@ -101,7 +101,7 @@
 <script>
   const B = { date: jmDate(0), free: [], hasSv: [], loads: [], dates: [], sel: new Set(), sync: null, busy: false, wave: loadWaveFilter('batcher'), tab: loadKindTab(),
     ltab: new Map(), pk: new Map(),   // pk: pickup day/time typed but not saved, per load id
-    drafts: new Map(), returning: new Set(), was: new Map(), poll: null, open: new Set(), seen: new Set(),
+    drafts: new Map(), returning: new Set(), changing: new Set(), was: new Map(), poll: null, open: new Set(), seen: new Set(),
     cycle: null, cycMap: new Map(), cycleOnly: false, ordAt: new Map(), focusOnly: false,
     resends: [] };   // invoice_resends rows: queued (waiting) and loaded (on a load); entered on exceptions.html
 
@@ -533,12 +533,43 @@
 `;
   }
 
+  // Wrong trucker locked in: allowed on a written load until the checker's confirm starts (after that the Load Sheets
+  // page has Change trucker, which also fixes the invoices). The database enforces the same rules (and that no driver
+  // has claimed the load). Returns '' when allowed, else the reason to show next to the greyed-out button.
+  function changeTruckerBlock(l) {
+    if (l.closed_at) return 'This load is closed.';
+    if (l.status === 'confirmed' || writeQueued(l)) return 'Wait for the Acumatica write to finish, then you can change the trucker. (Not written yet? Use Undo confirmation instead.)';
+    if (l.status === 'writing') return 'The load is being written to Acumatica right now. Wait for it to finish.';
+    if (!['done', 'partial'].includes(l.status)) return 'The trucker can only be changed once the load has been written to Acumatica.';
+    if (confirmQueued(l) || ['confirming', 'confirmed', 'partial'].includes(l.check_status || ''))
+      return 'The checker has already started confirming this load. Use Change trucker on the Load Sheets page instead, which also fixes the invoices.';
+    return '';
+  }
+  function changeTruckerUi(l, writing) {
+    const why = changeTruckerBlock(l), open = B.changing.has(l.id);
+    const btn = why
+      ? `<button class="btn small" disabled aria-disabled="true" title="${esc(why)}">Change trucker…</button>`
+      : `<button class="btn small" data-act="chg_open" ${open || writing ? 'disabled' : ''} title="Wrong trucker locked in? Put the right one on the whole load while it is being picked or checked">Change trucker…</button>`;
+    return { btn, note: why ? `<div class="muted" style="margin-top:6px;font-size:12px">Change trucker is unavailable: ${esc(why)}</div>` : '' };
+  }
+  function changeForm(l) {
+    const d = draftOf(l);
+    return `<div class="warnbox info" style="margin-top:8px">
+      <b>Change the whole load to another trucker.</b> Ship Via is rewritten on all ${plural(l.count, 'shipment')} in Acumatica. Picks and checks are kept; reprint the load sheet afterwards.
+      <div class="cform" style="margin-top:6px">
+        <label class="field">New trucker's Ship Via<input data-d="chg_via" list="shipViaList" value="${esc(d.chg_via || '')}" placeholder="Code or name" autocomplete="off"></label>
+        <label class="field wide">Why is it changing? (required)<input data-d="chg_why" value="${esc(d.chg_why || '')}" placeholder="e.g. wrong trucker locked in by mistake"></label>
+      </div>
+      <div class="lactions"><button class="btn primary small" data-act="chg_go">Change trucker &amp; write to Acumatica</button><button class="btn small" data-act="chg_cancel">Cancel</button></div></div>`;
+  }
+
   function writtenBody(l) {
     const queued = writeQueued(l), writing = l.status === 'writing' || queued;
     const stuck = l.status === 'writing' && Date.now() - new Date(l.updated_at).getTime() > 5 * 60e3;
     const through = l.ships.filter(s => s.result).length;
     const bad = l.ships.filter(s => ['refused', 'failed'].includes(s.result));
     const refused = bad.filter(s => s.result === 'refused').length;
+    const ct = changeTruckerUi(l, writing);
     return `<div class="lstats"><span>confirmed ${esc(stamp(l.confirmed_at))}</span>${l.notes ? `<span>${esc(l.notes)}</span>` : ''}</div>
       ${queued ? progressBox('Queued for Acumatica' + (D.env === 'test' ? ' TEST' : ''), 0, l.count, 'Starts as soon as the load ahead of it is done. You can carry on with other loads.') : ''}
       ${l.status === 'writing' ? progressBox('Writing to Acumatica' + (D.env === 'test' ? ' TEST' : ''), through, l.count, 'A few seconds per shipment. You can carry on with other loads.') : ''}
@@ -547,7 +578,10 @@
         ${l.status === 'confirmed' && !writing ? `<button class="btn primary small" data-act="apply">Write to Acumatica</button><button class="btn small" data-act="unconfirm">Undo confirmation</button>` : ''}
         ${l.status === 'partial' && !writing ? `<button class="btn primary small" data-act="apply">Retry ${plural(bad.length, 'shipment')}</button>` : ''}
         ${stuck ? '<button class="btn small" data-act="unstick">Writing seems stuck: mark it so it can be retried</button>' : ''}
+        ${ct.btn}
       </div>
+      ${ct.note}
+      ${B.changing.has(l.id) && !changeTruckerBlock(l) ? changeForm(l) : ''}
       <div class="inline-err" data-err></div>`;
   }
 
@@ -642,6 +676,24 @@
       if (!confirm('Lock in ' + sv + ' for ' + l.load_nbr + '?')) return;
       lact(id, async () => { await rpc('dispatch_confirm_load', { p_id: id, p_ship_via: sv, p_contractor: d.contractor, p_notes: d.notes.trim() || l.notes || '' }); B.drafts.delete(id); if (l.ships.length) await apply(id); }); return;   // a resend-only load has nothing to write to Acumatica
     }
+    if (a === 'chg_open') { B.changing.add(id); B.open.add(id); render(); return; }
+    if (a === 'chg_cancel') { B.changing.delete(id); delete d.chg_via; delete d.chg_why; render(); return; }
+    if (a === 'chg_go') {
+      const sv = (d.chg_via || '').trim(), why = (d.chg_why || '').trim(), block = changeTruckerBlock(l);
+      if (block) { cardErr(id, block); return; }
+      if (!sv) { cardErr(id, "Pick the new trucker's Ship Via."); return; }
+      if (!shipViaChoices().some(c => c.ship_via === sv)) { cardErr(id, sv + " isn't a Ship Via code" + (D.env === 'test' ? ' that exists in TEST' : ' in Acumatica') + '. Pick one from the list.'); return; }
+      if (sv === l.ship_via) { cardErr(id, l.load_nbr + ' is already on ' + sv + '.'); return; }
+      if (!why) { cardErr(id, 'Say why the trucker is changing.'); return; }
+      if (!confirm(`Change ${l.load_nbr} from ${l.ship_via} to ${sv}?\n\nThis rewrites Ship Via on ${plural(l.count, 'shipment')} in ${D.env === 'test' ? 'Acumatica TEST' : 'Acumatica'}. Picks and checks are kept. Reprint the load sheet afterwards.`)) return;
+      lact(id, async () => {
+        await rpc('dispatch_change_trucker', { p_id: id, p_ship_via: sv, p_contractor: (codeInfo(sv) || {}).description || '', p_reason: why });
+        B.changing.delete(id); delete d.chg_via; delete d.chg_why;
+        await apply(id);
+        toast(`${l.load_nbr} is being changed to ${sv}. Reprint the sheet once it shows Done.`);
+      });
+      return;
+    }
     if (a === 'apply') { lact(id, () => apply(id)); return; }
     if (a === 'unconfirm') { lact(id, () => rpc('dispatch_load_action', { p_id: id, p_action: 'unconfirm' })); return; }
     if (a === 'unstick') { lact(id, () => rpc('dispatch_load_action', { p_id: id, p_action: 'unstick' })); }
@@ -716,7 +768,7 @@
       act(() => rpc('dispatch_set_load_nbr', { p_id: id, p_nbr: v }));
       return;
     }
-    if (id && ['return_open','return_cancel','return','call','confirm','apply','unconfirm','unstick'].includes(a)) { liaisonAction(a, id); return; }
+    if (id && ['return_open','return_cancel','return','call','confirm','apply','unconfirm','unstick','chg_open','chg_cancel','chg_go'].includes(a)) { liaisonAction(a, id); return; }
     if (a === 'pk_save' || a === 'pk_clear') {
       const l = B.loads.find(x => x.id === id);
       let iso = null;
