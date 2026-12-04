@@ -73,9 +73,9 @@
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(27, 1, 20, 4000);
-    const bld = site.bld, old = site.old, pl = site.plinth;
+    const bld = site.bld, old = site.old, pl = Object.assign({}, site.plinth, { z0: Math.min(site.plinth.z0, -82) });   // yard side about twice as deep as first drawn
     const ctr = new THREE.Vector3((bld.x0 + bld.x1) / 2 + 12, 4, (bld.z0 + bld.z1) / 2 + 4);
-    const HOME = { pos: ctr.clone().add(new THREE.Vector3(200, 205, -262)), tgt: ctr.clone() };
+    const HOME = { pos: ctr.clone().add(new THREE.Vector3(216, 222, -283)), tgt: ctr.clone() };
     camera.position.copy(HOME.pos);
     const controls = new THREE.OrbitControls(camera, renderer.domElement);
     controls.target.copy(HOME.tgt); controls.enableDamping = true; controls.dampingFactor = 0.09;
@@ -141,15 +141,6 @@
       if (i === site.bays.length - 1) box(b.x0 + 1, b.x1, 0.55, 0.62, b.z1 - 0.25, b.z1 + 0.25, white, scene, false, true);
       box(b.x1 - 3, b.x1 - 2.4, 0.55, 0.62, b.z0 + 1, b.z1 - 1, yellow, scene, false, true);
     });
-    // container spots: purple pads, one with a container on it
-    (site.pads || []).forEach((p, i) => {
-      box(p.cx - p.len / 2, p.cx + p.len / 2, 0.55, 0.62, p.cz - p.wid / 2, p.cz + p.wid / 2, M(0x7e3fb8, { transparent: true, opacity: 0.55 }), scene, false, true);
-      if (i === 0) {
-        const ct = M(0xffffff, { roughness: 0.6, map: ribbedBox() });
-        box(p.cx - 19.5, p.cx + 19.5, 0.62, 9, p.cz - 4, p.cz + 4, ct, scene, true, true);
-      }
-    });
-    function ribbedBox() { return ribbed('#4a86c9', 26); }
 
     // ---- perimeter fence (decoration) and trees --------------------------------------------------------
     const fenceMat = M(0x3f6b4f), panelMat = new THREE.MeshStandardMaterial({ color: C(0x7bb08a), roughness: 0.7, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false });
@@ -172,7 +163,7 @@
       [gt.z - gt.w / 2, gt.z + gt.w / 2].forEach(z => box(xr - 0.9, xr + 0.9, 0, 9, z - 0.9, z + 0.9, M(0xfacc15), g));
     }
     (site.trees || []).forEach(t => {
-      const g = new THREE.Group(), s = t[2]; g.position.set(t[0], 0, t[1]); g.scale.setScalar(s);
+      const g = new THREE.Group(), s = t[2]; g.position.set(t[0], 0, t[1] < 0 ? t[1] - site.plinth.z0 + pl.z0 : t[1]); g.scale.setScalar(s);
       mesh(new THREE.CylinderGeometry(0.9, 1.3, 7, 8), M(0x7a5638), g).position.y = 3.5;
       mesh(new THREE.IcosahedronGeometry(7, 1), M(0x5f9f58, { flatShading: true }), g).position.set(0, 12, 0);
       mesh(new THREE.IcosahedronGeometry(5, 1), M(0x7ab86a, { flatShading: true }), g).position.set(2.5, 17, 1);
@@ -308,7 +299,6 @@
     });
     mkLabel('Existing building', 'dim', (old.x0 + old.x1) / 2, 12, (old.z0 + old.z1) / 2);
     mkLabel('6 loading bays', 'dim', 215, 2, 44);
-    if (site.pads && site.pads[1]) mkLabel('Container spot', 'dim', site.pads[1].cx, 2, site.pads[1].cz);
     function pillHtml(L) {
       const col = L.p == null ? '#94a3b8' : L.p >= 1 ? '#16a34a' : L.p > 0 ? '#f59e0b' : '#94a3b8';
       return `<svg viewBox="0 0 24 24">${ICONS[L.k]}</svg>${L.label}<em>${pct(L.p)}</em><i style="background:${col}"></i>`;
