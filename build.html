@@ -26,6 +26,11 @@
   .bwrap.wide { max-width:none; }
   .btabs { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:14px; }
   .btabs .grow { flex:1; }
+  .btabs a.btn { text-decoration:none; }
+  .bmodel .lms-title, .bmodel .lms-foot, .bmodel .notes { display:none; }
+  .bmodel .page { padding:0; max-width:none; }
+  .bmodel .btabs { margin:0; padding:8px 14px; background:var(--surface); border-bottom:1px solid var(--border); }
+  .bmodel .frame { border:0; border-radius:0; min-height:300px; }
   .overall { display:flex; align-items:center; gap:10px 14px; padding:14px 16px; margin-bottom:14px; flex-wrap:wrap; }
   .overall .big { font-size:30px; font-weight:800; color:var(--navy); font-variant-numeric:tabular-nums; min-width:76px; }
   .overall .txt { flex:1 1 200px; min-width:0; }
@@ -187,7 +192,7 @@
   // ---------------------------------------------------------------- render
   function render() {
     const app = document.getElementById('app');
-    const tabs = `<div class="btabs"><div class="seg" role="tablist">${TABS.map(([k, l]) =>
+    const tabs = `<div class="btabs"><a class="btn" href="build-dashboard.html" title="Back to the dashboard">← Dashboard</a><div class="seg" role="tablist">${TABS.map(([k, l]) =>
       `<button role="tab" data-act="tab" data-k="${k}" class="${X.tab === k ? 'on' : ''}" aria-selected="${X.tab === k}">${l}</button>`).join('')}</div></div>`;
     let body = '';
     if (X.tab === 'progress') body = progressHtml();
@@ -196,6 +201,7 @@
     // keep scroll when redrawing after an update
     const y = window.scrollY;
     app.innerHTML = `<div class="bwrap ${X.tab === 'progress' ? '' : 'wide'}">${tabs}${body}</div><div class="lms-foot"><b>DFL Importers &amp; Distributors</b> · Warehouse build</div>`;
+    document.body.classList.toggle('bmodel', X.tab === 'model');
     window.scrollTo(0, y);
     fitFrames();
   }
@@ -203,7 +209,8 @@
   function fitFrames() {
     document.querySelectorAll('iframe.frame').forEach(f => {
       const top = f.getBoundingClientRect().top;
-      f.style.height = Math.max(520, window.innerHeight - top - 20) + 'px';
+      const full = document.body.classList.contains('bmodel');   // the model tab is the whole page
+      f.style.height = Math.max(full ? 300 : 520, window.innerHeight - top - (full ? 0 : 20)) + 'px';
     });
   }
   window.addEventListener('resize', fitFrames);

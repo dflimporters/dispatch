@@ -429,12 +429,13 @@
       explode(on) { setExplode(on); },
       toggleExplode() { setExplode(eT < 0.5); return eT > 0.5; },
       isExploded() { return eT > 0.5; },
+      snapshot() { applyExplode(); renderer.render(scene, camera); return renderer.domElement.toDataURL('image/png'); },
       focus(k) { focus = k || null; if (focus) setExplode(true); else setExplode(over); recolour(); },
       reset() { focus = null; setExplode(false); recolour(); fly = { t0: performance.now(), p0: camera.position.clone(), p1: HOME.pos.clone(), a0: controls.target.clone(), a1: HOME.tgt.clone() }; dirty = true; },
       dispose() { alive = false; if (ro) ro.disconnect(); renderer.dispose(); el.innerHTML = ''; }
     };
   }
-  function stub() { return { setItems() {}, layers() { return []; }, explode() {}, toggleExplode() { return false; }, isExploded() { return false; }, focus() {}, reset() {}, dispose() {} }; }
+  function stub() { return { setItems() {}, layers() { return []; }, explode() {}, toggleExplode() { return false; }, isExploded() { return false; }, snapshot() { return ''; }, focus() {}, reset() {}, dispose() {} }; }
 
   global.BuildSite = { mount, LAYERS, ICONS, layerOf, frac, layerInfo, COL };
 })(window);
