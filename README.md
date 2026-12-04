@@ -24,7 +24,7 @@ portal's pull-request flow. Both use the same Supabase project (`hzagwndglwhceps
 
 ### Build progress and the `projects` role
 
-`build.html` does not use `startPage()` (that loads truck types and ship-via codes, which a `projects` user must not read). Data is in `build_items` / `build_checks` / `build_log` (RLS on, no grants; only the `build_*` functions, which need `projects` or `admin`). The model (`model/warehouse-3d.html`) and plan PDFs (`plans/*.pdf`) are in the **private** storage bucket `build-files`, not in this public repo; upload them with the Supabase dashboard (or `supabase storage cp`) and re-upload after each new plan revision. Migration `20261203150000_build_progress.sql`.
+`build.html` does not use `startPage()` (that loads truck types and ship-via codes, which a `projects` user must not read). Data is in `build_items` / `build_checks` / `build_log` (RLS on, no grants; only the `build_*` functions, which need `projects` or `admin`). The 3D model (`warehouse-3d.html`) and the plan PDFs (`plans/*.pdf`) are plain files in this repo, shown in frames on the build page. For a new plan revision, drop the PDF in `plans/` and add its name at the top of `PLAN_FILES` in `build.html`. Migration `20261203150000_build_progress.sql`.
 
 **Build dashboard** (`build-dashboard.html`, drawing code in `build-site.js`): the site model data (building, racks, fences, doors, cameras) is stored in `build_site`, not in this repo. Admins create, replace or turn off a read-only share link from the dashboard (`build_share_*`); `build_public(token)` is the only function open to anonymous visitors and returns progress and the model only (no names, notes, owners or activity). Migration `20261204120000_build_dashboard.sql`.
 

@@ -249,13 +249,13 @@ function initials(name) {
 
 // Top bar (logo over system name), tab strip, page title. Drawn into #chrome,
 // a sibling above .page, so it spans the full width. `nav` is [[href, label, on]].
-function drawChrome({ title, nav, name, roles }) {
+function drawChrome({ title, nav, name, roles, crumb: showCrumb }) {
   let el = document.getElementById('chrome');
   if (!el) { el = document.createElement('div'); el.id = 'chrome'; el.className = 'hdr'; document.body.insertBefore(el, document.body.firstChild); }
   document.body.classList.remove('is-gate');
   const tabs = nav && nav.length ? `<div class="lms-tabs"><nav class="lms-tabs-in" aria-label="Pages">${
     nav.map(([href, label, on]) => `<a href="${href}" class="${on ? 'on' : ''}"${on ? ' aria-current="page"' : ''}>${esc(label)}</a>`).join('')}</nav></div>` : '';
-  const crumb = title ? `<div class="crumb"><a href="index.html">${LMS_NAME}</a> / ${esc(title)}</div>` : '';
+  const crumb = title && showCrumb !== false ? `<div class="crumb"><a href="index.html">${LMS_NAME}</a> / ${esc(title)}</div>` : '';
   el.innerHTML = `
     <div class="lms-pin"><div class="lms-top"><div class="lms-top-in">
       <a class="lms-brand" href="index.html" title="${LMS_NAME}"><img src="assets/dfl-logo-white.png" alt="DFL Importers"><span>${LMS_NAME}</span></a>

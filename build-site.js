@@ -141,15 +141,6 @@
       if (i === site.bays.length - 1) box(b.x0 + 1, b.x1, 0.55, 0.62, b.z1 - 0.25, b.z1 + 0.25, white, scene, false, true);
       box(b.x1 - 3, b.x1 - 2.4, 0.55, 0.62, b.z0 + 1, b.z1 - 1, yellow, scene, false, true);
     });
-    // container spots: purple pads, one with a container on it
-    (site.pads || []).forEach((p, i) => {
-      box(p.cx - p.len / 2, p.cx + p.len / 2, 0.55, 0.62, p.cz - p.wid / 2, p.cz + p.wid / 2, M(0x7e3fb8, { transparent: true, opacity: 0.55 }), scene, false, true);
-      if (i === 0) {
-        const ct = M(0xffffff, { roughness: 0.6, map: ribbedBox() });
-        box(p.cx - 19.5, p.cx + 19.5, 0.62, 9, p.cz - 4, p.cz + 4, ct, scene, true, true);
-      }
-    });
-    function ribbedBox() { return ribbed('#4a86c9', 26); }
 
     // ---- perimeter fence (decoration) and trees --------------------------------------------------------
     const fenceMat = M(0x3f6b4f), panelMat = new THREE.MeshStandardMaterial({ color: C(0x7bb08a), roughness: 0.7, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false });
@@ -308,7 +299,6 @@
     });
     mkLabel('Existing building', 'dim', (old.x0 + old.x1) / 2, 12, (old.z0 + old.z1) / 2);
     mkLabel('6 loading bays', 'dim', 215, 2, 44);
-    if (site.pads && site.pads[1]) mkLabel('Container spot', 'dim', site.pads[1].cx, 2, site.pads[1].cz);
     function pillHtml(L) {
       const col = L.p == null ? '#94a3b8' : L.p >= 1 ? '#16a34a' : L.p > 0 ? '#f59e0b' : '#94a3b8';
       return `<svg viewBox="0 0 24 24">${ICONS[L.k]}</svg>${L.label}<em>${pct(L.p)}</em><i style="background:${col}"></i>`;
@@ -429,12 +419,13 @@
       explode(on) { setExplode(on); },
       toggleExplode() { setExplode(eT < 0.5); return eT > 0.5; },
       isExploded() { return eT > 0.5; },
+      snapshot() { applyExplode(); renderer.render(scene, camera); return renderer.domElement.toDataURL('image/png'); },
       focus(k) { focus = k || null; if (focus) setExplode(true); else setExplode(over); recolour(); },
       reset() { focus = null; setExplode(false); recolour(); fly = { t0: performance.now(), p0: camera.position.clone(), p1: HOME.pos.clone(), a0: controls.target.clone(), a1: HOME.tgt.clone() }; dirty = true; },
       dispose() { alive = false; if (ro) ro.disconnect(); renderer.dispose(); el.innerHTML = ''; }
     };
   }
-  function stub() { return { setItems() {}, layers() { return []; }, explode() {}, toggleExplode() { return false; }, isExploded() { return false; }, focus() {}, reset() {}, dispose() {} }; }
+  function stub() { return { setItems() {}, layers() { return []; }, explode() {}, toggleExplode() { return false; }, isExploded() { return false; }, snapshot() { return ''; }, focus() {}, reset() {}, dispose() {} }; }
 
   global.BuildSite = { mount, LAYERS, ICONS, layerOf, frac, layerInfo, COL };
 })(window);

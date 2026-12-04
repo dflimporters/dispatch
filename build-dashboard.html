@@ -29,11 +29,21 @@
   .chip2 { font-size:12px; font-weight:700; letter-spacing:.2px; padding:4px 11px; border-radius:99px; background:#e0e7ff; color:#3730a3; }
   .chip2.done { background:#dcfce7; color:#166534; } .chip2.none { background:#e2e8f0; color:#475569; }
   .top .acts { margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; }
-  .top .acts a.btn { text-decoration:none; display:inline-flex; align-items:center; gap:7px; }
+  .top .acts .btn { text-decoration:none; display:inline-flex; align-items:center; gap:7px; }
   .btn.big { padding:9px 15px; font-size:13.5px; border-radius:10px; }
   .btn svg, .tile svg.ti { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
   /* stage */
-  .stage { display:grid; grid-template-columns:minmax(0,1fr) 330px; gap:16px; margin-bottom:16px; }
+  .pbar { padding:16px 22px; margin-bottom:16px; display:flex; align-items:center; gap:14px 26px; flex-wrap:wrap; }
+  .pbar .pc { font-size:36px; font-weight:800; color:var(--navy); font-variant-numeric:tabular-nums; line-height:1; }
+  .pbar .pc small { display:block; font-size:12px; font-weight:600; color:var(--text-muted); margin-top:5px; }
+  .pbar .track { flex:1 1 260px; min-width:200px; } .pbar .track .bar { height:16px; margin:0; }
+  .pbar .cnt { display:flex; gap:22px; font-size:12.5px; color:var(--text-muted); } .pbar .cnt b { display:block; font-size:22px; color:var(--navy); font-weight:800; line-height:1.1; }
+  .snap { display:block; width:100%; height:100%; object-fit:cover; }
+  .expand { position:absolute; right:12px; bottom:12px; z-index:2; background:rgba(255,255,255,.95) !important; border:0 !important; box-shadow:0 2px 12px rgba(15,32,68,.22); border-radius:10px !important; font-weight:700 !important; }
+  #fs { position:fixed; inset:0; z-index:1000; background:#e3ebf4; display:flex; flex-direction:column; }
+  #fs .fsbar { display:flex; align-items:center; gap:8px; padding:10px 14px; background:var(--navy); color:#fff; } #fs .fsbar b { font-size:14px; } #fs .fsbar span { flex:1; }
+  #fs .fsview.site3d { height:auto; flex:1; min-height:0; }
+  .stage { grid-template-columns:minmax(0,1fr) 330px; gap:16px; margin-bottom:16px; }
   .view { height:clamp(480px, 72vh, 820px); overflow:hidden; position:relative; padding:0; }
   .rail { display:flex; flex-direction:column; gap:16px; }
   .rail .card { padding:18px 20px; }
@@ -106,8 +116,6 @@
   .pill2.late { background:#fee2e2; color:#b91c1c; }
   .act { font-size:12.5px; padding:8px 0; border-top:1px solid var(--border); color:var(--text-muted); line-height:1.45; }
   .act:first-of-type { border-top:0; } .act b { color:var(--text); font-weight:600; }
-  .av2 { width:30px; height:30px; border-radius:50%; background:#e0e7ff; color:#3730a3; font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:center; flex:none; }
-  .person { display:flex; align-items:center; gap:10px; padding:6px 0; font-size:13.5px; font-weight:600; }
   .none2 { color:var(--text-muted); font-size:13px; }
   dialog { margin:auto; border:0; border-radius:16px; padding:22px 24px; max-width:520px; width:calc(100vw - 32px); box-shadow:0 12px 40px rgba(15,32,68,.3); background:var(--surface); color:var(--text); }
   dialog::backdrop { background:rgba(15,32,68,.45); }
@@ -116,6 +124,11 @@
   dialog .btns { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; margin-top:14px; }
   dialog p { font-size:13.5px; color:var(--text-muted); }
   @media (max-width:1100px) { .stage, .lower { grid-template-columns:1fr; } .view { height:62vh; min-height:420px; } .top h2 { font-size:25px; } }
+  @media (max-width:760px) { .view { height:auto; aspect-ratio:4/3; min-height:0; } .pbar { padding:14px 16px; } .pbar .pc { font-size:30px; } .dash { padding-left:12px; padding-right:12px; } }
+  /* centred header: the pages here are different widths */
+  .lms-tabs-in { justify-content:safe center; }
+  .lms-title { justify-content:center; text-align:center; }
+  .lms-title h1 .fit { font-weight:500; color:var(--text-muted); } .lms-title h1 .fit::before { content:"·"; margin:0 .5em; }
 </style>
 </head>
 <body>
@@ -133,7 +146,7 @@
   const TOKEN = new URLSearchParams(location.search).get('k');
   const PUBLIC = !!TOKEN;
   const BS = window.BuildSite;
-  const D = { items: [], log: [], team: [], site: null, updated: null, admin: false };
+  const D = { items: [], log: [], site: null, updated: null, admin: false };
   let view = null, focusK = null;
 
   const fnum = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -161,7 +174,6 @@
     const d = daysTo(iso);
     return d < 0 ? { t: `${-d} day${d === -1 ? '' : 's'} overdue`, cls: 'late' } : { t: d === 0 ? 'Due today' : `In ${d} day${d === 1 ? '' : 's'}`, cls: '' };
   }
-  const initials = n => (n || '?').split(/\s+/).slice(0, 2).map(s => s[0]).join('').toUpperCase();
 
   // ---------------------------------------------------------------- data
   async function load() {
@@ -173,7 +185,7 @@
     }
     const [l, s] = await Promise.all([sb.rpc('build_list'), sb.rpc('build_site_get')]);
     if (l.error) throw l.error; if (s.error) throw s.error;
-    D.items = l.data.items || []; D.log = l.data.log || []; D.team = l.data.team || []; D.site = s.data;
+    D.items = l.data.items || []; D.log = l.data.log || []; D.site = s.data;
     D.updated = D.items.reduce((m, i) => (i.updated_at && i.updated_at > m ? i.updated_at : m), '') || null;
     return true;
   }
@@ -190,8 +202,7 @@
     const next = byDue[0];
     const lay = BS.layerInfo(D.items);
     const status = ov == null || ov === 0 ? ['Not started', 'none'] : ov >= 1 ? ['Complete', 'done'] : ['In progress', ''];
-    const R = 48, CIRC = 2 * Math.PI * R;
-    // the next undone step of the soonest-due item, or of the first unfinished item
+        // the next undone step of the soonest-due item, or of the first unfinished item
     const na = next || open[0];
     const naStep = na && na.i.kind === 'checklist' ? (na.i.checks || []).find(c => !c.done) : null;
 
@@ -203,13 +214,11 @@
     const upd = D.updated ? ' · updated ' + new Date(D.updated).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
 
     app.innerHTML = `
-      <div class="top"><div><h2>Warehouse fit-out <span class="chip2 ${status[1]}">${status[0]}</span></h2>
+      <div class="top"><div><h2>${PUBLIC ? "Warehouse fit-out " : ""}<span class="chip2 ${status[1]}">${status[0]}</span></h2>
         <div class="sub">Racking, loading doors, fencing, cameras and network · Ashenheim${PUBLIC ? upd : ''}</div></div>${acts}</div>
-      <div class="stage"><div class="card view" id="view"><div class="viewbtns"><button class="btn small" data-act="explode">Pull apart</button><button class="btn small" data-act="reset">Reset view</button></div></div>
+      <div class="card pbar"><div class="pc">${pctTxt(ov)}<small>complete</small></div><div class="track"><div class="bar ${barCls(ov)}"><i style="width:${w(ov)}%"></i></div></div><div class="cnt"><span><b>${done}</b>done</span><span><b>${going}</b>in progress</span><span><b>${notst}</b>not started</span></div></div>
+      <div class="stage"><div class="card view" id="view"><div class="viewbtns"><button class="btn small" data-act="explode">Pull apart</button><button class="btn small" data-act="reset">Reset view</button><button class="btn small" data-act="expand">Full screen</button></div></div>
         <div class="rail">
-          <div class="card"><h3>Project status</h3><div class="ringbox">
-            <div class="ring"><svg viewBox="0 0 112 112"><circle class="bg" cx="56" cy="56" r="${R}"/><circle class="fg" cx="56" cy="56" r="${R}" stroke-dasharray="${CIRC}" stroke-dashoffset="${CIRC * (1 - (ov || 0))}"/></svg><b>${pctTxt(ov)}<small>complete</small></b></div>
-            <div class="steps"><div>Completed<b>${done}</b></div><div>In progress<b>${going}</b></div><div>Not started<b>${notst}</b></div></div></div></div>
           <div class="card"><h3>Build layers</h3>
             ${lay.map(L => `<button class="lyr" data-act="focus" data-k="${L.k}"><div class="r">${svg(BS.ICONS[L.k])}<span class="nm">${esc(L.label)}</span><em>${L.items.length ? pctTxt(L.p) : 'not tracked'}</em></div><div class="bar ${barCls(L.p)}"><i style="width:${w(L.p)}%"></i></div></button>`).join('')}
             <div class="legend"><span><i style="background:#16a34a"></i>Built</span><span><i style="background:#f59e0b"></i>In progress</span><span><i class="g"></i>Not started</span></div></div></div></div>
@@ -227,14 +236,17 @@
         <div class="side">
           <div class="card next"><h3>Next action</h3>${na ? `<b>${naStep ? esc(naStep.label) : 'Update ' + esc(na.i.name)}</b><span>${esc(na.i.name)}${na.i.due ? ' · ' + dueTxt(na.i.due, na.p).t.toLowerCase() : ''}</span>` : '<b>All caught up</b><span>Everything measured is complete.</span>'}</div>
           <div class="card"><h3>Upcoming deadlines</h3>${byDue.length ? byDue.slice(0, 6).map(x => { const d = dueTxt(x.i.due, x.p); return `<div class="row"><span><b style="font-weight:600">${esc(x.i.name)}</b><br><span style="font-size:12px;color:var(--text-muted)">${shortDate(x.i.due)}</span></span><span class="pill2 ${d.cls}">${d.t}</span></div>`; }).join('') : '<div class="none2">No due dates set yet.</div>'}</div>
-          ${PUBLIC ? '' : `<div class="card"><h3>Recent activity</h3>${(D.log || []).slice(0, 7).map(l => `<div class="act"><b>${esc(l.item || 'General')}</b> · ${esc(l.note)}<br>${esc(l.actor || '')} · ${esc(stamp(l.at))}</div>`).join('') || '<div class="none2">Nothing yet.</div>'}</div>
-          <div class="card"><h3>Project team</h3>${D.team.map(t => `<div class="person"><span class="av2">${esc(initials(t.name))}</span>${esc(t.name)}</div>`).join('') || '<div class="none2">No one yet.</div>'}</div>`}
+          ${PUBLIC ? '' : `<div class="card"><h3>Recent activity</h3>${(D.log || []).slice(0, 7).map(l => `<div class="act"><b>${esc(l.item || 'General')}</b> · ${esc(l.note)}<br>${esc(l.actor || '')} · ${esc(stamp(l.at))}</div>`).join('') || '<div class="none2">Nothing yet.</div>'}</div>`}
         </div></div>
       <div class="lms-foot"><b>DFL Importers &amp; Distributors</b> · Warehouse build${PUBLIC ? ' · read-only view' : ''}</div>`;
     if (view) { view.dispose(); view = null; }
-    view = BS.mount(document.getElementById('view'), D.site, { onPick: setFocus });
+    const host = document.getElementById('view');
+    view = BS.mount(host, D.site, { onPick: setFocus });
     view.setItems(D.items);
-    if (focusK) setFocus(focusK);
+    if (window.matchMedia('(max-width: 760px)').matches) {   // phones: a still picture, with a button for the full-screen 3D
+      const url = view.snapshot();
+      if (url) { view.dispose(); view = null; host.innerHTML = '<img class="snap" alt="3D model of the warehouse build" src="' + url + '"><button class="btn expand" data-act="expand">Explore in 3D</button>'; }
+    } else if (focusK) setFocus(focusK);
   }
   function card(x) {
     const i = x.i, p = x.p, L = x.k ? BS.LAYERS.find(l => l.k === x.k) : null;
@@ -281,6 +293,19 @@
     };
   }
 
+  // full-screen interactive 3D (phones show a still picture inline)
+  let fsv = null, fsFocus = null;
+  function openFull() {
+    if (fsv) return;
+    const el = document.createElement('div'); el.id = 'fs';
+    el.innerHTML = '<div class="fsbar"><b>Warehouse fit-out</b><span></span><button class="btn small" data-act="fsexplode">Pull apart</button><button class="btn small" data-act="fsreset">Reset</button><button class="btn small primary" data-act="fsclose">Close ✕</button></div><div class="fsview" id="fsview"></div>';
+    document.body.appendChild(el); document.body.style.overflow = 'hidden';
+    fsFocus = null;
+    const v = BS.mount(el.querySelector('#fsview'), D.site, { onPick: k => { fsFocus = fsFocus === k ? null : k; v.focus(fsFocus); } });
+    v.setItems(D.items); fsv = { el, v };
+  }
+  function closeFull() { if (!fsv) return; fsv.v.dispose(); fsv.el.remove(); fsv = null; document.body.style.overflow = ''; }
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeFull(); });
   document.addEventListener('click', ev => {
     const a = ev.target.closest('[data-act]'); if (!a || a.closest('dialog')) return;
     const act = a.dataset.act;
@@ -288,6 +313,13 @@
     else if (act === 'explode' && view) { if (focusK) setFocus(focusK); view.toggleExplode(); syncBtn(); }
     else if (act === 'reset' && view) { focusK = null; document.querySelectorAll('.lyr').forEach(b => b.classList.remove('on')); view.reset(); syncBtn(); }
     else if (act === 'share') shareDialog();
+    else if (act === 'expand') openFull();
+  });
+  document.addEventListener('click', ev => {
+    const a = ev.target.closest('#fs [data-act]'); if (!a || !fsv) return;
+    if (a.dataset.act === 'fsclose') closeFull();
+    else if (a.dataset.act === 'fsexplode') { fsFocus = null; fsv.v.focus(null); const on = fsv.v.toggleExplode(); a.textContent = on ? 'Put back together' : 'Pull apart'; }
+    else if (a.dataset.act === 'fsreset') { fsFocus = null; fsv.v.reset(); }
   });
 
   // ---------------------------------------------------------------- start
@@ -310,7 +342,8 @@
       gate(`<h2>No access to the build dashboard</h2><p>You're signed in as <b>${esc(session.user.email)}</b>, but this account doesn't have the Projects or Project team role. Ask Joel to add it.</p><button class="btn" onclick="signOut()">Sign out</button>`); return;
     }
     D.admin = me.roles.includes('admin');
-    drawChrome({ title: 'Warehouse build dashboard', nav: [], name: me.name || session.user.email, roles: me.roles });
+    drawChrome({ title: 'Ashenheim Project', crumb: false, nav: [['build-dashboard.html', 'Dashboard', true], ['build.html#progress', 'Progress'], ['build.html#model', '3D model'], ['build.html#plans', 'Plans']], name: me.name || session.user.email, roles: me.roles });
+    { const h1 = document.querySelector('.lms-title h1'); if (h1) h1.insertAdjacentHTML('beforeend', '<span class="fit">Warehouse fit-out</span>'); }
     try { await load(); } catch (e) { document.getElementById('app').innerHTML = errBox(e, "Couldn't load the build dashboard"); return; }
     render();
   })();
