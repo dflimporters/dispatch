@@ -102,7 +102,8 @@
   const B = { date: jmDate(0), free: [], hasSv: [], loads: [], dates: [], sel: new Set(), sync: null, busy: false, wave: loadWaveFilter('batcher'), tab: loadKindTab(),
     ltab: new Map(), pk: new Map(),   // pk: pickup day/time typed but not saved, per load id
     drafts: new Map(), returning: new Set(), was: new Map(), poll: null, open: new Set(), seen: new Set(),
-    cycle: null, cycMap: new Map(), cycleOnly: false, ordAt: new Map(), focusOnly: false };
+    cycle: null, cycMap: new Map(), cycleOnly: false, ordAt: new Map(), focusOnly: false,
+    resends: [] };   // invoice_resends rows: queued (waiting) and loaded (on a load); entered on exceptions.html
 
 
   // Transfer cycle (transfers.html): the orders that were on the latest transfer list when it was built at the 2pm cut-off.
@@ -228,6 +229,10 @@
     // Loads are built on the portal only: a shipment with a Ship Via already set in Acumatica is still
     // loadable (the writeback replaces it; it shows as a tag). hasSv stays empty, kept for the old section.
     B.free = notTaken;
+    try {   // whole invoices to go out again (exceptions.html); a failure here must not block batching
+      const rs = await sb.from('invoice_resends').select('*').eq('env', D.env).in('status', ['queued', 'loaded']).order('requested_at');
+      B.resends = rs.error ? [] : (rs.data || []);
+    } catch (e) { B.resends = []; }
     B.hasSv = [];
     B.loads = loads;
     B.sync = sync;
@@ -307,6 +312,7 @@
         <div class="kpi ${withClerk.length ? 'warn' : ''} clk" data-status="ready" title="Show only these"><div class="l">Need a trucker</div><div class="v">${withClerk.length}</div><div class="s">waiting for a trucker</div></div>
         <div class="kpi"><div class="l">Trucker confirmed</div><div class="v">${written.length}</div><div class="s">${written.filter(l => l.status === 'done').length} written to Acumatica</div></div>
       </div>
+      ${resendPanel()}
       <div class="cols">
         <div>
           <h2>Not on a load <span class="muted">${esc(niceDate(B.date))}${free.some(r => r.shipment_date < B.date) ? ' and earlier' : ''}${B.wave !== 'all' ? ' · ' + B.wave + ' only' : ''}</span></h2>
@@ -321,6 +327,29 @@
         </div>
       </div>
       ${selBar()}`;
+  }
+
+  // Resend invoices (exceptions.html). Queued ones can be added to a draft load; they are whole invoices that already
+  // exist, so nothing is written to Acumatica for them.
+  function resendPanel() {
+    const q = B.resends.filter(r => r.status === 'queued');
+    if (!q.length) return '';
+    const open = visLoads();   // any load that exists for this date, drafts first; a resend never changes what is written to Acumatica
+    const drafts = open.filter(l => l.status === 'draft').concat(open.filter(l => l.status !== 'draft'));
+    return `<div class="card" style="padding:12px 14px;margin-bottom:14px"><h2 style="margin:0 0 8px">Invoices to resend <span class="muted">${q.length} waiting</span></h2>
+      <table class="ships"><tbody>${q.map(r => `<tr data-resend="${r.id}"><td class="num"><b>${esc(r.invoice_ref)}</b>${r.orig_load_nbr ? `<div class="muted">was ${esc(r.orig_load_nbr)}</div>` : ''}</td>
+        <td>${esc(r.customer_name || r.customer_id || '')}${r.invoice_amount != null ? ` <span class="muted">${money(r.invoice_amount)}</span>` : ''}<div class="muted">${esc(r.reason)}</div></td>
+        <td style="white-space:nowrap"><select data-resend-to aria-label="Add to load">${drafts.map(l => `<option value="${l.id}">${esc(l.load_nbr)}${l.status === 'draft' ? '' : ' (' + (l.status === 'ready' ? 'with liaison' : 'trucker set') + ')'}</option>`).join('')}${['AM', 'PM'].map(w => `<option value="new:${w}">New ${w} load</option>`).join('')}</select>
+          <button class="btn small" data-act="resend_add">Add</button></td></tr>`).join('')}</tbody></table></div>`;
+  }
+  function resendsOnLoad(l) {
+    const rs = B.resends.filter(r => r.load_id === l.id);
+    if (!rs.length) return '';
+    return `<div class="shead">Resend invoices <span class="n">${rs.length}</span></div><table class="ships"><tbody>${rs.map(r => `<tr data-resend="${r.id}">
+      <td class="num"><b>${esc(r.invoice_ref)}</b> <span class="tag acu" title="Whole invoice sent again">resend</span>${r.orig_load_nbr ? `<div class="muted">was ${esc(r.orig_load_nbr)}</div>` : ''}</td>
+      <td>${esc(r.customer_name || r.customer_id || '')}<div class="muted">${esc(r.reason)}</div></td>
+      <td class="r num">${r.invoice_amount != null ? money(r.invoice_amount) : ''}</td>
+      <td><button class="btn small" data-act="resend_remove">Remove</button></td></tr>`).join('')}</tbody></table>`;
   }
 
   function shipTable_(rows, { cb = true, sv = false, zone = false, results = null, pickable = () => true } = {}) {
@@ -409,6 +438,7 @@
       ${loadWarnings(l)}
       ${tabsBar(l)}
       ${tab === 'trucker' ? truckerPane(l) : `${rows.length ? shipTable_(rows, { zone: l.zones.length > 1, results, cb: draft || written, pickable: n => canPick(l, l.ships.find(s => s.shipment_nbr === n)) }) : '<div class="muted">No shipments on this load. Tick some and add them here.</div>'}
+      ${resendsOnLoad(l)}
       <div class="lactions">
         ${draft ? `<button class="btn primary small" data-act="send">Send to liaison</button>
           ${others.length ? `<select data-merge aria-label="Merge into"><option value="">Merge into…</option>${others.map(o => `<option value="${o.id}">${esc(o.load_nbr)} (${fmt(o.vol)} vol)</option>`).join('')}</select>` : ''}
@@ -610,7 +640,7 @@
       if (!sv) { cardErr(id, "Pick the trucker's Ship Via."); return; }
       if (!shipViaChoices().some(c => c.ship_via === sv)) { cardErr(id, sv + " isn't a Ship Via code in Acumatica. Pick one from the list."); return; }
       if (!confirm('Lock in ' + sv + ' for ' + l.load_nbr + '?')) return;
-      lact(id, async () => { await rpc('dispatch_confirm_load', { p_id: id, p_ship_via: sv, p_contractor: d.contractor, p_notes: d.notes.trim() || l.notes || '' }); B.drafts.delete(id); await apply(id); }); return;
+      lact(id, async () => { await rpc('dispatch_confirm_load', { p_id: id, p_ship_via: sv, p_contractor: d.contractor, p_notes: d.notes.trim() || l.notes || '' }); B.drafts.delete(id); if (l.ships.length) await apply(id); }); return;   // a resend-only load has nothing to write to Acumatica
     }
     if (a === 'apply') { lact(id, () => apply(id)); return; }
     if (a === 'unconfirm') { lact(id, () => rpc('dispatch_load_action', { p_id: id, p_action: 'unconfirm' })); return; }
@@ -637,6 +667,14 @@
     const card = btn.closest('[data-load]');
     const id = card && Number(card.dataset.load);
     const a = btn.dataset.act;
+    if (a === 'resend_add') {
+      const tr = btn.closest('[data-resend]'), rid = Number(tr.dataset.resend), to = tr.querySelector('[data-resend-to]').value;
+      act(async () => {
+        const target = to.startsWith('new:') ? await newLoad(to.slice(4), []) : Number(to);
+        await rpc('dispatch_resend_assign', { p_ids: [rid], p_load: target });
+      }); return;
+    }
+    if (a === 'resend_remove') { const rid = Number(btn.closest('[data-resend]').dataset.resend); act(() => rpc('dispatch_resend_unassign', { p_ids: [rid] })); return; }
     if (a === 'clear') { B.sel.clear(); render(); return; }
     if (a === 'clear_filter') { B.q = ''; B.status = 'all'; render(); return; }
     if (a === 'focustoggle') { B.focusOnly = !B.focusOnly; B.sel.clear(); render(); return; }

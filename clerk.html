@@ -358,7 +358,7 @@
       act(id, async () => {
         await rpc('dispatch_confirm_load', { p_id: id, p_ship_via: sv, p_contractor: d.contractor, p_notes: d.notes.trim() || l.notes || '' });
         C.drafts.delete(id);
-        await apply(id);
+        if (l.ships.length) await apply(id);   // a resend-only load has nothing to write to Acumatica
       });
       return;
     }

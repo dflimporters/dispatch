@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0f2044">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="robots" content="noindex, nofollow">
+<title>Exceptions — Logistics Management System</title>
+<!--
+  Exceptions: things outside the normal flow that supervisors fix. First one: invoice resends. More will be added
+  as their own sections (each with its own table). Outbound supervisors enter the number of an invoice that never went out or came back; it
+  waits in the resend queue. Coordinators (batcher.html) add queued invoices to their draft loads. Whole invoices only.
+  Nothing here writes to Acumatica. Table: invoice_resends (see the 20261203200000 migration).
+-->
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="common.css">
+<style>
+  .addbox { display:grid; grid-template-columns:200px 1fr auto; gap:10px; align-items:end; }
+  .found { margin-top:12px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:#f8fafc; font-size:13px; }
+  .found .why { margin-top:10px; display:grid; grid-template-columns:1fr auto; gap:10px; align-items:end; }
+  table.rl { width:100%; border-collapse:collapse; font-size:13px; }
+  table.rl th { text-align:left; font-size:11px; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:.3px; padding:6px; border-bottom:1px solid var(--border); }
+  table.rl td { padding:7px 6px; border-top:1px solid #f1f5f9; vertical-align:top; }
+  @media (max-width:700px) { .addbox, .found .why { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<div class="page" id="app"><div class="skel-wrap"><div class="skel-card"><div class="skel w40"></div><div class="skel w70"></div><div class="skel w55"></div></div></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3" integrity="sha384-dl/4LkSyQ4uEucc48NM6VDZLAjLLq9yMzZ5JLXumBq7Ld33XBof73hseOqPhO89+" crossorigin="anonymous"></script>
+<script src="common.js"></script>
+<script>
+  const RS = { rows: [], found: null, inv: '', reason: '', busy: false, canEnter: false };
+  const STATUS = { queued: ['Waiting for a load', 'warn'], loaded: ['On a load', 'ok'], delivered: ['Delivered', 'ok'], cancelled: ['Cancelled', ''] };
+
+  async function loadAll() {
+    const { data, error } = await sb.from('invoice_resends').select('*').eq('env', D.env)
+      .in('status', ['queued', 'loaded']).order('requested_at', { ascending: false }).limit(300);
+    if (error) throw error;
+    const ids = [...new Set((data || []).map(r => r.load_id).filter(Boolean))];
+    const nbrs = new Map();
+    if (ids.length) {
+      const l = await sb.from('loads').select('id,load_nbr,status').in('id', ids);
+      if (l.error) throw l.error;
+      (l.data || []).forEach(x => nbrs.set(x.id, x));
+    }
+    RS.rows = (data || []).map(r => ({ ...r, load: nbrs.get(r.load_id) || null }));
+  }
+
+  function render() {
+    const me = D.me.roles;
+    RS.canEnter = ['supervisor', 'manager', 'admin'].some(r => me.includes(r));
+    const f = RS.found;
+    const add = !RS.canEnter ? '' : `<div class="card"><h2>Invoice resends</h2><h3 style="font-size:13px;margin:0 0 6px">Queue an invoice to resend</h3>
+      <p class="muted" style="margin:0 0 10px">For invoices that never went out or came back. The whole invoice is resent; coordinators will see it when they build loads.</p>
+      <div class="addbox"><label class="field">Invoice number<input id="inv" value="${esc(RS.inv)}" placeholder="e.g. 1059165" autocomplete="off"></label>
+        <span></span><button class="btn primary" data-act="find" ${RS.busy ? 'disabled' : ''}>Find invoice</button></div>
+      ${f === null ? '' : !f.found ? `<div class="found">Invoice <b>${esc(RS.inv)}</b> wasn't found (or it is cancelled).</div>`
+        : `<div class="found"><b>Invoice ${esc(f.invoice_ref)}</b> · ${esc(f.customer_name || f.customer_id || '')}
+          ${f.invoice_amount != null ? ' · ' + money(f.invoice_amount) : ''}${f.shipment_nbr ? ' · shipment ' + esc(f.shipment_nbr) : ''}
+          ${f.orig_load_nbr ? ' · was on ' + esc(f.orig_load_nbr) : ''}
+          ${f.queued ? `<div class="warnbox bad" style="margin-top:8px">Already queued (${esc(f.queued.status)}).</div>` : `
+          <div class="why"><label class="field">Why is it being resent?<input id="reason" value="${esc(RS.reason)}" placeholder="e.g. customer closed, returned undelivered" autocomplete="off"></label>
+            <button class="btn primary" data-act="add" ${RS.busy ? 'disabled' : ''}>Add to resend queue</button></div>`}</div>`}
+      </div>`;
+    const rows = RS.rows.length ? `<table class="rl"><thead><tr><th>Invoice</th><th>Customer</th><th>Reason</th><th>Entered</th><th>Status</th><th></th></tr></thead><tbody>${
+      RS.rows.map(r => { const [t, k] = STATUS[r.status] || [r.status, ''];
+        return `<tr data-id="${r.id}"><td><b>${esc(r.invoice_ref)}</b>${r.orig_load_nbr ? `<div class="muted">was ${esc(r.orig_load_nbr)}</div>` : ''}</td>
+          <td>${esc(r.customer_name || r.customer_id || '')}${r.invoice_amount != null ? `<div class="muted">${money(r.invoice_amount)}</div>` : ''}</td>
+          <td>${esc(r.reason)}</td><td>${esc(r.requested_name || '')}<div class="muted">${esc(niceDate(String(r.requested_at).slice(0, 10)))}</div></td>
+          <td><span class="tag ${k}">${esc(t)}</span>${r.load ? ` <b>${esc(r.load.load_nbr)}</b>` : ''}</td>
+          <td>${RS.canEnter && r.status === 'queued' ? '<button class="btn small danger" data-act="cancel">Cancel</button>' : ''}</td></tr>`; }).join('')}</tbody></table>`
+      : '<p class="muted">Nothing waiting to be resent.</p>';
+    document.getElementById('main').innerHTML = add + `<div class="card"><h2>Resend queue <span class="muted">${RS.rows.length}</span></h2>${rows}</div>`;
+  }
+
+  async function refresh() {
+    try { await loadAll(); render(); }
+    catch (e) { console.error('[exceptions]', e); document.getElementById('main').innerHTML = errBox(e); }
+  }
+  async function run(fn) {
+    RS.busy = true; render();
+    try { await fn(); } catch (e) { toast(errMsg(e), true); }
+    RS.busy = false; await refresh();
+  }
+
+  document.getElementById('app').addEventListener('input', e => {
+    if (e.target.id === 'inv') { RS.inv = e.target.value; RS.found = null; }
+    if (e.target.id === 'reason') RS.reason = e.target.value;
+  });
+  document.getElementById('app').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.id === 'inv') document.querySelector('[data-act=find]').click();
+  });
+  document.getElementById('app').addEventListener('click', e => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    if (b.dataset.act === 'find') {
+      const inv = RS.inv.trim(); if (!inv) return;
+      run(async () => {
+        const { data, error } = await sb.rpc('dispatch_resend_lookup', { p_env: D.env, p_invoice: inv });
+        if (error) throw error;
+        RS.found = data;
+      });
+    } else if (b.dataset.act === 'add') {
+      if (!RS.reason.trim()) { toast('Say why it is being resent', true); return; }
+      run(async () => {
+        const { error } = await sb.rpc('dispatch_resend_add', { p_env: D.env, p_invoice: RS.inv.trim(), p_reason: RS.reason });
+        if (error) throw error;
+        toast('Invoice ' + RS.inv.trim() + ' queued for resend');
+        RS.inv = ''; RS.reason = ''; RS.found = null;
+      });
+    } else if (b.dataset.act === 'cancel') {
+      const id = Number(b.closest('tr').dataset.id);
+      if (!confirm('Take this invoice off the resend queue?')) return;
+      run(async () => { const { error } = await sb.rpc('dispatch_resend_cancel', { p_id: id }); if (error) throw error; });
+    }
+  });
+
+  startPage({
+    page: 'exceptions', role: ['supervisor', 'manager', 'admin', 'batcher'], title: 'Exceptions',
+    onEnvChange: () => refresh(),
+    onReady: () => {
+      refresh();
+      setInterval(() => { if (document.visibilityState === 'visible' && !RS.busy) refresh(); }, 30 * 1000);
+      markFresh();
+    },
+  });
+</script>
+</body>
+</html>

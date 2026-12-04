@@ -134,7 +134,7 @@
     return `<div class="lcard ${st.cls}" data-load="${l.id}">
       <div class="lhead"><div><span class="lnbr">${esc(l.load_nbr)}</span> ${waveTag(l.wave)} ${st.pill}
           ${m && m.aborted_at ? '<span class="pill bad">Stopped by driver</span>' : ''}
-          ${l.sheet_stale_at ? '<span class="pill warn">Trucker changed: reprint the sheet</span>' : ''}</div>
+          ${l.sheet_stale_at ? '<span class="pill warn">Load changed: reprint the sheet</span>' : ''}</div>
         <div class="lactions" style="margin:0">
           ${canReassign() && (!m || m.status === 'ready') ? `<button class="btn small" data-act="reassign">Change trucker…</button>` : ''}
           <a class="btn small" href="tower.html#load=${l.id}">Open in Control Tower</a>
@@ -363,7 +363,7 @@
       <div class="how"><b>Driver:</b> open the DFL Driver app and scan this QR code, or type the code above. Check the load number and your name on the screen before you take responsibility for the load.</div>
       <div class="how link"><b>Camera not working?</b> On your phone, open this link in the browser. It takes you to the same screen as the QR code.<span class="url">${esc(link)}</span></div>
       <table><thead><tr><th>#</th><th>Customer</th><th>Area</th><th>Invoices</th></tr></thead><tbody>
-        ${stops.map(x => `<tr><td class="n">${x.seq}</td><td>${esc(x.customer_name || x.customer_id)}${movedTag(chg, x.shipments)}</td><td>${esc(x.zone || x.city || '')}</td><td>${esc((x.invoices || []).filter(Boolean).join(', ') || 'not invoiced yet')}</td></tr>`).join('')}
+        ${stops.map(x => `<tr><td class="n">${x.seq}</td><td>${esc(x.customer_name || x.customer_id)}${movedTag(chg, x.shipments)}</td><td>${esc(x.zone || x.city || '')}</td><td>${(x.invoices || []).filter(Boolean).map(n => esc(n) + ((x.resends || []).includes(n) ? ' <b>(RESEND)</b>' : '')).join(', ') || 'not invoiced yet'}</td></tr>`).join('')}
       </tbody></table>
       <div class="foot"><span>Suggested order. The driver may change it in the app.</span><span>Printed ${esc(stamp(new Date().toISOString()))}</span></div>
     </div>`;
