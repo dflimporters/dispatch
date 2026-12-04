@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0f2044">
+<meta name="robots" content="noindex, nofollow">
+<title>Warehouse build dashboard — Logistics Management System</title>
+<!--
+  Warehouse build dashboard. One page, two ways in:
+    build-dashboard.html          signed in (projects, project team, admin): reads build_list + build_site_get.
+    build-dashboard.html?k=TOKEN  read-only share link for management: no sign-in, reads build_public(TOKEN),
+                                  which returns progress and the site model only (no names, notes, owners or log).
+  Editing stays on build.html (Progress tab). The 3D drawing code is build-site.js; the layout data lives in the
+  database (build_site), not in this public repo.
+-->
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="common.css">
+<style>
+  .dash { max-width:1600px; margin:0 auto; --r:18px; --sh:0 1px 2px rgba(15,32,68,.05), 0 8px 28px rgba(15,32,68,.07); }
+  .dash .card { border:0; border-radius:var(--r); box-shadow:var(--sh); }
+  .pubhead { background:linear-gradient(90deg,#0f2044,#1a3260); color:#fff; padding:12px 24px; display:flex; align-items:center; gap:14px; }
+  .pubhead img { height:30px; } .pubhead b { font-size:15px; letter-spacing:.2px; }
+  .pubhead span { margin-left:auto; font-size:12px; background:rgba(255,255,255,.14); border-radius:99px; padding:4px 11px; }
+  /* header */
+  .top { display:flex; align-items:flex-end; gap:14px 20px; flex-wrap:wrap; margin:4px 0 16px; }
+  .top h2 { margin:0; font-size:30px; font-weight:800; letter-spacing:-.5px; color:var(--navy); display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .top .sub { color:var(--text-muted); font-size:14px; margin-top:4px; }
+  .chip2 { font-size:12px; font-weight:700; letter-spacing:.2px; padding:4px 11px; border-radius:99px; background:#e0e7ff; color:#3730a3; }
+  .chip2.done { background:#dcfce7; color:#166534; } .chip2.none { background:#e2e8f0; color:#475569; }
+  .top .acts { margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; }
+  .top .acts a.btn { text-decoration:none; display:inline-flex; align-items:center; gap:7px; }
+  .btn.big { padding:9px 15px; font-size:13.5px; border-radius:10px; }
+  .btn svg, .tile svg.ti { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+  /* stage */
+  .stage { display:grid; grid-template-columns:minmax(0,1fr) 330px; gap:16px; margin-bottom:16px; }
+  .view { height:clamp(480px, 72vh, 820px); overflow:hidden; position:relative; padding:0; }
+  .rail { display:flex; flex-direction:column; gap:16px; }
+  .rail .card { padding:18px 20px; }
+  .rail h3, .side h3 { margin:0 0 12px; font-size:15px; color:var(--navy); font-weight:700; }
+  .ringbox { display:flex; align-items:center; gap:18px; }
+  .ring { width:112px; height:112px; flex:none; position:relative; }
+  .ring svg { width:100%; height:100%; transform:rotate(-90deg); }
+  .ring circle { fill:none; stroke-width:11; stroke-linecap:round; }
+  .ring .bg { stroke:#e8edf4; } .ring .fg { stroke:#16a34a; transition:stroke-dashoffset .6s; }
+  .ring b { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:26px; font-weight:800; color:var(--navy); line-height:1; }
+  .ring b small { font-size:11px; font-weight:600; color:var(--text-muted); margin-top:4px; }
+  .steps { display:flex; flex-direction:column; gap:7px; font-size:13px; color:var(--text-muted); }
+  .steps div { display:flex; align-items:center; gap:8px; } .steps b { color:var(--text); font-weight:600; margin-left:auto; padding-left:8px; font-variant-numeric:tabular-nums; }
+  .lyr { display:block; width:100%; text-align:left; font:inherit; background:none; border:0; border-top:1px solid var(--border); padding:11px 2px; cursor:pointer; color:var(--text); border-radius:0; }
+  .lyr:first-of-type { border-top:0; padding-top:2px; }
+  .lyr:hover .nm, .lyr.on .nm { color:var(--accent); }
+  .lyr .r { display:flex; align-items:center; gap:9px; font-size:13.5px; font-weight:600; }
+  .lyr .r svg { width:17px; height:17px; fill:none; stroke:var(--navy); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  .lyr .r em { margin-left:auto; font-style:normal; font-variant-numeric:tabular-nums; color:var(--text-muted); font-weight:700; }
+  .lyr.on { background:linear-gradient(90deg,var(--accent-bg),transparent); border-radius:10px; padding-left:8px; padding-right:8px; }
+  .bar { height:7px; background:#e8edf4; border-radius:999px; overflow:hidden; margin-top:8px; }
+  .bar i { display:block; height:100%; background:#16a34a; border-radius:999px; transition:width .5s; }
+  .bar.part i { background:#f59e0b; } .bar.none i { background:#cbd5e1; }
+  .legend { font-size:12px; color:var(--text-muted); display:flex; gap:14px; flex-wrap:wrap; margin-top:12px; }
+  .legend i { display:inline-block; width:11px; height:11px; border-radius:4px; margin-right:6px; vertical-align:-1px; }
+  .legend .g { background:repeating-linear-gradient(45deg,#cfd9e6,#cfd9e6 3px,#eef2f7 3px,#eef2f7 6px); }
+  .viewbtns { position:absolute; right:14px; top:14px; display:flex; gap:8px; z-index:2; }
+  .viewbtns .btn { background:rgba(255,255,255,.92); box-shadow:0 2px 10px rgba(15,32,68,.14); border:0; border-radius:10px; }
+  /* tiles */
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:16px; margin-bottom:16px; }
+  .tile { padding:18px 20px; display:flex; align-items:center; gap:14px; }
+  .tile .ic0 { width:46px; height:46px; border-radius:14px; display:flex; align-items:center; justify-content:center; flex:none; background:#eef2ff; color:#4338ca; }
+  .tile .ic0.g { background:#dcfce7; color:#15803d; } .tile .ic0.b { background:#e0f2fe; color:#0369a1; } .tile .ic0.o { background:#fef3c7; color:#b45309; }
+  .tile .ic0 svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+  .tile small { color:var(--text-muted); font-size:12.5px; display:block; }
+  .tile b { font-size:28px; color:var(--navy); font-variant-numeric:tabular-nums; font-weight:800; line-height:1.15; }
+  .tile b.sm { font-size:16px; } .tile .s2 { font-size:12px; color:var(--text-muted); }
+  /* lower */
+  .lower { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:16px; align-items:start; }
+  .main { display:flex; flex-direction:column; gap:16px; min-width:0; }
+  .panelc { padding:20px 22px; }
+  .panelc > h3 { margin:0 0 14px; font-size:16px; color:var(--navy); font-weight:700; }
+  .ms { position:relative; }
+  .mrow { display:flex; align-items:center; gap:14px; padding:12px 0; cursor:pointer; position:relative; border:0; background:none; width:100%; text-align:left; font:inherit; color:var(--text); }
+  .mrow + .mrow::before { content:''; position:absolute; left:11px; top:-14px; height:26px; width:2px; background:#dbe3ee; }
+  .dot { width:24px; height:24px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center; border:2px solid #cbd5e1; background:#fff; position:relative; z-index:1; }
+  .dot.done { background:#16a34a; border-color:#16a34a; } .dot.part { border-color:#3b82f6; } .dot.part::after { content:''; width:10px; height:10px; border-radius:50%; background:#3b82f6; }
+  .dot svg { width:13px; height:13px; fill:none; stroke:#fff; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; }
+  .mrow .t { flex:1; min-width:0; } .mrow .t b { font-size:14.5px; font-weight:600; display:block; } .mrow .t span { font-size:12.5px; color:var(--text-muted); }
+  .mrow .d { font-size:12.5px; color:var(--text-muted); white-space:nowrap; } .mrow .d.late { color:#b91c1c; font-weight:700; }
+  .mrow:hover .t b { color:var(--accent); }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:16px; }
+  .ic { padding:16px 18px; text-align:left; font:inherit; color:var(--text); cursor:pointer; background:var(--surface); border:0; border-radius:var(--r); box-shadow:var(--sh); transition:transform .12s, box-shadow .12s; }
+  .ic:hover { transform:translateY(-2px); box-shadow:0 2px 4px rgba(15,32,68,.06), 0 14px 32px rgba(15,32,68,.12); }
+  .ic h4 { margin:0 0 8px; font-size:15px; color:var(--navy); display:flex; align-items:center; gap:9px; }
+  .ic h4 svg { width:18px; height:18px; fill:none; stroke:var(--navy); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  .ic h4 em { margin-left:auto; font-style:normal; font-size:13px; font-weight:800; font-variant-numeric:tabular-nums; color:var(--text-muted); }
+  .ic .fig { font-weight:700; font-variant-numeric:tabular-nums; font-size:14px; } .ic .fig small { font-weight:500; color:var(--text-muted); }
+  .ic .nx { font-size:12.5px; color:var(--text-muted); margin-top:9px; }
+  .ic .due { display:inline-block; margin-top:9px; font-size:12px; background:#f1f5f9; border-radius:99px; padding:2px 10px; color:var(--text-muted); font-weight:500; }
+  .ic .due.late { background:#fee2e2; color:#b91c1c; font-weight:700; } .ic .due.ok { background:#dcfce7; color:#166534; }
+  .side { display:flex; flex-direction:column; gap:16px; }
+  .side .card { padding:18px 20px; }
+  .next { background:linear-gradient(135deg,#0f2044,#1f3b73) !important; color:#fff; }
+  .next h3 { color:#c7d4ee !important; font-size:12px !important; text-transform:uppercase; letter-spacing:.8px; margin-bottom:8px !important; }
+  .next b { font-size:18px; display:block; line-height:1.3; } .next span { font-size:12.5px; color:#b9c6e0; display:block; margin-top:6px; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 0; border-top:1px solid var(--border); font-size:13.5px; }
+  .row:first-of-type { border-top:0; }
+  .pill2 { font-size:11.5px; font-weight:700; padding:3px 9px; border-radius:99px; background:#fef3c7; color:#92400e; white-space:nowrap; }
+  .pill2.late { background:#fee2e2; color:#b91c1c; }
+  .act { font-size:12.5px; padding:8px 0; border-top:1px solid var(--border); color:var(--text-muted); line-height:1.45; }
+  .act:first-of-type { border-top:0; } .act b { color:var(--text); font-weight:600; }
+  .av2 { width:30px; height:30px; border-radius:50%; background:#e0e7ff; color:#3730a3; font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:center; flex:none; }
+  .person { display:flex; align-items:center; gap:10px; padding:6px 0; font-size:13.5px; font-weight:600; }
+  .none2 { color:var(--text-muted); font-size:13px; }
+  dialog { margin:auto; border:0; border-radius:16px; padding:22px 24px; max-width:520px; width:calc(100vw - 32px); box-shadow:0 12px 40px rgba(15,32,68,.3); background:var(--surface); color:var(--text); }
+  dialog::backdrop { background:rgba(15,32,68,.45); }
+  dialog h2 { margin:0 0 8px; font-size:18px; color:var(--navy); }
+  dialog input { width:100%; font:inherit; font-size:13px; padding:9px 11px; border:1.5px solid var(--border2); border-radius:9px; background:var(--bg); color:var(--text); }
+  dialog .btns { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; margin-top:14px; }
+  dialog p { font-size:13.5px; color:var(--text-muted); }
+  @media (max-width:1100px) { .stage, .lower { grid-template-columns:1fr; } .view { height:62vh; min-height:420px; } .top h2 { font-size:25px; } }
+</style>
+</head>
+<body>
+<div class="page dash" id="app"><div class="skel-wrap"><div class="skel-card"><div class="skel w40"></div><div class="skel w70"></div><div class="skel w55"></div></div></div></div>
+<dialog id="dlg"></dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3" integrity="sha384-dl/4LkSyQ4uEucc48NM6VDZLAjLLq9yMzZ5JLXumBq7Ld33XBof73hseOqPhO89+" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="common.js"></script>
+<script src="build-site.js"></script>
+<script>
+(function () {
+  'use strict';
+  const TOKEN = new URLSearchParams(location.search).get('k');
+  const PUBLIC = !!TOKEN;
+  const BS = window.BuildSite;
+  const D = { items: [], log: [], team: [], site: null, updated: null, admin: false };
+  let view = null, focusK = null;
+
+  const fnum = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const pctTxt = p => p == null ? '–' : Math.round(p * 100) + '%';
+  const barCls = p => p == null ? 'none' : p >= 1 ? '' : p > 0 ? 'part' : 'none';
+  const w = p => p == null ? 0 : Math.round(p * 100);
+  const svg = (inner, cls) => `<svg ${cls ? 'class="' + cls + '" ' : ''}viewBox="0 0 24 24">${inner}</svg>`;
+  const IC = {
+    list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>', check: '<path d="M20 6 9 17l-5-5"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>', dl: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/>',
+    cube: '<path d="M12 3 4 7.5v9L12 21l8-4.5v-9zM4 7.5 12 12l8-4.5M12 12v9"/>', share: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6M8.2 13.2l7.6 3.6"/>'
+  };
+  function figure(i) {
+    const cs = i.checks || [];
+    if (i.kind === 'percent') return `${fnum(i.done)}<small>%</small>`;
+    if (i.kind === 'checklist') return `${cs.filter(c => c.done).length} <small>of ${cs.length} steps</small>`;
+    return `${fnum(i.done)} <small>${i.target == null ? 'no target set yet' : 'of ' + fnum(i.target) + (i.unit ? ' ' + esc(i.unit) : '')}</small>`;
+  }
+  const plain = i => figure(i).replace(/<[^>]+>/g, '');
+  const daysTo = iso => Math.round((new Date(iso + 'T00:00:00') - new Date(new Date().toDateString())) / 864e5);
+  const shortDate = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  function dueTxt(iso, p) {
+    if (!iso) return { t: '', cls: '' };
+    if (p != null && p >= 1) return { t: 'Done · due ' + shortDate(iso), cls: 'ok' };
+    const d = daysTo(iso);
+    return d < 0 ? { t: `${-d} day${d === -1 ? '' : 's'} overdue`, cls: 'late' } : { t: d === 0 ? 'Due today' : `In ${d} day${d === 1 ? '' : 's'}`, cls: '' };
+  }
+  const initials = n => (n || '?').split(/\s+/).slice(0, 2).map(s => s[0]).join('').toUpperCase();
+
+  // ---------------------------------------------------------------- data
+  async function load() {
+    if (PUBLIC) {
+      const { data, error } = await sb.rpc('build_public', { p_token: TOKEN });
+      if (error) throw error;
+      if (!data) return false;
+      D.items = data.items || []; D.site = data.site; D.updated = data.updated; return true;
+    }
+    const [l, s] = await Promise.all([sb.rpc('build_list'), sb.rpc('build_site_get')]);
+    if (l.error) throw l.error; if (s.error) throw s.error;
+    D.items = l.data.items || []; D.log = l.data.log || []; D.team = l.data.team || []; D.site = s.data;
+    D.updated = D.items.reduce((m, i) => (i.updated_at && i.updated_at > m ? i.updated_at : m), '') || null;
+    return true;
+  }
+
+  // ---------------------------------------------------------------- render
+  function render() {
+    const app = document.getElementById('app');
+    const fr = D.items.map(BS.frac), meas = fr.filter(f => f != null);
+    const ov = meas.length ? meas.reduce((a, b) => a + b, 0) / meas.length : null;
+    const done = fr.filter(f => f != null && f >= 1).length, going = fr.filter(f => f != null && f > 0 && f < 1).length, notst = D.items.length - done - going;
+    const rows = D.items.map((i, k) => ({ i, p: fr[k], k: BS.layerOf(i.name) }));
+    const open = rows.filter(x => !(x.p != null && x.p >= 1));
+    const byDue = open.filter(x => x.i.due).sort((a, b) => a.i.due.localeCompare(b.i.due));
+    const next = byDue[0];
+    const lay = BS.layerInfo(D.items);
+    const status = ov == null || ov === 0 ? ['Not started', 'none'] : ov >= 1 ? ['Complete', 'done'] : ['In progress', ''];
+    const R = 48, CIRC = 2 * Math.PI * R;
+    // the next undone step of the soonest-due item, or of the first unfinished item
+    const na = next || open[0];
+    const naStep = na && na.i.kind === 'checklist' ? (na.i.checks || []).find(c => !c.done) : null;
+
+    const acts = PUBLIC ? '' : `<div class="acts">
+      <a class="btn primary big" href="build.html#progress">${svg(IC.edit)}Update progress</a>
+      <a class="btn big" href="build.html#plans">${svg(IC.dl)}Plans</a>
+      <a class="btn big" href="build.html#model">${svg(IC.cube)}Full model</a>
+      ${D.admin ? `<button class="btn big" data-act="share">${svg(IC.share)}Share view</button>` : ''}</div>`;
+    const upd = D.updated ? ' · updated ' + new Date(D.updated).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+
+    app.innerHTML = `
+      <div class="top"><div><h2>Warehouse fit-out <span class="chip2 ${status[1]}">${status[0]}</span></h2>
+        <div class="sub">Racking, loading doors, fencing, cameras and network · Ashenheim${PUBLIC ? upd : ''}</div></div>${acts}</div>
+      <div class="stage"><div class="card view" id="view"><div class="viewbtns"><button class="btn small" data-act="explode">Pull apart</button><button class="btn small" data-act="reset">Reset view</button></div></div>
+        <div class="rail">
+          <div class="card"><h3>Project status</h3><div class="ringbox">
+            <div class="ring"><svg viewBox="0 0 112 112"><circle class="bg" cx="56" cy="56" r="${R}"/><circle class="fg" cx="56" cy="56" r="${R}" stroke-dasharray="${CIRC}" stroke-dashoffset="${CIRC * (1 - (ov || 0))}"/></svg><b>${pctTxt(ov)}<small>complete</small></b></div>
+            <div class="steps"><div>Completed<b>${done}</b></div><div>In progress<b>${going}</b></div><div>Not started<b>${notst}</b></div></div></div></div>
+          <div class="card"><h3>Build layers</h3>
+            ${lay.map(L => `<button class="lyr" data-act="focus" data-k="${L.k}"><div class="r">${svg(BS.ICONS[L.k])}<span class="nm">${esc(L.label)}</span><em>${L.items.length ? pctTxt(L.p) : 'not tracked'}</em></div><div class="bar ${barCls(L.p)}"><i style="width:${w(L.p)}%"></i></div></button>`).join('')}
+            <div class="legend"><span><i style="background:#16a34a"></i>Built</span><span><i style="background:#f59e0b"></i>In progress</span><span><i class="g"></i>Not started</span></div></div></div></div>
+      <div class="tiles">
+        <div class="card tile"><div class="ic0">${svg(IC.list)}</div><div><small>Items tracked</small><b>${D.items.length}</b></div></div>
+        <div class="card tile"><div class="ic0 g">${svg(IC.check)}</div><div><small>Completed</small><b>${done}</b></div></div>
+        <div class="card tile"><div class="ic0 b">${svg(IC.clock)}</div><div><small>In progress</small><b>${going}</b></div></div>
+        <div class="card tile"><div class="ic0 o">${svg(IC.cal)}</div><div><small>Next deadline</small>${next ? `<b class="sm">${esc(next.i.name)}</b><div class="s2">${dueTxt(next.i.due, next.p).t} · ${shortDate(next.i.due)}</div>` : '<b class="sm">None set</b>'}</div></div></div>
+      <div class="lower"><div class="main">
+        <div class="card panelc"><h3>Milestones</h3><div class="ms">${rows.length ? rows.slice().sort((a, b) => (a.i.due || '9999').localeCompare(b.i.due || '9999')).map(x => {
+          const st = x.p != null && x.p >= 1 ? 'done' : x.p != null && x.p > 0 ? 'part' : '', d = dueTxt(x.i.due, x.p);
+          return `<button class="mrow" data-act="focus" data-k="${x.k || ''}"><span class="dot ${st}">${st === 'done' ? svg(IC.check) : ''}</span><span class="t"><b>${esc(x.i.name)}</b><span>${esc(plain(x.i))}</span></span><span class="d ${d.cls === 'late' ? 'late' : ''}">${x.i.due ? (d.cls === 'ok' ? 'Done' : shortDate(x.i.due)) : ''}</span></button>`;
+        }).join('') : '<div class="none2">No items yet.</div>'}</div></div>
+        <div class="cards">${rows.map(x => card(x)).join('')}</div></div>
+        <div class="side">
+          <div class="card next"><h3>Next action</h3>${na ? `<b>${naStep ? esc(naStep.label) : 'Update ' + esc(na.i.name)}</b><span>${esc(na.i.name)}${na.i.due ? ' · ' + dueTxt(na.i.due, na.p).t.toLowerCase() : ''}</span>` : '<b>All caught up</b><span>Everything measured is complete.</span>'}</div>
+          <div class="card"><h3>Upcoming deadlines</h3>${byDue.length ? byDue.slice(0, 6).map(x => { const d = dueTxt(x.i.due, x.p); return `<div class="row"><span><b style="font-weight:600">${esc(x.i.name)}</b><br><span style="font-size:12px;color:var(--text-muted)">${shortDate(x.i.due)}</span></span><span class="pill2 ${d.cls}">${d.t}</span></div>`; }).join('') : '<div class="none2">No due dates set yet.</div>'}</div>
+          ${PUBLIC ? '' : `<div class="card"><h3>Recent activity</h3>${(D.log || []).slice(0, 7).map(l => `<div class="act"><b>${esc(l.item || 'General')}</b> · ${esc(l.note)}<br>${esc(l.actor || '')} · ${esc(stamp(l.at))}</div>`).join('') || '<div class="none2">Nothing yet.</div>'}</div>
+          <div class="card"><h3>Project team</h3>${D.team.map(t => `<div class="person"><span class="av2">${esc(initials(t.name))}</span>${esc(t.name)}</div>`).join('') || '<div class="none2">No one yet.</div>'}</div>`}
+        </div></div>
+      <div class="lms-foot"><b>DFL Importers &amp; Distributors</b> · Warehouse build${PUBLIC ? ' · read-only view' : ''}</div>`;
+    if (view) { view.dispose(); view = null; }
+    view = BS.mount(document.getElementById('view'), D.site, { onPick: setFocus });
+    view.setItems(D.items);
+    if (focusK) setFocus(focusK);
+  }
+  function card(x) {
+    const i = x.i, p = x.p, L = x.k ? BS.LAYERS.find(l => l.k === x.k) : null;
+    const cs = i.checks || [], nx = i.kind === 'checklist' ? cs.find(c => !c.done) : null, d = dueTxt(i.due, p);
+    return `<button class="ic" data-act="focus" data-k="${x.k || ''}" ${x.k ? '' : 'style="cursor:default"'}>
+      <h4>${L ? svg(BS.ICONS[L.k]) : svg(IC.list)}${esc(i.name)}<em>${pctTxt(p)}</em></h4>
+      <div class="fig">${figure(i)}</div><div class="bar ${barCls(p)}"><i style="width:${w(p)}%"></i></div>
+      ${nx ? `<div class="nx">Next: ${esc(nx.label)}</div>` : p != null && p >= 1 ? '<div class="nx">Complete</div>' : ''}
+      ${i.due ? `<span class="due ${d.cls}">${d.cls === 'ok' ? d.t : d.t + ' · ' + shortDate(i.due)}</span>` : ''}</button>`;
+  }
+
+  function setFocus(k) {
+    focusK = focusK === k ? null : (k || null);
+    if (view) view.focus(focusK);
+    document.querySelectorAll('.lyr').forEach(b => b.classList.toggle('on', b.dataset.k === focusK));
+    syncBtn();
+  }
+  function syncBtn() { const b = document.querySelector('[data-act="explode"]'); if (b && view) setTimeout(() => { b.textContent = view.isExploded() ? 'Put back together' : 'Pull apart'; }, 40); }
+
+  // ---------------------------------------------------------------- share link (admins)
+  async function shareDialog() {
+    const d = document.getElementById('dlg');
+    const { data: tok, error } = await sb.rpc('build_share_get');
+    if (error) { toast(errMsg(error), true); return; }
+    const url = t => location.origin + location.pathname + '?k=' + t;
+    const draw = t => {
+      d.innerHTML = `<h2>Read-only share link</h2>
+        ${t ? `<p>Anyone with this link can view progress and the 3D model. They can't change anything, and they don't see names, notes or activity.</p>
+        <input id="shurl" readonly value="${esc(url(t))}" onfocus="this.select()">
+        <div class="btns"><button class="btn" data-act="shoff">Turn link off</button><button class="btn" data-act="shnew">Make a new link</button><button class="btn primary" data-act="shcopy">Copy link</button></div>
+        <p style="margin-top:10px">Making a new link stops the old one working at once.</p>
+        <div class="btns" style="margin-top:0"><button class="btn small" data-act="shclose">Close</button></div>`
+        : `<p>There's no active link. Make one to share a read-only view with the management team.</p>
+        <div class="btns"><button class="btn" data-act="shclose">Close</button><button class="btn primary" data-act="shnew">Make a link</button></div>`}`;
+    };
+    draw(tok); if (!d.open) d.showModal();
+    d.onclick = async ev => {
+      const a = ev.target.closest('[data-act]'); if (!a) return;
+      const act = a.dataset.act;
+      if (act === 'shclose') d.close();
+      else if (act === 'shcopy') { const el = document.getElementById('shurl'); el.select(); try { await navigator.clipboard.writeText(el.value); } catch (e) { document.execCommand('copy'); } toast('Link copied'); }
+      else if (act === 'shnew') { const r = await sb.rpc('build_share_make'); if (r.error) toast(errMsg(r.error), true); else { draw(r.data); toast('New link made'); } }
+      else if (act === 'shoff') { const r = await sb.rpc('build_share_revoke'); if (r.error) toast(errMsg(r.error), true); else { draw(null); toast('Link turned off'); } }
+    };
+  }
+
+  document.addEventListener('click', ev => {
+    const a = ev.target.closest('[data-act]'); if (!a || a.closest('dialog')) return;
+    const act = a.dataset.act;
+    if (act === 'focus') { if (a.dataset.k) setFocus(a.dataset.k); }
+    else if (act === 'explode' && view) { if (focusK) setFocus(focusK); view.toggleExplode(); syncBtn(); }
+    else if (act === 'reset' && view) { focusK = null; document.querySelectorAll('.lyr').forEach(b => b.classList.remove('on')); view.reset(); syncBtn(); }
+    else if (act === 'share') shareDialog();
+  });
+
+  // ---------------------------------------------------------------- start
+  (async function boot() {
+    if (PUBLIC) {
+      document.body.insertAdjacentHTML('afterbegin', '<div class="pubhead"><img src="assets/dfl-logo-white.png" alt="DFL Importers"><b>Warehouse build progress</b><span>Read-only view</span></div>');
+      try {
+        if (!(await load())) { document.getElementById('app').innerHTML = '<div class="card" style="padding:26px;max-width:520px;margin:40px auto"><h2 style="margin:0 0 8px;color:var(--navy)">This link is no longer active</h2><p style="color:var(--text-muted)">Ask Joel for a current link.</p></div>'; return; }
+      } catch (e) { document.getElementById('app').innerHTML = errBox(e, "Couldn't load the build dashboard"); return; }
+      render(); return;
+    }
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) {
+      gate(`<h2>Warehouse build</h2><p>Sign in with your DFL Microsoft account.</p><button class="btn primary ms" id="signin">${MS_LOGO}Sign in with Microsoft</button>`);
+      document.getElementById('signin').onclick = signIn; return;
+    }
+    const { data: me, error } = await sb.rpc('dispatch_me');
+    if (error) { gate(`<h2>Something went wrong</h2><p>${esc(errMsg(error))}</p><button class="btn" onclick="signOut()">Sign out</button>`); return; }
+    if (!['projects', 'projects_team', 'admin'].some(r => me.roles.includes(r))) {
+      gate(`<h2>No access to the build dashboard</h2><p>You're signed in as <b>${esc(session.user.email)}</b>, but this account doesn't have the Projects or Project team role. Ask Joel to add it.</p><button class="btn" onclick="signOut()">Sign out</button>`); return;
+    }
+    D.admin = me.roles.includes('admin');
+    drawChrome({ title: 'Warehouse build dashboard', nav: [], name: me.name || session.user.email, roles: me.roles });
+    try { await load(); } catch (e) { document.getElementById('app').innerHTML = errBox(e, "Couldn't load the build dashboard"); return; }
+    render();
+  })();
+})();
+</script>
+</body>
+</html>

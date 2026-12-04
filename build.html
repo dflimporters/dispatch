@@ -522,7 +522,7 @@
         <button class="btn" onclick="signOut()">Sign out</button>`);
       return;
     }
-    const nav = me.roles.includes('admin') && me.roles.length > 1 ? [['index.html?all=1', 'All pages', false]] : [];
+    const nav = [];
     drawChrome({ title: 'Warehouse build progress', nav, name: me.name || session.user.email, roles: me.roles });
     const h = (location.hash || '').slice(1); if (TABS.some(([k]) => k === h)) X.tab = h;
     render();
