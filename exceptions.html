@@ -9,20 +9,44 @@
 <title>Exceptions — Logistics Management System</title>
 <!--
   Exceptions: things outside the normal flow that supervisors fix. First one: invoice resends. More will be added
-  as their own sections (each with its own table). Outbound supervisors enter the number of an invoice that never went out or came back; it
-  waits in the resend queue. Coordinators (batcher.html) add queued invoices to their draft loads. Whole invoices only.
-  Nothing here writes to Acumatica. Table: invoice_resends (see the 20261203200000 migration).
+  as their own sections (each with its own table).
+
+  One search box. Type an invoice number (1059165) or a load number in any form (L-1202-AM-01, 1202am01...).
+    * An invoice: shows it, you give a reason, it goes in the resend queue.
+    * A load: lists the load's invoices, all ticked; untick any that are fine, give a reason, queue the rest.
+  Coordinators (batcher.html) add queued invoices to their loads. Whole invoices only. Nothing here writes to
+  Acumatica. Table: invoice_resends. Search: dispatch_resend_find; queue: dispatch_resend_add_many.
 -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="common.css">
 <style>
-  .addbox { display:grid; grid-template-columns:200px 1fr auto; gap:10px; align-items:end; }
-  .found { margin-top:12px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:#f8fafc; font-size:13px; }
-  .found .why { margin-top:10px; display:grid; grid-template-columns:1fr auto; gap:10px; align-items:end; }
+  .panel { background:var(--surface); border:1px solid var(--border); border-radius:14px; box-shadow:var(--shadow); padding:18px 20px; margin-bottom:16px; }
+  .panel h2 { font-family:'Montserrat','Inter',sans-serif; font-size:16px; font-weight:800; color:var(--navy); margin:0 0 2px; display:flex; align-items:center; gap:8px; }
+  .panel .sub { color:var(--text-muted); font-size:13px; margin:0 0 14px; }
+  .searchrow { display:flex; gap:10px; }
+  .searchrow .searchbox { font-size:16px; padding:11px 14px; }
+  .searchrow .btn { padding:0 22px; font-size:14px; }
+  .hint { margin-top:8px; font-size:12.5px; color:var(--text-dim); }
+  .result { margin-top:16px; border-top:1px solid var(--border); padding-top:16px; }
+  .rhead { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:4px; }
+  .rhead .big { font-family:'Montserrat','Inter',sans-serif; font-size:20px; font-weight:800; color:var(--navy); }
+  .rmeta { display:flex; gap:6px 18px; flex-wrap:wrap; color:var(--text-muted); font-size:13px; margin-bottom:12px; }
+  .rmeta b { color:var(--text); font-weight:600; }
+  .reasonrow { display:flex; gap:10px; align-items:flex-end; margin-top:14px; flex-wrap:wrap; }
+  .reasonrow .field { flex:1 1 280px; }
+  .reasonrow .field input { width:100%; padding:9px 11px; font-size:14px; }
   table.rl { width:100%; border-collapse:collapse; font-size:13px; }
-  table.rl th { text-align:left; font-size:11px; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:.3px; padding:6px; border-bottom:1px solid var(--border); }
-  table.rl td { padding:7px 6px; border-top:1px solid #f1f5f9; vertical-align:top; }
-  @media (max-width:700px) { .addbox, .found .why { grid-template-columns:1fr; } }
+  table.rl th { text-align:left; font-size:11px; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:.3px; padding:8px 10px; border-bottom:1px solid var(--border); background:#f8fafc; }
+  table.rl td { padding:10px; border-bottom:1px solid #f1f5f9; vertical-align:top; }
+  table.rl tr:last-child td { border-bottom:0; }
+  table.rl .r { text-align:right; }
+  table.rl .cb { width:28px; }
+  table.rl .inv { font-weight:700; font-variant-numeric:tabular-nums; }
+  .tablewrap { border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+  .kpis.two { grid-template-columns:repeat(2, minmax(0, 220px)); }
+  .none { padding:12px 14px; border-radius:10px; background:var(--warn-bg); color:var(--warn-text); font-size:13.5px; }
+  .qhead { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
+  @media (max-width:700px) { .searchrow { flex-direction:column; } .searchrow .btn { padding:11px; } }
 </style>
 </head>
 <body>
@@ -31,8 +55,8 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3" integrity="sha384-dl/4LkSyQ4uEucc48NM6VDZLAjLLq9yMzZ5JLXumBq7Ld33XBof73hseOqPhO89+" crossorigin="anonymous"></script>
 <script src="common.js"></script>
 <script>
-  const RS = { rows: [], found: null, inv: '', reason: '', busy: false, canEnter: false };
-  const STATUS = { queued: ['Waiting for a load', 'warn'], loaded: ['On a load', 'ok'], delivered: ['Delivered', 'ok'], cancelled: ['Cancelled', ''] };
+  const RS = { rows: [], q: '', res: null, reason: '', tick: new Set(), busy: false, canEnter: false };
+  const STATUS = { queued: ['Waiting for a load', 'warn'], loaded: ['On a load', 'ok'], delivered: ['Delivered', 'ok'], cancelled: ['Cancelled', 'done'] };
 
   async function loadAll() {
     const { data, error } = await sb.from('invoice_resends').select('*').eq('env', D.env)
@@ -48,31 +72,57 @@
     RS.rows = (data || []).map(r => ({ ...r, load: nbrs.get(r.load_id) || null }));
   }
 
+  const lineMoney = n => n == null ? '<span class="muted">—</span>' : money(n);
+
+  function resultHtml() {
+    const f = RS.res;
+    if (!f) return '';
+    if (f.kind === 'none') return `<div class="result"><div class="none">Nothing matches <b>${esc(RS.q)}</b>. Check the number: it can be an invoice number or a load number such as L-1202-AM-01.</div></div>`;
+    const reason = `<div class="reasonrow"><label class="field">Why is it being resent?<input id="reason" value="${esc(RS.reason)}" placeholder="e.g. customer closed, returned undelivered" autocomplete="off"></label>`;
+    if (f.kind === 'invoice') {
+      return `<div class="result"><div class="rhead"><span class="big">Invoice ${esc(f.invoice_ref)}</span>${f.queued ? `<span class="pill warn">Already queued (${esc(f.queued.status)})</span>` : ''}</div>
+        <div class="rmeta"><span><b>${esc(f.customer_name || f.customer_id || '')}</b></span>${f.invoice_amount != null ? `<span>${money(f.invoice_amount)}</span>` : ''}
+          ${f.shipment_nbr ? `<span>Shipment ${esc(f.shipment_nbr)}</span>` : '<span class="pill bad">No shipment found: items can\'t go on a load sheet</span>'}
+          ${f.orig_load_nbr ? `<span>Was on <b>${esc(f.orig_load_nbr)}</b></span>` : ''}</div>
+        ${f.queued || !f.shipment_nbr ? '' : `${reason}<button class="btn primary" data-act="add" ${RS.busy ? 'disabled' : ''}>Add to resend queue</button></div>`}</div>`;
+    }
+    const l = f.load, inv = f.invoices || [];
+    const ok = inv.filter(x => x.invoice_ref && !x.queued_status);
+    const n = ok.filter(x => RS.tick.has(x.invoice_ref)).length;
+    return `<div class="result"><div class="rhead"><span class="big">${esc(l.load_nbr)}</span><span class="pill info">${esc(l.status)}</span></div>
+      <div class="rmeta"><span>${esc(niceDate(l.load_date))}</span>${l.ship_via ? `<span>Trucker <b>${esc(l.ship_via)}</b>${l.contractor ? ' · ' + esc(l.contractor) : ''}</span>` : ''}${l.truck_type ? `<span>${esc(l.truck_type)}</span>` : ''}<span>${plural(inv.length, 'invoice')}</span></div>
+      ${inv.length ? `<div class="tablewrap"><table class="rl"><thead><tr><th class="cb"><input type="checkbox" data-all ${n && n === ok.length ? 'checked' : ''} ${ok.length ? '' : 'disabled'} aria-label="Select all"></th><th>Invoice</th><th>Customer</th><th>Shipment</th><th class="r">Amount</th><th></th></tr></thead><tbody>${
+        inv.map(x => { const can = x.invoice_ref && !x.queued_status;
+          return `<tr><td class="cb">${can ? `<input type="checkbox" data-tick="${esc(x.invoice_ref)}" ${RS.tick.has(x.invoice_ref) ? 'checked' : ''} aria-label="Resend ${esc(x.invoice_ref)}">` : ''}</td>
+            <td class="inv">${x.invoice_ref ? esc(x.invoice_ref) : '<span class="muted">not invoiced</span>'}</td><td>${esc(x.customer_name || x.customer_id || '')}</td>
+            <td>${esc(x.shipment_nbr)}</td><td class="r">${lineMoney(x.invoice_amount)}</td>
+            <td>${x.queued_status ? `<span class="pill warn">${x.queued_status === 'loaded' ? 'On a load' : 'Already queued'}</span>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
+        ${ok.length ? `${reason}<button class="btn primary" data-act="addmany" ${RS.busy || !n ? 'disabled' : ''}>Queue ${plural(n, 'invoice')} for resend</button></div>` : '<div class="muted" style="margin-top:10px">Nothing on this load can be queued.</div>'}`
+        : '<div class="muted">This load has no shipments.</div>'}</div>`;
+  }
+
   function render() {
-    const me = D.me.roles;
-    RS.canEnter = ['supervisor', 'manager', 'admin'].some(r => me.includes(r));
-    const f = RS.found;
-    const add = !RS.canEnter ? '' : `<div class="card"><h2>Invoice resends</h2><h3 style="font-size:13px;margin:0 0 6px">Queue an invoice to resend</h3>
-      <p class="muted" style="margin:0 0 10px">For invoices that never went out or came back. The whole invoice is resent; coordinators will see it when they build loads.</p>
-      <div class="addbox"><label class="field">Invoice number<input id="inv" value="${esc(RS.inv)}" placeholder="e.g. 1059165" autocomplete="off"></label>
-        <span></span><button class="btn primary" data-act="find" ${RS.busy ? 'disabled' : ''}>Find invoice</button></div>
-      ${f === null ? '' : !f.found ? `<div class="found">Invoice <b>${esc(RS.inv)}</b> wasn't found (or it is cancelled).</div>`
-        : `<div class="found"><b>Invoice ${esc(f.invoice_ref)}</b> · ${esc(f.customer_name || f.customer_id || '')}
-          ${f.invoice_amount != null ? ' · ' + money(f.invoice_amount) : ''}${f.shipment_nbr ? ' · shipment ' + esc(f.shipment_nbr) : ''}
-          ${f.orig_load_nbr ? ' · was on ' + esc(f.orig_load_nbr) : ''}
-          ${f.queued ? `<div class="warnbox bad" style="margin-top:8px">Already queued (${esc(f.queued.status)}).</div>` : `
-          <div class="why"><label class="field">Why is it being resent?<input id="reason" value="${esc(RS.reason)}" placeholder="e.g. customer closed, returned undelivered" autocomplete="off"></label>
-            <button class="btn primary" data-act="add" ${RS.busy ? 'disabled' : ''}>Add to resend queue</button></div>`}</div>`}
-      </div>`;
-    const rows = RS.rows.length ? `<table class="rl"><thead><tr><th>Invoice</th><th>Customer</th><th>Reason</th><th>Entered</th><th>Status</th><th></th></tr></thead><tbody>${
-      RS.rows.map(r => { const [t, k] = STATUS[r.status] || [r.status, ''];
-        return `<tr data-id="${r.id}"><td><b>${esc(r.invoice_ref)}</b>${r.orig_load_nbr ? `<div class="muted">was ${esc(r.orig_load_nbr)}</div>` : ''}</td>
+    RS.canEnter = ['supervisor', 'manager', 'admin'].some(r => D.me.roles.includes(r));
+    const waiting = RS.rows.filter(r => r.status === 'queued').length, onload = RS.rows.length - waiting;
+    const search = !RS.canEnter ? '' : `<div class="panel"><h2>Invoice resends</h2>
+      <p class="sub">An invoice that never went out or came back goes out again, whole, on a new load. Find it by invoice number, or find the load it was on to resend everything on it.</p>
+      <div class="searchrow"><input class="searchbox" id="q" value="${esc(RS.q)}" placeholder="Invoice number or load number" autocomplete="off" autofocus>
+        <button class="btn primary" data-act="find" ${RS.busy ? 'disabled' : ''}>Search</button></div>
+      <div class="hint">Examples: 1059165 &nbsp;·&nbsp; L-1202-AM-01 &nbsp;·&nbsp; 1202am01</div>${resultHtml()}</div>`;
+    const table = RS.rows.length ? `<div class="tablewrap"><table class="rl"><thead><tr><th>Invoice</th><th>Customer</th><th>Reason</th><th>Entered by</th><th>Status</th><th></th></tr></thead><tbody>${
+      RS.rows.map(r => { const [t, k] = STATUS[r.status] || [r.status, 'done'];
+        return `<tr data-id="${r.id}"><td class="inv">${esc(r.invoice_ref)}${r.orig_load_nbr ? `<div class="muted" style="font-weight:400">was ${esc(r.orig_load_nbr)}</div>` : ''}</td>
           <td>${esc(r.customer_name || r.customer_id || '')}${r.invoice_amount != null ? `<div class="muted">${money(r.invoice_amount)}</div>` : ''}</td>
           <td>${esc(r.reason)}</td><td>${esc(r.requested_name || '')}<div class="muted">${esc(niceDate(String(r.requested_at).slice(0, 10)))}</div></td>
-          <td><span class="tag ${k}">${esc(t)}</span>${r.load ? ` <b>${esc(r.load.load_nbr)}</b>` : ''}</td>
-          <td>${RS.canEnter && r.status === 'queued' ? '<button class="btn small danger" data-act="cancel">Cancel</button>' : ''}</td></tr>`; }).join('')}</tbody></table>`
-      : '<p class="muted">Nothing waiting to be resent.</p>';
-    document.getElementById('main').innerHTML = add + `<div class="card"><h2>Resend queue <span class="muted">${RS.rows.length}</span></h2>${rows}</div>`;
+          <td><span class="pill ${k}">${esc(t)}</span>${r.load ? `<div style="margin-top:3px"><b>${esc(r.load.load_nbr)}</b></div>` : ''}</td>
+          <td class="r">${RS.canEnter && r.status === 'queued' ? '<button class="btn small danger" data-act="cancel">Cancel</button>' : ''}</td></tr>`; }).join('')}</tbody></table></div>`
+      : '<div class="empty">Nothing waiting to be resent.</div>';
+    document.getElementById('main').innerHTML = search +
+      `<div class="kpis two"><div class="kpi ${waiting ? 'warn' : ''}"><div class="l">Waiting for a load</div><div class="v">${waiting}</div><div class="s">coordinators will pick these up</div></div>
+        <div class="kpi"><div class="l">Already on a load</div><div class="v">${onload}</div><div class="s">going out again</div></div></div>
+      <div class="panel"><div class="qhead"><h2>Resend queue</h2></div>${table}</div>`;
+    const q = document.getElementById('q');
+    if (q && RS.focusQ) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); RS.focusQ = false; }
   }
 
   async function refresh() {
@@ -84,32 +134,47 @@
     try { await fn(); } catch (e) { toast(errMsg(e), true); }
     RS.busy = false; await refresh();
   }
+  async function find() {
+    const q = RS.q.trim(); if (!q) return;
+    RS.focusQ = true;
+    await run(async () => {
+      const { data, error } = await sb.rpc('dispatch_resend_find', { p_env: D.env, p_q: q });
+      if (error) throw error;
+      RS.res = data; RS.reason = '';
+      RS.tick = new Set(data.kind === 'load' ? (data.invoices || []).filter(x => x.invoice_ref && !x.queued_status).map(x => x.invoice_ref) : []);
+    });
+  }
+  const clearSearch = () => { RS.q = ''; RS.res = null; RS.reason = ''; RS.tick = new Set(); };
 
   document.getElementById('app').addEventListener('input', e => {
-    if (e.target.id === 'inv') { RS.inv = e.target.value; RS.found = null; }
+    if (e.target.id === 'q') { RS.q = e.target.value; }
     if (e.target.id === 'reason') RS.reason = e.target.value;
   });
   document.getElementById('app').addEventListener('keydown', e => {
-    if (e.key === 'Enter' && e.target.id === 'inv') document.querySelector('[data-act=find]').click();
+    if (e.key === 'Enter' && e.target.id === 'q') find();
+  });
+  document.getElementById('app').addEventListener('change', e => {
+    const t = e.target;
+    if (t.dataset.tick) { t.checked ? RS.tick.add(t.dataset.tick) : RS.tick.delete(t.dataset.tick); render(); }
+    if (t.hasAttribute('data-all')) {
+      const refs = (RS.res.invoices || []).filter(x => x.invoice_ref && !x.queued_status).map(x => x.invoice_ref);
+      RS.tick = new Set(t.checked ? refs : []); render();
+    }
   });
   document.getElementById('app').addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if (!b) return;
-    if (b.dataset.act === 'find') {
-      const inv = RS.inv.trim(); if (!inv) return;
-      run(async () => {
-        const { data, error } = await sb.rpc('dispatch_resend_lookup', { p_env: D.env, p_invoice: inv });
-        if (error) throw error;
-        RS.found = data;
-      });
-    } else if (b.dataset.act === 'add') {
+    const a = b.dataset.act;
+    if (a === 'find') { find(); return; }
+    if (a === 'add' || a === 'addmany') {
       if (!RS.reason.trim()) { toast('Say why it is being resent', true); return; }
+      const refs = a === 'add' ? [RS.res.invoice_ref] : [...RS.tick];
       run(async () => {
-        const { error } = await sb.rpc('dispatch_resend_add', { p_env: D.env, p_invoice: RS.inv.trim(), p_reason: RS.reason });
+        const { data, error } = await sb.rpc('dispatch_resend_add_many', { p_env: D.env, p_invoices: refs, p_reason: RS.reason });
         if (error) throw error;
-        toast('Invoice ' + RS.inv.trim() + ' queued for resend');
-        RS.inv = ''; RS.reason = ''; RS.found = null;
+        toast(plural(data, 'invoice') + ' queued for resend');
+        clearSearch();
       });
-    } else if (b.dataset.act === 'cancel') {
+    } else if (a === 'cancel') {
       const id = Number(b.closest('tr').dataset.id);
       if (!confirm('Take this invoice off the resend queue?')) return;
       run(async () => { const { error } = await sb.rpc('dispatch_resend_cancel', { p_id: id }); if (error) throw error; });
@@ -118,10 +183,11 @@
 
   startPage({
     page: 'exceptions', role: ['supervisor', 'manager', 'admin', 'batcher'], title: 'Exceptions',
-    onEnvChange: () => refresh(),
+    onEnvChange: () => { clearSearch(); refresh(); },
     onReady: () => {
+      RS.focusQ = true;
       refresh();
-      setInterval(() => { if (document.visibilityState === 'visible' && !RS.busy) refresh(); }, 30 * 1000);
+      setInterval(() => { if (document.visibilityState === 'visible' && !RS.busy && document.activeElement.tagName !== 'INPUT') refresh(); }, 30 * 1000);
       markFresh();
     },
   });
