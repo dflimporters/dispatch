@@ -73,9 +73,9 @@
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(27, 1, 20, 4000);
-    const bld = site.bld, old = site.old, pl = Object.assign({}, site.plinth, { z0: Math.min(site.plinth.z0, -82) });   // yard side about twice as deep as first drawn
+    const bld = site.bld, old = site.old, pl = site.plinth;
     const ctr = new THREE.Vector3((bld.x0 + bld.x1) / 2 + 12, 4, (bld.z0 + bld.z1) / 2 + 4);
-    const HOME = { pos: ctr.clone().add(new THREE.Vector3(216, 222, -283)), tgt: ctr.clone() };
+    const HOME = { pos: ctr.clone().add(new THREE.Vector3(200, 205, -262)), tgt: ctr.clone() };
     camera.position.copy(HOME.pos);
     const controls = new THREE.OrbitControls(camera, renderer.domElement);
     controls.target.copy(HOME.tgt); controls.enableDamping = true; controls.dampingFactor = 0.09;
@@ -163,7 +163,7 @@
       [gt.z - gt.w / 2, gt.z + gt.w / 2].forEach(z => box(xr - 0.9, xr + 0.9, 0, 9, z - 0.9, z + 0.9, M(0xfacc15), g));
     }
     (site.trees || []).forEach(t => {
-      const g = new THREE.Group(), s = t[2]; g.position.set(t[0], 0, t[1] < 0 ? t[1] - site.plinth.z0 + pl.z0 : t[1]); g.scale.setScalar(s);
+      const g = new THREE.Group(), s = t[2]; g.position.set(t[0], 0, t[1]); g.scale.setScalar(s);
       mesh(new THREE.CylinderGeometry(0.9, 1.3, 7, 8), M(0x7a5638), g).position.y = 3.5;
       mesh(new THREE.IcosahedronGeometry(7, 1), M(0x5f9f58, { flatShading: true }), g).position.set(0, 12, 0);
       mesh(new THREE.IcosahedronGeometry(5, 1), M(0x7ab86a, { flatShading: true }), g).position.set(2.5, 17, 1);

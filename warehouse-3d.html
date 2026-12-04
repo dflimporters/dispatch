@@ -438,7 +438,7 @@ var envReal=new THREE.Group();envReal.visible=false;scene.add(envReal);
    trees, roads and neighbours. Estimated from the aerial photo and this model's 186' x 88' footprint, not surveyed. */
 var envSite=new THREE.Group();scene.add(envSite);
 (function(){try{
-  var LOT=[[272.6,112.6],[-194.7,108.6],[-207.6,-85],[40,-85],[40,-118],[279.8,-118]];   /* yard on the right is about twice as deep */
+  var LOT=[[272.6,112.6],[-194.7,108.6],[-207.6,-85],[279.8,-74]];
   function mat(c,o){var m=new THREE.MeshLambertMaterial({color:c});if(o){m.transparent=true;m.opacity=o;m.depthWrite=false;}return m;}
   function flatPoly(pts,c,y,o){
     var sh=new THREE.Shape(pts.map(function(p){return new THREE.Vector2(p[0],-p[1]);}));
@@ -458,8 +458,8 @@ var envSite=new THREE.Group();scene.add(envSite);
   flatRect(335,0,52,900,0x5f666f,-0.04);            /* Ashenheim Rd, road end */
   flatRect(-275,0,52,900,0x5f666f,-0.04);           /* E Bell Rd, far end */
   flatPoly(LOT,0x838a95,-0.05).receiveShadow=true;
-  for(var e=0;e<LOT.length;e++){                      /* property line */
-    var a=LOT[e],b=LOT[(e+1)%LOT.length],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.sqrt(dx*dx+dz*dz);
+  for(var e=0;e<4;e++){                              /* property line */
+    var a=LOT[e],b=LOT[(e+1)%4],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.sqrt(dx*dx+dz*dz);
     var ln=bx(-len/2,len/2,0,6,-0.25,0.25,0x3f6b4f,0.55);ln.position.set((a[0]+b[0])/2,3,(a[1]+b[1])/2);ln.rotation.y=-Math.atan2(dz,dx);
   }
   /* existing building (not part of this project) */
@@ -480,9 +480,9 @@ var envSite=new THREE.Group();scene.add(envSite);
     envSite.add(g);
   }
   var tx;for(tx=-185;tx<=262;tx+=37){tree(tx,103+((tx*7)%5),0.9+((tx*3)%4)/10);}
-  for(tx=-190;tx<=250;tx+=52){tree(tx,(tx>40?-112:-76)+((tx*5)%4),0.8+((tx*2)%3)/10);}
+  for(tx=-190;tx<=250;tx+=52){tree(tx,-76+((tx*5)%4),0.8+((tx*2)%3)/10);}
   /* neighbouring buildings, for context only */
-  [[-170,90,128,230,26],[-30,150,128,236,24],[190,300,128,230,22],[-120,150,-195,-128,22],[190,330,-185,-128,20],[-30,70,-300,-225,18]].forEach(function(n){bx(n[0],n[1],0,n[4],n[2],n[3],0xc9ced6);});
+  [[-170,90,128,230,26],[-30,150,128,236,24],[190,300,128,230,22],[-120,150,-195,-115,22],[190,330,-185,-120,20],[-30,70,-300,-225,18]].forEach(function(n){bx(n[0],n[1],0,n[4],n[2],n[3],0xc9ced6);});
   /* labels */
   envSite.add(label('Existing building',-93,34,44,26));
   envSite.add(label('Open-side shed',-102,24,-41,24));
