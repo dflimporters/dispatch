@@ -1,0 +1,1618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>3D model</title>
+<style>
+:root{--bg:#f1efe8;--panel:#fbfaf6;--text:#1e1d1a;--muted:#66645d;--line:#d4d1c6;--accent:#1f4e79;--accent-text:#ffffff;--danger:#a32d2d;color-scheme:light;box-sizing:border-box}
+:root[data-theme="dark"]{--bg:#1c1c1a;--panel:#252523;--text:#ecebe5;--muted:#a3a198;--line:#3b3b37;--accent:#6fa3d6;--accent-text:#10202f;--danger:#f09595;color-scheme:dark}
+*,*::before,*::after{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.45}
+.top{flex:none;position:relative;z-index:30;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 14px 8px}
+.row{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.row+.row{margin-top:6px}
+h1{font-size:16px;font-weight:600;margin:0;white-space:nowrap}
+.sub{color:var(--muted);font-size:12px}
+.grow{flex:1 1 auto}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;border-right:1px solid var(--line);background:var(--panel);color:var(--text);padding:6px 11px;font:inherit;cursor:pointer}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-text)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+label{display:inline-flex;align-items:center;gap:6px;font-size:13px}
+select,input[type=number]{font:inherit;font-size:13px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text)}
+input[type=number]{width:70px}
+.btn{font:inherit;font-size:13px;padding:5px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);cursor:pointer}
+.summary{display:flex;gap:8px;flex-wrap:wrap}
+.card{display:flex;align-items:baseline;gap:7px;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:3px 10px}
+.card.big{border-color:var(--accent)}
+.card .k{font-size:12px;color:var(--muted)}
+.card .v{font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
+.card .s{font-size:12px;color:var(--muted)}
+.params{position:absolute;left:0;right:0;top:100%;z-index:35;margin:0;padding:10px 14px 14px;background:var(--bg);border-bottom:1px solid var(--line);box-shadow:0 14px 28px rgba(0,0,0,.2);max-height:62vh;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px}
+.params[data-closed="true"]{display:none}
+.grp{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.grp h3{margin:0;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.grp label{justify-content:space-between}
+.msgs{grid-column:1/-1;display:flex;flex-direction:column;gap:2px}
+.err{color:var(--danger);font-size:13px}
+.err:empty{display:none}
+.fit{font-size:12.5px;color:var(--muted)}
+.fit.bad{color:var(--danger)}
+.wrap{flex:1 1 auto;min-height:0;width:100%;padding:0;position:relative}
+#view{position:relative;width:100%;height:100%;min-height:0;border:0;border-radius:0;overflow:hidden;background:#e3ebf4}
+#view.fsx{position:fixed;inset:0;z-index:100;height:100vh;border-radius:0;border:0}
+#view canvas{display:block;width:100%;height:100%;touch-action:none}
+#view:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#msg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:20px;text-align:center;color:var(--muted)}
+#fsBtn{position:absolute;right:8px;top:8px;z-index:5;background:rgba(28,28,26,.84);color:#fff;border-color:transparent}
+.hud{position:absolute;left:8px;top:8px;right:130px;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+.hud[hidden],.pad[hidden]{display:none}
+.hudtext{background:rgba(28,28,26,.84);color:#fff;font-size:12.5px;padding:6px 10px;border-radius:6px;align-self:flex-start}
+.hudbtns{display:flex;gap:6px;flex-wrap:wrap;pointer-events:auto}
+.pad{position:absolute;left:10px;bottom:10px;display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,48px);gap:6px}
+.pad button{border:1px solid var(--line);background:rgba(28,28,26,.6);color:#fff;border-radius:10px;font-size:18px;touch-action:none;cursor:pointer}
+.pad .up{grid-column:2;grid-row:1}
+.pad .lf{grid-column:1;grid-row:2}
+.pad .dn{grid-column:2;grid-row:2}
+.pad .rt{grid-column:3;grid-row:2}
+.hint{margin:8px 0 0;color:var(--muted);font-size:12.5px}
+#stats{display:none;position:absolute;top:0;right:0;bottom:0;width:min(580px,100%);overflow:auto;background:var(--panel);border-left:1px solid var(--line);box-shadow:-8px 0 24px rgba(0,0,0,.12);padding:14px 18px 40px;z-index:40}
+#stats.open{display:block}
+#stats h2{font-size:15px;font-weight:600;margin:0 0 6px}
+table{border-collapse:collapse;width:100%;max-width:680px;font-size:14px}
+td,th{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);font-weight:400}
+th{font-size:12.5px;color:var(--muted)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.tot td,tr.cur td{font-weight:600}
+.chip{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:7px;vertical-align:-1px}
+.notes{margin:12px 0 0;padding-left:18px;color:var(--muted);font-size:13px;max-width:760px}
+.notes li{margin:3px 0}
+@media (max-width:700px){.sub{display:none}}
+</style>
+</head>
+<body>
+<header class="top" id="top">
+  <div class="row">
+    <span class="sub">186' × 88' · ridge along the length · roof 16' to 30'</span>
+    <div class="seg" id="modelSeg" role="group" aria-label="Model">
+      <button type="button" data-m="empty" aria-pressed="false">Empty</button>
+      <button type="button" data-m="racked" aria-pressed="false">Racks across</button>
+      <button type="button" data-m="rot" aria-pressed="true">Racks lengthwise</button>
+    </div>
+    <div class="seg" id="viewSeg" role="group" aria-label="Camera view">
+      <button type="button" data-v="persp" aria-pressed="true">3D</button>
+      <button type="button" data-v="top" aria-pressed="false">Top</button>
+      <button type="button" data-v="road" aria-pressed="false">Road end</button>
+      <button type="button" data-v="walk" aria-pressed="false">Walk</button>
+    </div>
+    <span class="grow"></span>
+    <button type="button" class="btn" id="statsBtn">Details</button>
+    <button type="button" class="btn" id="setBtn" aria-expanded="false">Settings ▾</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="roof"> Roof</label>
+    <label>Walls
+      <select id="walls">
+        <option value="solid">Solid</option>
+        <option value="hidden">Hidden</option>
+      </select>
+    </label>
+    <label>Quality
+      <select id="quality">
+        <option value="basic" selected>Basic</option>
+        <option value="real">Realistic</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="fork" checked> Trucks</label>
+    <label id="tintWrap"><input type="checkbox" id="tint" checked> Zone colors</label>
+    <label class="pl"><input type="checkbox" id="pGateOpen" checked> Gates open</label>
+    <span class="grow"></span>
+    <section class="summary" id="summary" aria-live="polite"></section>
+  </div>
+  <div class="params" id="params" data-closed="true">
+    <div class="grp">
+      <h3>Racking</h3>
+      <label>Aisle width <span><input type="number" id="pAisle" value="14" step="0.5" inputmode="decimal"> ft</span></label>
+      <input type="hidden" id="pTruck" value="forklift">
+      <label>Standard cube <span><input type="number" id="pStd" value="5.5" step="0.25" inputmode="decimal"> ft</span></label>
+      <label>Tall cube <span><input type="number" id="pTall" value="7.5" step="0.25" inputmode="decimal"> ft</span></label>
+      <label>Tall levels per column <input type="number" id="pTallN" value="1" step="1" inputmode="numeric"></label>
+      <label>Roof clearance <span><input type="number" id="pClr" value="3" step="0.5" inputmode="decimal"> ft</span></label>
+    </div>
+    <div class="grp">
+      <h3>Staging</h3>
+      <label class="pl">Lane depth <span><input type="number" id="pLane" value="9" min="0" max="15" step="1" inputmode="numeric"> pallets</span></label>
+      <label>Pallets across a lane
+        <select id="pAcross">
+          <option value="2" selected>2 wide</option>
+          <option value="1">1 wide</option>
+        </select>
+      </label>
+      <label class="pa">Staging depth <span><input type="number" id="pStage" value="58" step="1" inputmode="numeric"> ft</span></label>
+      <div class="fit">2 lanes per door, fenced, with a gate at each end. 10' door gap, lanes, then a 12' driveway before the racking fence.</div>
+    </div>
+    <div class="grp pl">
+      <h3>Lengthwise layout</h3>
+      <label>Arrangement
+        <select id="pArr">
+          <option value="blocks" selected>4-deep blocks</option>
+          <option value="double">Double rows</option>
+        </select>
+      </label>
+      <label>4-deep blocks <span><input type="number" id="pBlocks" value="2" step="1" inputmode="numeric"> blocks</span></label>
+      <label>Fill leftover width <input type="checkbox" id="pFill" checked></label>
+      <label>Racks break at side doors
+        <select id="pBreaks">
+          <option value="both">Both doors</option>
+          <option value="far" selected>Door 2 only (furthest from road)</option>
+          <option value="one">Door nearer the road only</option>
+          <option value="none">None</option>
+        </select>
+      </label>
+      <label>Bulk packing at far long wall <input type="checkbox" id="pBulk" checked></label>
+      <label>Cut the last bays of the 2 rows nearest aisle 3 <span><input type="number" id="pCut" value="2" step="1" inputmode="numeric"> bays</span></label>
+      <label>Break width <span><input type="number" id="pBreakBays" value="1" step="1" inputmode="numeric"> bays</span></label>
+    </div>
+    <div hidden>
+      <input type="number" id="pDoorZ" value="38.5"><input type="number" id="pDoorW" value="12"><button type="button" id="pDoorSuggest"></button><div id="doorFit"></div>
+    </div>
+    <div class="msgs"><div class="err" id="perr" role="alert"></div><div class="fit" id="fit"></div><div class="fit">Drag to orbit, scroll or pinch to zoom, right-drag or two fingers to pan. Click the view, then use W A S D or the arrow keys to move across the floor and Q and E to rotate. Walk puts you inside at eye height.</div></div>
+  </div>
+</header>
+<main class="wrap">
+<div id="view" tabindex="0"><button type="button" class="btn" id="fsBtn">Full screen</button><div id="msg">3D view needs WebGL, which this browser has turned off.</div>
+  <div class="hud" id="hud" hidden>
+    <div class="hudtext" id="hudText">Walkthrough</div>
+    <div class="hudbtns">
+      <button type="button" class="btn" data-w="doors">Loading doors</button>
+      <button type="button" class="btn" data-w="aisle">In an aisle</button>
+      <button type="button" class="btn" data-w="back">Back wall</button>
+      <button type="button" class="btn" id="hudLook">Mouse look</button>
+      <button type="button" class="btn" id="hudExit">Exit</button>
+    </div>
+  </div>
+  <div class="pad" id="pad" hidden>
+    <button type="button" class="up" data-k="w" aria-label="Forward">▲</button>
+    <button type="button" class="lf" data-k="arrowleft" aria-label="Turn left">◀</button>
+    <button type="button" class="dn" data-k="s" aria-label="Back">▼</button>
+    <button type="button" class="rt" data-k="arrowright" aria-label="Turn right">▶</button>
+  </div>
+</div>
+
+<section id="stats"></section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+(function(){
+'use strict';
+
+var L=186, W=88, EAVE=16, RIDGE=30, HALF=44, DOORH=14;
+var TOPDOORS=[[47,61],[109,123]];
+var ROADDOORS=[0,1,2,3,4,5].map(function(i){var c=(i+0.5)*W/6;return [c-5,c+5];});
+var PITCH=8.25, BAYS=9, ZSTART=12;
+var RACK_END=150;
+var model='rot',lastP=null,infoRacked=null,infoRot=null;
+
+function roofH(z){return EAVE+(RIDGE-EAVE)*Math.min(z,W-z)/HALF;}
+
+var wrap=document.getElementById('view');
+var renderer;
+try{
+  renderer=new THREE.WebGLRenderer({antialias:true});
+}catch(e){
+  document.getElementById('msg').style.display='flex';
+  return;
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+renderer.shadowMap.enabled=false;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+wrap.appendChild(renderer.domElement);
+var REAL=false;
+
+var scene=new THREE.Scene();
+var camera=new THREE.PerspectiveCamera(40,1,1,4000);
+var controls=new THREE.OrbitControls(camera,renderer.domElement);
+controls.enableDamping=true;
+controls.dampingFactor=0.12;
+controls.maxPolarAngle=Math.PI/2-0.02;
+controls.minDistance=12;
+controls.maxDistance=1100;
+
+var hemi=new THREE.HemisphereLight(0xffffff,0x8a8880,0.9);
+scene.add(hemi);
+var sun=new THREE.DirectionalLight(0xffffff,0.55);
+sun.position.set(173,200,164);
+sun.target.position.set(93,0,44);
+scene.add(sun);scene.add(sun.target);
+sun.shadow.mapSize.set(2048,2048);
+sun.shadow.camera.left=-125;sun.shadow.camera.right=125;sun.shadow.camera.top=125;sun.shadow.camera.bottom=-125;
+sun.shadow.camera.near=10;sun.shadow.camera.far=600;
+sun.shadow.bias=-0.0008;
+
+function disposeTree(o){
+  o.traverse(function(c){
+    if(c.geometry){c.geometry.dispose();}
+    if(c.material){if(c.material.map){c.material.map.dispose();}c.material.dispose();}
+  });
+}
+function clearGroup(g){
+  while(g.children.length){var c=g.children[0];g.remove(c);disposeTree(c);}
+}
+function flat(x0,z0,x1,z1,color,op,y){
+  var g=new THREE.PlaneGeometry(x1-x0,z1-z0);
+  g.rotateX(-Math.PI/2);
+  g.translate((x0+x1)/2,y,(z0+z1)/2);
+  return new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:color,transparent:true,opacity:op,depthWrite:false}));
+}
+function lines(pts,color,loop,op){
+  var g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(pts),3));
+  var m=new THREE.LineBasicMaterial({color:color,transparent:op!==undefined,opacity:op===undefined?1:op});
+  return loop?new THREE.LineLoop(g,m):new THREE.LineSegments(g,m);
+}
+function rr(g,x,y,w,h,r){
+  g.beginPath();g.moveTo(x+r,y);g.lineTo(x+w-r,y);g.quadraticCurveTo(x+w,y,x+w,y+r);
+  g.lineTo(x+w,y+h-r);g.quadraticCurveTo(x+w,y+h,x+w-r,y+h);g.lineTo(x+r,y+h);
+  g.quadraticCurveTo(x,y+h,x,y+h-r);g.lineTo(x,y+r);g.quadraticCurveTo(x,y,x+r,y);g.closePath();
+}
+function label(text,x,y,z,w){
+  var c=document.createElement('canvas');c.width=512;c.height=128;
+  var g=c.getContext('2d');
+  g.font='500 46px system-ui, sans-serif';g.textAlign='center';g.textBaseline='middle';
+  var tw=Math.min(500,g.measureText(text).width+48);
+  g.fillStyle='rgba(28,28,26,0.84)';rr(g,(512-tw)/2,24,tw,80,20);g.fill();
+  g.fillStyle='#ffffff';g.fillText(text,256,66);
+  var t=new THREE.CanvasTexture(c);
+  var s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,transparent:true}));
+  s.scale.set(w,w/4,1);s.position.set(x,y,z);
+  return s;
+}
+var rq=new THREE.Quaternion(),re=new THREE.Euler(),rv=new THREE.Vector3(),rs=new THREE.Vector3();
+function instanced(list,mat){
+  var mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),mat||new THREE.MeshLambertMaterial({color:0xffffff}),Math.max(1,list.length));
+  var m=new THREE.Matrix4(),c=new THREE.Color();
+  mesh.count=list.length;
+  mesh.castShadow=true;mesh.receiveShadow=true;
+  for(var i=0;i<list.length;i++){
+    var b=list[i];
+    if(b.rx||b.ry||b.rz){re.set(b.rx||0,b.ry||0,b.rz||0);rq.setFromEuler(re);m.compose(rv.set(b.x,b.y,b.z),rq,rs.set(b.sx,b.sy,b.sz));}
+    else{m.makeScale(b.sx,b.sy,b.sz);m.setPosition(b.x,b.y,b.z);}
+    mesh.setMatrixAt(i,m);mesh.setColorAt(i,c.set(b.color));
+  }
+  mesh.instanceMatrix.needsUpdate=true;
+  if(mesh.instanceColor){mesh.instanceColor.needsUpdate=true;}
+  mesh.frustumCulled=false;
+  return mesh;
+}
+
+/* floor, grid, road */
+var floorMat=new THREE.MeshLambertMaterial({color:0xd8d6cd});
+var floorGeo=new THREE.PlaneGeometry(L,W);floorGeo.rotateX(-Math.PI/2);floorGeo.translate(L/2,-0.02,W/2);
+var floorMesh=new THREE.Mesh(floorGeo,floorMat);
+floorMesh.receiveShadow=true;
+scene.add(floorMesh);
+var gp=[],x,z;
+for(x=0;x<=L;x+=10){gp.push(x,0.01,0,x,0.01,W);}
+gp.push(L,0.01,0,L,0.01,W);
+for(z=0;z<=W;z+=10){gp.push(0,0.01,z,L,0.01,z);}
+gp.push(0,0.01,W,L,0.01,W);
+var gridLines=lines(gp,0xb9b6ab,false,0.55);
+scene.add(gridLines);
+
+var road=flat(188,-16,212,104,0x62666a,1,-0.03);
+road.material.depthWrite=true;
+scene.add(road);
+var dash=[];
+for(z=-12;z<100;z+=8){dash.push(200,-0.02,z,200,-0.02,z+4);}
+scene.add(lines(dash,0xe8d36a,false));
+scene.add(label("Road",200,1.5,6,22));
+
+/* textures for the realistic view */
+function aniso(t){try{t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());}catch(e){}}
+var floorTex,wallTex,floorRealMat;
+(function(){
+  var c=document.createElement('canvas');c.width=512;c.height=512;
+  var g=c.getContext('2d'),i;
+  g.fillStyle='#b9b7b0';g.fillRect(0,0,512,512);
+  for(i=0;i<14;i++){g.fillStyle='rgba(95,95,88,0.07)';g.beginPath();g.arc(Math.random()*512,Math.random()*512,25+Math.random()*60,0,6.283);g.fill();}
+  for(i=0;i<9000;i++){var v=165+Math.floor(Math.random()*45);g.fillStyle='rgba('+v+','+v+','+(v-4)+',0.55)';g.fillRect(Math.random()*512,Math.random()*512,2,2);}
+  g.strokeStyle='rgba(70,70,66,0.65)';g.lineWidth=3;g.strokeRect(0,0,512,512);
+  floorTex=new THREE.CanvasTexture(c);
+  floorTex.wrapS=THREE.RepeatWrapping;floorTex.wrapT=THREE.RepeatWrapping;
+  floorTex.repeat.set(L/20,W/20);aniso(floorTex);
+  floorRealMat=new THREE.MeshStandardMaterial({color:0xffffff,map:floorTex,roughness:0.62,metalness:0});
+  var w=document.createElement('canvas');w.width=64;w.height=4;
+  var h=w.getContext('2d');
+  for(i=0;i<64;i++){var sh=Math.floor(222+30*Math.sin(i/64*6.283));h.fillStyle='rgb('+sh+','+sh+','+(sh-4)+')';h.fillRect(i,0,1,4);}
+  wallTex=new THREE.CanvasTexture(w);
+  wallTex.wrapS=THREE.RepeatWrapping;wallTex.wrapT=THREE.RepeatWrapping;
+})();
+
+/* walls */
+var wallMat=new THREE.MeshLambertMaterial({color:0xd3cfc3,side:THREE.DoubleSide});
+var walls=new THREE.Group();
+function shapeGeo(pts,depth){
+  var s=new THREE.Shape(pts.map(function(p){return new THREE.Vector2(p[0],p[1]);}));
+  return new THREE.ExtrudeGeometry(s,{depth:depth,bevelEnabled:false});
+}
+function notched(len,h,doors){
+  var p=[[0,0]];
+  doors.forEach(function(d){p.push([d[0],0],[d[0],DOORH],[d[1],DOORH],[d[1],0]);});
+  p.push([len,0],[len,h],[0,h]);
+  return p;
+}
+function gable(doors){
+  var p=[[0,0]];
+  doors.forEach(function(d){p.push([d[0],0],[d[0],DOORH],[d[1],DOORH],[d[1],0]);});
+  p.push([W,0],[W,EAVE],[HALF,RIDGE],[0,EAVE]);
+  return p;
+}
+var gTop=shapeGeo(notched(L,EAVE,TOPDOORS),0.5);gTop.translate(0,0,-0.25);
+var gBot=shapeGeo(notched(L,EAVE,[]),0.5);gBot.translate(0,0,W-0.25);
+var gRoad=shapeGeo(gable(ROADDOORS),0.5);gRoad.rotateY(-Math.PI/2);gRoad.translate(L+0.25,0,0);
+var backMesh=null;
+function setBackDoor(doors){
+  if(backMesh){walls.remove(backMesh);backMesh.geometry.dispose();}
+  var g=shapeGeo(gable(doors),0.5);g.rotateY(-Math.PI/2);g.translate(0.25,0,0);
+  backMesh=new THREE.Mesh(g,wallMat);backMesh.castShadow=!wallMat.transparent;backMesh.receiveShadow=true;walls.add(backMesh);
+}
+[gTop,gBot,gRoad].forEach(function(g){var wm=new THREE.Mesh(g,wallMat);wm.castShadow=true;wm.receiveShadow=true;walls.add(wm);});
+setBackDoor([]);
+scene.add(walls);
+
+/* door markers */
+var DOORAMBER=0xe8a317, DOORTEAL=0x1d9e75;
+TOPDOORS.forEach(function(d){
+  scene.add(lines([d[0],0.02,0.3,d[0],DOORH,0.3,d[0],DOORH,0.3,d[1],DOORH,0.3,d[1],DOORH,0.3,d[1],0.02,0.3],DOORAMBER,false));
+  scene.add(flat(d[0],0,d[1],1.2,DOORAMBER,0.7,0.05));
+  scene.add(label("14' door",(d[0]+d[1])/2,19,-3,18));
+});
+ROADDOORS.forEach(function(d){
+  var xx=L-0.3;
+  scene.add(lines([xx,0.02,d[0],xx,DOORH,d[0],xx,DOORH,d[0],xx,DOORH,d[1],xx,DOORH,d[1],xx,0.02,d[1]],DOORTEAL,false));
+  scene.add(flat(L-1.2,d[0],L,d[1],DOORTEAL,0.75,0.05));
+});
+scene.add(label("6 loading doors, 10' wide",200,8,44,40));
+
+/* roof */
+var roofGroup=new THREE.Group();
+var roofMat=new THREE.MeshLambertMaterial({color:0x9aa3ad,side:THREE.DoubleSide,transparent:true,opacity:0.5,depthWrite:false});
+function slope(za,ya,zb,yb){
+  var g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(new Float32Array([0,ya,za,L,ya,za,L,yb,zb,0,yb,zb]),3));
+  g.setIndex([0,1,2,0,2,3]);g.computeVertexNormals();
+  return new THREE.Mesh(g,roofMat);
+}
+roofGroup.add(slope(0,EAVE,HALF,RIDGE));
+roofGroup.add(slope(W,EAVE,HALF,RIDGE));
+roofGroup.add(lines([0,RIDGE,HALF,L,RIDGE,HALF],0x3a3f45,false));
+roofGroup.visible=false;
+scene.add(roofGroup);
+
+/* realistic environment: ground, roof steel, lights, shutters, people */
+var envReal=new THREE.Group();envReal.visible=false;scene.add(envReal);
+(function(){
+  var gg=new THREE.PlaneGeometry(700,500);gg.rotateX(-Math.PI/2);
+  var gm=new THREE.Mesh(gg,new THREE.MeshLambertMaterial({color:0x8a8d84}));
+  gm.position.set(93,-0.07,44);gm.receiveShadow=true;envReal.add(gm);
+  var st=[],ln=[],sl=[],i,N=9,A=Math.atan2(RIDGE-EAVE,HALF),Lr=Math.sqrt(HALF*HALF+(RIDGE-EAVE)*(RIDGE-EAVE)),STEEL=0x66707c;
+  for(i=0;i<=N;i++){
+    var xx=Math.min(L-0.4,Math.max(0.4,i*L/N));
+    st.push({x:xx,y:EAVE/2,z:0.45,sx:0.6,sy:EAVE,sz:0.6,color:STEEL});
+    st.push({x:xx,y:EAVE/2,z:W-0.45,sx:0.6,sy:EAVE,sz:0.6,color:STEEL});
+    st.push({x:xx,y:(EAVE+RIDGE)/2-0.4,z:HALF/2,sx:0.5,sy:0.8,sz:Lr,rx:-A,color:STEEL});
+    st.push({x:xx,y:(EAVE+RIDGE)/2-0.4,z:W-HALF/2,sx:0.5,sy:0.8,sz:Lr,rx:A,color:STEEL});
+  }
+  [4,13,22,31,40,44,48,57,66,75,84].forEach(function(zz){st.push({x:L/2,y:roofH(zz)-0.55,z:zz,sx:L,sy:0.3,sz:0.3,color:0x7b848f});});
+  envReal.add(instanced(st));
+  for(i=0;i<9;i++){[22,44,66].forEach(function(zz){ln.push({x:10+i*20.5,y:roofH(zz)-1.4,z:zz,sx:6,sy:0.25,sz:1.1,color:0xfff6dc});});}
+  envReal.add(instanced(ln,new THREE.MeshBasicMaterial({color:0xffffff})));
+  ROADDOORS.forEach(function(d){
+    var cz=(d[0]+d[1])/2,w=d[1]-d[0];
+    for(var k=0;k<3;k++){sl.push({x:L-0.45,y:DOORH-0.5-k,z:cz,sx:0.15,sy:0.95,sz:w-0.2,color:k%2?0xb5babf:0xc9ccd0});}
+    sl.push({x:L-0.75,y:DOORH+0.5,z:cz,sx:0.8,sy:0.9,sz:w,color:0x59616b});
+  });
+  TOPDOORS.forEach(function(d){
+    var cx=(d[0]+d[1])/2,w=d[1]-d[0];
+    for(var k=0;k<3;k++){sl.push({x:cx,y:DOORH-0.5-k,z:0.45,sx:w-0.2,sy:0.95,sz:0.15,color:k%2?0xb5babf:0xc9ccd0});}
+    sl.push({x:cx,y:DOORH+0.5,z:0.75,sx:w,sy:0.9,sz:0.8,color:0x59616b});
+  });
+  envReal.add(instanced(sl));
+  function person(px,pz,ry){
+    var g=new THREE.Group();
+    function part(geo,c,y){var m=new THREE.Mesh(geo,new THREE.MeshLambertMaterial({color:c}));m.position.y=y;m.castShadow=true;g.add(m);}
+    part(new THREE.CylinderGeometry(0.38,0.34,2.5,12),0x2b3345,1.25);
+    part(new THREE.CylinderGeometry(0.5,0.45,2.0,12),0xf08a1a,3.5);
+    part(new THREE.SphereGeometry(0.42,12,10),0xd9a679,5.1);
+    part(new THREE.SphereGeometry(0.47,12,8,0,6.283,0,1.571),0xf5f5f5,5.2);
+    g.position.set(px,0,pz);g.rotation.y=ry;envReal.add(g);
+  }
+  person(165,25.5,1.2);person(160,70.5,-0.8);person(168,40.5,2.4);
+})();
+
+/* The rest of the Ashenheim plot around the new building: yard, existing building, open-side shed, loading bays,
+   trees, roads and neighbours. Estimated from the aerial photo and this model's 186' x 88' footprint, not surveyed. */
+var envSite=new THREE.Group();scene.add(envSite);
+(function(){try{
+  var LOT=[[272.6,112.6],[-194.7,108.6],[-207.6,-85],[279.8,-74]];
+  function mat(c,o){var m=new THREE.MeshLambertMaterial({color:c});if(o){m.transparent=true;m.opacity=o;m.depthWrite=false;}return m;}
+  function flatPoly(pts,c,y,o){
+    var sh=new THREE.Shape(pts.map(function(p){return new THREE.Vector2(p[0],-p[1]);}));
+    var g=new THREE.ShapeGeometry(sh);g.rotateX(-Math.PI/2);
+    var m=new THREE.Mesh(g,mat(c,o));m.position.set(0,y,0);envSite.add(m);return m;
+  }
+  function flatRect(cx,cz,len,wid,c,y,o){return flatPoly([[cx-len/2,cz-wid/2],[cx+len/2,cz-wid/2],[cx+len/2,cz+wid/2],[cx-len/2,cz+wid/2]],c,y,o);}
+  function bx(x0,x1,y0,y1,z0,z1,c,o){var m=new THREE.Mesh(new THREE.BoxGeometry(x1-x0,y1-y0,z1-z0),mat(c,o));m.position.set((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);envSite.add(m);return m;}
+  function gable(x0,x1,z0,z1,eave,ridge,c){
+    var w=z1-z0,sh=new THREE.Shape([[-w/2,eave],[0,ridge],[w/2,eave],[w/2,eave-0.8],[0,ridge-0.8],[-w/2,eave-0.8]].map(function(p){return new THREE.Vector2(p[0],p[1]);}));
+    var m=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:x1-x0,bevelEnabled:false}),mat(c));
+    m.rotation.y=Math.PI/2;m.position.set(x0,0,(z0+z1)/2);envSite.add(m);return m;
+  }
+  /* ground, roads, the lot */
+  var gg=new THREE.PlaneGeometry(5000,5000);gg.rotateX(-Math.PI/2);
+  var gm=new THREE.Mesh(gg,mat(0xa9c49a));gm.position.set(93,-0.3,44);envSite.add(gm);
+  flatRect(335,0,52,900,0x5f666f,-0.04);            /* Ashenheim Rd, road end */
+  flatRect(-275,0,52,900,0x5f666f,-0.04);           /* E Bell Rd, far end */
+  flatPoly(LOT,0x838a95,-0.05).receiveShadow=true;
+  for(var e=0;e<4;e++){                              /* property line */
+    var a=LOT[e],b=LOT[(e+1)%4],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.sqrt(dx*dx+dz*dz);
+    var ln=bx(-len/2,len/2,0,6,-0.25,0.25,0x3f6b4f,0.55);ln.position.set((a[0]+b[0])/2,3,(a[1]+b[1])/2);ln.rotation.y=-Math.atan2(dz,dx);
+  }
+  /* existing building (not part of this project) */
+  bx(-186,0,0,16,0,88,0xcdd2d9);gable(-186,0,0,88,16,30,0xa7b1bf);
+  /* open-sided shed with a white roof */
+  gable(-163.4,-41.4,-67,-15,16,19,0xf4f6f8);
+  for(var i=0;i<=5;i++){[-66,-16].forEach(function(zz){bx(-163.4+i*24.4-0.4,-163.4+i*24.4+0.4,0,16,zz-0.4,zz+0.4,0x64748b);});}
+  /* container offload areas and spots */
+  flatRect(-15,-38.7,80,60,0xfacc15,0.03,0.5);flatRect(-178,-47.5,60,45,0xfacc15,0.03,0.5);
+  flatRect(169.2,-12,40,9,0x7e3fb8,0.04,0.6);flatRect(121.8,-22,40,9,0x7e3fb8,0.04,0.6);
+  /* loading bays on the apron */
+  for(var k=0;k<=6;k++){bx(187,231,0,0.08,k*88/6-0.25,k*88/6+0.25,0xf1f5f9);}
+  /* trees */
+  function tree(x,z,s){
+    var g=new THREE.Group();g.position.set(x,0,z);g.scale.set(s,s,s);
+    var t=new THREE.Mesh(new THREE.CylinderGeometry(0.9,1.3,7,8),mat(0x7a5638));t.position.set(0,3.5,0);g.add(t);
+    var c1=new THREE.Mesh(new THREE.IcosahedronGeometry(7,1),mat(0x5f9f58));c1.position.set(0,12,0);g.add(c1);
+    var c2=new THREE.Mesh(new THREE.IcosahedronGeometry(5,1),mat(0x7ab86a));c2.position.set(2.5,17,1);g.add(c2);
+    envSite.add(g);
+  }
+  var tx;for(tx=-185;tx<=262;tx+=37){tree(tx,103+((tx*7)%5),0.9+((tx*3)%4)/10);}
+  for(tx=-190;tx<=250;tx+=52){tree(tx,-76+((tx*5)%4),0.8+((tx*2)%3)/10);}
+  /* neighbouring buildings, for context only */
+  [[-170,90,128,230,26],[-30,150,128,236,24],[190,300,128,230,22],[-120,150,-195,-115,22],[190,330,-185,-120,20],[-30,70,-300,-225,18]].forEach(function(n){bx(n[0],n[1],0,n[4],n[2],n[3],0xc9ced6);});
+  /* labels */
+  envSite.add(label('Existing building',-93,34,44,26));
+  envSite.add(label('Open-side shed',-102,24,-41,24));
+  envSite.add(label('Container offload',-15,5,-38.7,22));
+  envSite.add(label('Loading bays',209,4,44,20));
+  envSite.add(label('Ashenheim Rd',335,4,0,26));
+  envSite.add(label('E Bell Rd',-275,4,0,24));
+}catch(err){if(window.console){console.warn('site surroundings skipped',err);}}})();
+
+/* trucks. Local x points the way the forks face; origin on the floor. */
+function truckBuilder(){
+  var g=new THREE.Group(),mats={};
+  function mat(c){if(!mats[c]){mats[c]=new THREE.MeshLambertMaterial({color:c});}return mats[c];}
+  return {
+    g:g,
+    box:function(x0,x1,y0,y1,z0,z1,c){
+      var m=new THREE.Mesh(new THREE.BoxGeometry(x1-x0,y1-y0,z1-z0),mat(c));
+      m.position.set((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);g.add(m);
+    },
+    wheel:function(px,py,r,w,pz){
+      var geo=new THREE.CylinderGeometry(r,r,w,20);geo.rotateX(Math.PI/2);
+      var m=new THREE.Mesh(geo,mat(0x1f2023));m.position.set(px,py,pz);g.add(m);
+    }
+  };
+}
+/* 2.5T counterbalance: about 12' long with forks, 4' wide, 7' mast lowered */
+function buildForklift(withLoad){
+  var t=truckBuilder(),b=t.box,OR=0xe8851a,DK=0x2d2f33,GR=0x5b6068;
+  b(-6.0,-1.2,1.0,3.6,-1.9,1.9,OR);
+  b(-1.2,1.6,0.9,2.4,-1.7,1.7,OR);
+  b(-4.4,-2.6,3.6,3.95,-0.8,0.8,DK);
+  b(-4.7,-4.4,3.95,5.4,-0.8,0.8,DK);
+  b(0.0,0.3,2.4,4.2,-0.15,0.15,DK);
+  b(0.85,1.1,2.4,7.0,-1.6,-1.35,DK);
+  b(0.85,1.1,2.4,7.0,1.35,1.6,DK);
+  b(-5.0,-4.75,3.6,7.0,-1.6,-1.35,DK);
+  b(-5.0,-4.75,3.6,7.0,1.35,1.6,DK);
+  b(-5.1,1.2,7.0,7.15,-1.7,1.7,DK);
+  b(1.9,2.3,0.3,7.0,-1.0,-0.7,GR);
+  b(1.9,2.3,0.3,7.0,0.7,1.0,GR);
+  b(2.3,2.6,0.4,3.2,-1.5,1.5,GR);
+  b(2.6,6.2,0.2,0.55,-1.35,-0.95,DK);
+  b(2.6,6.2,0.2,0.55,0.95,1.35,DK);
+  t.wheel(1.0,1.0,1.0,0.8,-1.55);t.wheel(1.0,1.0,1.0,0.8,1.55);
+  t.wheel(-4.3,0.8,0.8,0.7,-1.3);t.wheel(-4.3,0.8,0.8,0.7,1.3);
+  if(withLoad){b(2.6,6.6,0.55,1.05,-1.67,1.67,0x8a6b45);b(2.7,6.5,1.05,5.0,-1.6,1.6,0xc9a46a);}
+  return t.g;
+}
+/* ride-on stacker: about 9.5' long with forks, 3.6' wide, 7' mast lowered */
+function buildStacker(withLoad){
+  var t=truckBuilder(),b=t.box,BL=0x2f6fb5,DK=0x2d2f33,GR=0x5b6068;
+  b(-3.2,1.0,0.4,3.0,-1.6,1.6,BL);
+  b(-4.4,-3.2,0.3,0.6,-1.4,1.4,DK);
+  b(-3.6,-3.3,0.6,4.6,-1.4,-1.1,DK);
+  b(-3.6,-3.3,0.6,4.6,1.1,1.4,DK);
+  b(-3.5,-1.0,3.0,3.3,-0.7,0.7,DK);
+  b(-1.4,-1.1,3.0,6.8,-1.5,-1.2,DK);
+  b(-1.4,-1.1,3.0,6.8,1.2,1.5,DK);
+  b(-3.7,-1.0,6.8,6.95,-1.5,1.5,DK);
+  b(1.0,1.4,0.3,7.0,-0.9,-0.6,GR);
+  b(1.0,1.4,0.3,7.0,0.6,0.9,GR);
+  b(1.4,1.7,0.4,3.0,-1.4,1.4,GR);
+  b(1.7,5.0,0.2,0.55,-1.25,-0.85,DK);
+  b(1.7,5.0,0.2,0.55,0.85,1.25,DK);
+  t.wheel(0.2,0.7,0.7,0.7,-1.4);t.wheel(0.2,0.7,0.7,0.7,1.4);
+  t.wheel(-3.0,0.6,0.6,0.6,-0.9);t.wheel(-3.0,0.6,0.6,0.6,0.9);
+  if(withLoad){b(1.7,5.7,0.55,1.05,-1.67,1.67,0x8a6b45);b(1.8,5.6,1.05,5.0,-1.6,1.6,0xc9a46a);}
+  return t.g;
+}
+/* rearToFace: rear of truck to the fork carriage face. palletFront: rear-to-pallet-front distance with a 48" pallet on the forks. */
+var TRUCKS={
+  forklift:{name:"2.5T forklift",build:buildForklift,palletFront:6.6,rearToFace:8.6,originToRear:6.0},
+  stacker:{name:"Ride-on stacker",build:buildStacker,palletFront:5.7,rearToFace:6.1,originToRear:4.4}
+};
+var STACK_CLEAR=0.5;
+
+var mainTruck=new THREE.Group();
+var mt=buildForklift(false);mt.position.set(72,0,6);
+mainTruck.add(mt);
+mainTruck.add(label("2.5T forklift",72,9.5,6,18));
+scene.add(mainTruck);
+
+/* racked model */
+var racked=new THREE.Group();
+scene.add(racked);
+
+var tints=new THREE.Group();
+racked.add(tints);
+var zoneGroup=new THREE.Group();
+racked.add(zoneGroup);
+
+var aisleTruck=new THREE.Group();
+racked.add(aisleTruck);
+var rackGroup=new THREE.Group();
+racked.add(rackGroup);
+var dropGroup=new THREE.Group();
+racked.add(dropGroup);
+
+var rotated=new THREE.Group();
+scene.add(rotated);
+var rotTints=new THREE.Group(),rotZones=new THREE.Group(),rotRack=new THREE.Group(),rotDrop=new THREE.Group(),rotTruck=new THREE.Group(),rotDoor=new THREE.Group(),rotFence=new THREE.Group();
+[rotTints,rotZones,rotRack,rotDrop,rotTruck,rotDoor,rotFence].forEach(function(g){rotated.add(g);});
+
+var C_POST=0x1f5fa8,C_BEAM=0xe8742a,C_STD=0xa9bccf,C_STAGE=0x3aa68a,C_TALL=0x9a7bd0;
+
+/* rack detail: bracing, base plates, guards, pallets and wire decks */
+function braceFrame(list,axis,cx,cz,span,H){
+  for(var y=0;y<H-1;y+=4){
+    var h=Math.min(4,H-y);if(h<1.5){break;}
+    var ang=Math.atan2(h,span),len=Math.sqrt(span*span+h*h),sg=(Math.round(y/4)%2===0)?1:-1;
+    if(axis==='x'){
+      list.push({x:cx,y:y+h/2,z:cz,sx:len,sy:0.08,sz:0.08,rz:sg*ang,color:C_POST});
+      list.push({x:cx,y:y+h,z:cz,sx:span,sy:0.08,sz:0.08,color:C_POST});
+    }else{
+      list.push({x:cx,y:y+h/2,z:cz,sx:0.08,sy:0.08,sz:len,rx:-sg*ang,color:C_POST});
+      list.push({x:cx,y:y+h,z:cz,sx:0.08,sy:0.08,sz:span,color:C_POST});
+    }
+  }
+}
+function postExtras(list,x,z,end){
+  list.push({x:x,y:0.03,z:z,sx:0.7,sy:0.06,sz:0.7,color:0x30343a});
+  if(end){list.push({x:x,y:0.65,z:z,sx:0.7,sy:1.3,sz:0.7,color:0xf2c200});}
+}
+var CARTON=[0xb99a6b,0xc9ab7c,0xa88557,0xd8cdb8,0x8f6f46,0xc4ccd2],WOOD=[0xb08a5a,0xa87f4d,0xbb976a];
+function hsh(i){var q=Math.sin(i*127.1+311.7)*43758.5453;return q-Math.floor(q);}
+function deckMaterial(){
+  var c=document.createElement('canvas');c.width=64;c.height=64;
+  var g=c.getContext('2d'),i;
+  g.fillStyle='#a3abb3';g.fillRect(0,0,64,64);
+  g.strokeStyle='#f0f3f5';g.lineWidth=2;
+  for(i=0;i<=64;i+=8){g.beginPath();g.moveTo(i,0);g.lineTo(i,64);g.stroke();g.beginPath();g.moveTo(0,i);g.lineTo(64,i);g.stroke();}
+  return new THREE.MeshLambertMaterial({color:0xffffff,map:new THREE.CanvasTexture(c)});
+}
+function expandPallets(pal,real){
+  var wood=[],load=[],deck=[],plain=[];
+  pal.forEach(function(b,i){
+    var base=b.y-b.sy/2,onBeam=base>0.5,y0=base+(onBeam?0.06:0),ph=b.sy-(onBeam?0.06:0),dx=b.sx>=b.sz;
+    if(onBeam){deck.push({x:b.x,y:base+0.03,z:b.z,sx:3.9,sy:0.06,sz:3.9,color:real?0xffffff:0xc4c9ce});}
+    if(!real){plain.push({x:b.x,y:y0+ph/2,z:b.z,sx:b.sx,sy:ph,sz:b.sz,color:b.color});return;}
+    var w=dx?b.sz:b.sx,wc=WOOD[Math.floor(hsh(i)*3)];
+    wood.push({x:b.x,y:y0+0.44,z:b.z,sx:b.sx,sy:0.12,sz:b.sz,color:wc});
+    [-1,0,1].forEach(function(o){
+      var off=o*(w/2-0.2);
+      wood.push({x:dx?b.x:b.x+off,y:y0+0.19,z:dx?b.z+off:b.z,sx:dx?b.sx:0.3,sy:0.38,sz:dx?0.3:b.sz,color:wc});
+    });
+    var lh=ph-0.5;
+    if(lh>0.6){
+      var c1=CARTON[Math.floor(hsh(i+7)*6)],c2=CARTON[Math.floor(hsh(i+19)*6)],h1=lh*0.62,h2=lh-h1;
+      load.push({x:b.x,y:y0+0.5+h1/2,z:b.z,sx:b.sx-0.15,sy:h1,sz:b.sz-0.15,color:c1});
+      load.push({x:b.x+(hsh(i+3)-0.5)*0.15,y:y0+0.5+h1+h2/2,z:b.z+(hsh(i+5)-0.5)*0.15,sx:b.sx-0.3,sy:h2,sz:b.sz-0.3,color:c2});
+    }
+  });
+  return {wood:wood,load:load,deck:deck,plain:plain};
+}
+function addPallets(group,pal,real){
+  var e=expandPallets(pal,real);
+  if(real){group.add(instanced(e.wood));group.add(instanced(e.load));group.add(instanced(e.deck,deckMaterial()));}
+  else{group.add(instanced(e.plain));group.add(instanced(e.deck));}
+}
+function addRack(group,posts,beams,pal,extra,real){
+  group.add(instanced(real?posts.concat(extra):posts));
+  group.add(instanced(beams));
+  addPallets(group,pal,real);
+}
+
+/* aisle layout from the staging edge back to the back wall */
+function computeLayout(a){
+  var rows=[],aisles=[],cur=RACK_END;
+  while(cur-(a+8.5)>=a){
+    aisles.push([cur-a,cur]);cur-=a;
+    rows.push([cur-8.5,cur,true]);cur-=8.5;
+  }
+  if(cur>=a){
+    aisles.push([cur-a,cur]);cur-=a;
+    if(cur>=4){rows.push([cur-4,cur,false]);cur-=4;}
+  }
+  var singles=[];
+  rows.forEach(function(r){
+    if(r[2]){singles.push([r[0],r[0]+4]);singles.push([r[0]+4.5,r[1]]);}
+    else{singles.push([r[0],r[1]]);}
+  });
+  return {aisles:aisles,singles:singles,rows:rows,back:cur};
+}
+
+function computeBays(p,nB,zs){
+  var out=[];
+  for(var i=0;i<nB;i++){
+    var z0=zs+i*PITCH,z1=z0+PITCH;
+    var h=Math.min(roofH(z0),roofH(z1))-p.clear;
+    var best=[p.std];
+    for(var n=1;n<=14;n++){
+      var t=Math.min(p.tallN,n),arr=[],tot=0,k;
+      for(k=0;k<n;k++){var c=(k>=n-t)?p.tall:p.std;arr.push(c);tot+=c;}
+      if(tot<=h){best=arr;}else{break;}
+    }
+    out.push(best);
+  }
+  return out;
+}
+function sum(a){var s=0;for(var i=0;i<a.length;i++){s+=a[i];}return s;}
+
+function buildAll(p){
+  clearGroup(rackGroup);clearGroup(dropGroup);clearGroup(aisleTruck);clearGroup(tints);clearGroup(zoneGroup);
+  RACK_END=L-p.staging;
+  tints.add(flat(RACK_END,0,L,W,0x1d9e75,0.2,0.02));
+  tints.add(flat(0,0,RACK_END,W,0x378add,0.15,0.02));
+  tints.add(flat(0,0,L,12,0x888780,0.28,0.03));
+  ROADDOORS.forEach(function(d){
+    zoneGroup.add(lines([RACK_END,0.06,d[0],L-12,0.06,d[0],L-12,0.06,d[1],RACK_END,0.06,d[1]],DOORTEAL,true));
+  });
+  zoneGroup.add(label("Staging and checking "+p.staging+"'",(RACK_END+L)/2,1.5,6,40));
+  zoneGroup.add(label("Main aisle 12'",Math.max(30,RACK_END-50),1.5,6,26));
+  var lay=computeLayout(p.aisle);
+  var nRem=p.drop==='lanes'?2:(p.drop==='strip'?1:0), nB=BAYS-nRem, zs=ZSTART+nRem*PITCH;
+  var bays=computeBays(p,nB,zs);
+  if(p.real){
+    lay.aisles.forEach(function(a,i){
+      zoneGroup.add(flat(a[0]+0.15,zs,a[0]+0.5,W-0.5,0xe8c32a,0.95,0.03));
+      zoneGroup.add(flat(a[1]-0.5,zs,a[1]-0.15,W-0.5,0xe8c32a,0.95,0.03));
+      zoneGroup.add(label("Aisle "+(i+1),(a[0]+a[1])/2,11,zs-0.5,12));
+    });
+  }
+  var tot=bays.map(sum);
+  var posts=[],beams=[],pal=[],extra=[];
+  var cnt={std:0,tall:0,stage:0,drop:0,lost:0};
+  var topBeam=0,maxH=0;
+
+  lay.singles.forEach(function(r){
+    var xm=(r[0]+r[1])/2;
+    var xs=[r[0]+0.15,r[1]-0.15];
+    var j,k,b;
+    for(j=0;j<=nB;j++){
+      var H=Math.max(j>0?tot[j-1]:0,j<nB?tot[j]:0), zz=zs+j*PITCH;
+      if(H>maxH){maxH=H;}
+      xs.forEach(function(px){posts.push({x:px,y:H/2,z:zz,sx:0.25,sy:H,sz:0.25,color:C_POST});});
+      if(p.real){xs.forEach(function(px){postExtras(extra,px,zz,j===0||j===nB);});braceFrame(extra,'x',xm,zz,xs[1]-xs[0],H);}
+    }
+    for(b=0;b<nB;b++){
+      var zb=zs+b*PITCH+0.125, arr=bays[b], n=arr.length, tN=Math.min(p.tallN,n), base=0;
+      for(k=0;k<n;k++){
+        var cube=arr[k], isTall=(k>=n-tN);
+        if(k>0){
+          if(base>topBeam){topBeam=base;}
+          xs.forEach(function(px){beams.push({x:px,y:base-0.17,z:zb+4,sx:0.2,sy:0.3,sz:8,color:C_BEAM});});
+        }
+        var ph=Math.max(2,cube-0.5);
+        for(var q=0;q<2;q++){
+          var zc=zb+0.444+1.667+q*(3.333+0.444);
+          if(isTall){cnt.tall++;}else{cnt.std++;}
+          pal.push({x:xm,y:base+ph/2,z:zc,sx:3.9,sy:ph,sz:3.25,color:isTall?C_TALL:C_STD});
+        }
+        base+=cube;
+      }
+    }
+  });
+  var sh=Math.max(2,p.std-0.5);
+  stagePallets(pal,laneInfo(p),sh,cnt);
+  addRack(rackGroup,posts,beams,pal,extra,p.real);
+
+  /* drop zone */
+  var C_DROP=0x75d1b5,dropPal=[],dsh=Math.max(2,p.std-0.5);
+  function dropPallet(px,pz){dropPal.push({x:px,y:dsh/2,z:pz,sx:3.25,sy:dsh,sz:3.9,color:C_DROP});}
+  if(nRem>0){
+    var D=nRem*PITCH,deep=Math.floor(D/4.1);
+    dropGroup.add(flat(0,ZSTART,RACK_END,ZSTART+D,0x1d9e75,0.3,0.04));
+    dropGroup.add(lines([0.5,0.07,ZSTART,RACK_END,0.07,ZSTART,RACK_END,0.07,ZSTART+D,0.5,0.07,ZSTART+D],0x1d9e75,true));
+    lay.rows.forEach(function(r,ri){
+      var w=r[1]-r[0],na=Math.floor(w/3.4),st=r[0]+(w-na*3.4)/2+1.7;
+      for(var i=0;i<na;i++){for(var d=0;d<deep;d++){dropPallet(st+i*3.4,ZSTART+2.1+d*4.1);}}
+      if(nRem===2){
+        dropGroup.add(lines([r[0],0.08,ZSTART,r[1],0.08,ZSTART,r[1],0.08,ZSTART+D,r[0],0.08,ZSTART+D],0x0f6e56,true));
+        dropGroup.add(label("Lane "+(ri+1),(r[0]+r[1])/2,8,ZSTART+D/2,10));
+      }
+    });
+    dropGroup.add(label(nRem===2?"Load lanes":"Drop strip",30,1.5,ZSTART+D/2,18));
+    var b0=computeBays(p,nRem,ZSTART);
+    cnt.lost=lay.singles.length*sum(b0.map(function(q){return q.length;}))*2;
+  }else if(p.drop!=='none'){
+    lay.aisles.forEach(function(a){
+      dropGroup.add(flat(a[0],ZSTART,a[1],ZSTART+PITCH,0x1d9e75,0.3,0.04));
+      dropGroup.add(lines([a[0],0.07,ZSTART,a[1],0.07,ZSTART,a[1],0.07,ZSTART+PITCH,a[0],0.07,ZSTART+PITCH],0x1d9e75,true));
+      var na=Math.floor((a[1]-a[0]-5)/3.4);
+      for(var i=0;i<na;i++){dropPallet(a[0]+0.4+1.7+i*3.4,ZSTART+2.1);dropPallet(a[0]+0.4+1.7+i*3.4,ZSTART+6.2);}
+    });
+    if(lay.aisles.length){
+      var mid=lay.aisles[Math.min(2,lay.aisles.length-1)];
+      dropGroup.add(label("Drop zone",(mid[0]+mid[1])/2,1.5,ZSTART+PITCH/2,16));
+    }
+  }
+  cnt.drop=dropPal.length;
+  if(dropPal.length){addPallets(dropGroup,dropPal,p.real);}
+
+  /* truck in the second aisle from the road, stacking into the rack on its west... east side */
+  var spec=TRUCKS[p.truck];
+  var ai=lay.aisles[1]||null;
+  if(ai){
+    var tr=spec.build(true);
+    tr.position.set(ai[1]-spec.palletFront,0,41);
+    aisleTruck.add(tr);
+    aisleTruck.add(label(spec.name,tr.position.x,9.5,41,18));
+  }
+  var need=spec.rearToFace+4+STACK_CLEAR;
+  var spare=p.aisle-need;
+  var fit=document.getElementById('fit');
+  var nm=spec.name;
+  if(spare>=0){
+    fit.className='fit';
+    fit.textContent=nm+' needs about '+fmt(need)+"' to stack 48\" pallets. A "+fmt(p.aisle)+"' aisle leaves "+fmt(spare)+"' spare.";
+  }else{
+    fit.className='fit bad';
+    fit.textContent=nm+' needs about '+fmt(need)+"' to stack 48\" pallets. A "+fmt(p.aisle)+"' aisle is "+fmt(-spare)+"' too narrow for it.";
+  }
+  return {p:p,cnt:cnt,bays:bays,topBeam:topBeam,maxH:maxH,lay:lay,rects:lay.singles.map(function(r){return [r[0],r[1],zs,zs+nB*PITCH];})};
+}
+
+function chip(c){return '<span class="chip" style="background:#'+('000000'+c.toString(16)).slice(-6)+'"></span>';}
+function fmt(v){return (Math.round(v*10)/10).toString();}
+function countFor(p,mode){
+  var saved=RACK_END;RACK_END=L-p.staging;
+  var lay=computeLayout(p.aisle);
+  var nRem=mode==='lanes'?2:(mode==='strip'?1:0);
+  var bays=computeBays(p,BAYS-nRem,ZSTART+nRem*PITCH),std=0,tall=0,drop=0,n=lay.singles.length;
+  bays.forEach(function(arr){var k=arr.length,tN=Math.min(p.tallN,k);tall+=tN*2*n;std+=(k-tN)*2*n;});
+  var stage=laneInfo(p).lanes.length*laneInfo(p).per;
+  if(nRem>0){lay.rows.forEach(function(r){drop+=Math.floor((r[1]-r[0])/3.4)*Math.floor(nRem*PITCH/4.1);});}
+  else if(mode!=='none'){lay.aisles.forEach(function(a){drop+=Math.floor((a[1]-a[0]-5)/3.4)*2;});}
+  RACK_END=saved;
+  return {std:std,tall:tall,rack:std+tall,stage:stage,drop:drop,all:std+tall+stage+drop,aisles:lay.aisles.length,rows:n};
+}
+function card(k,v,sub,big){return '<div class="card'+(big?' big':'')+'"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="s">'+sub+'</div></div>';}
+function updateSummary(p){
+  var c=(model==='rot')?countRot(p):countFor(p,p.drop);
+  document.getElementById('summary').innerHTML=
+    card('Total pallet positions',c.all,'rack and floor',true)+
+    card('Rack',c.rack,c.std+' standard, '+c.tall+' tall')+
+    card('Staging floor',c.stage,laneInfo(p).lanes.length+' lanes, '+laneInfo(p).deep+' deep')+
+    card('Layout',c.aisles+' aisles',c.rows+' rack rows');
+}
+function compareTable(p){
+  function row(name,c,cur){return '<tr'+(cur?' class="cur"':'')+'><td>'+name+'</td><td class="n">'+c.rack+'</td><td class="n">'+c.stage+'</td><td class="n">'+c.all+'</td></tr>';}
+  var h='<h2 style="margin-top:16px">Layout options at these settings</h2><table><tr><th>Option</th><th class="n">Rack</th><th class="n">Staging</th><th class="n">Total</th></tr>';
+  h+=row('Lengthwise, as set',countRot(p),model==='rot');
+  h+=row('Lengthwise, '+(p.arr==='blocks'?'double rows (single reach) instead':'4-deep blocks instead'),countRot(variant(p,{arr:p.arr==='blocks'?'double':'blocks'})),false);
+  if(p.breaks!=='none'){h+=row('Lengthwise, no breaks at side doors',countRot(variant(p,{breaks:'none'})),false);}
+  h+=row('Racks across the building',countFor(p,'none'),model==='racked');
+  return h+'</table>';
+}
+function buildStats(p,cnt,bays,topBeam,maxH,lay){
+  var rackTot=cnt.std+cnt.tall, tot=rackTot+cnt.stage+cnt.drop;
+  var pct=rackTot?Math.round(100*cnt.tall/rackTot):0;
+  var lv=bays.map(function(a){return a.length;}).join(', ');
+  var s='<h2>What this layout holds</h2><table>';
+  s+='<tr><td>'+chip(C_STAGE)+'Staging and checking, floor lanes ('+p.staging+'\' deep)</td><td class="n">'+cnt.stage+'</td></tr>';
+  s+='<tr><td>'+chip(C_STD)+'Rack, standard positions</td><td class="n">'+cnt.std+'</td></tr>';
+  s+='<tr><td>'+chip(C_TALL)+'Rack, tall positions ('+pct+'% of rack positions)</td><td class="n">'+cnt.tall+'</td></tr>';
+  s+='<tr class="tot"><td>Total pallet positions (rack and floor)</td><td class="n">'+tot+'</td></tr></table>';
+  s+=compareTable(p);
+  s+='<ul class="notes">';
+  s+='<li>'+lay.aisles.length+' aisles at '+fmt(p.aisle)+'\' with '+lay.singles.length+' single rack rows. Rows run across the building, 48" deep, 8\' beams, 2 pallets per beam. The 12\' main aisle along the top wall serves both 14\' side doors.</li>';
+  s+='<li>Cube heights are the opening from beam to beam: '+fmt(p.std)+'\' standard, '+fmt(p.tall)+'\' tall on the top '+p.tallN+' level'+(p.tallN===1?'':'s')+' of each column. Rack height steps with the roof, with '+fmt(p.clear)+'\' kept clear below it. Levels per bay from the main aisle: '+lv+'.</li>';
+  s+='<li>Tallest rack is '+fmt(maxH)+'\' and the highest beam is '+fmt(topBeam)+'\'. Trucks need a mast that lifts a full pallet to that beam at its rated capacity.</li>';
+  s+='<li>Racking colours: blue uprights, orange beams, silver wire decks on every beam level.'+(p.real?' Realistic view shows pallets in natural colours, so switch to Basic to see the colour coding used in the table above.':'')+'</li>';
+  s+='<li>Truck sizes are typical, not a specific model. Check the stacking-aisle figure on the spec sheet of the trucks you buy.</li>';
+  s+='<li>Sprinkler, lighting and fire-code clearances still need to be checked before anything is ordered.</li>';
+  s+='</ul>';
+  document.getElementById('stats').innerHTML=s;
+}
+
+/* lengthwise layout: rows run along the long axis, aisles open into the staging area */
+function cubesFor(p,low){
+  var h=low-p.clear,best=[p.std];
+  for(var n=1;n<=14;n++){
+    var t=Math.min(p.tallN,n),arr=[],tot=0,k;
+    for(k=0;k<n;k++){var c=(k>=n-t)?p.tall:p.std;arr.push(c);tot+=c;}
+    if(tot<=h){best=arr;}else{break;}
+  }
+  return best;
+}
+function variant(p,over){
+  var q={},k;
+  for(k in p){q[k]=p[k];}
+  for(k in over){q[k]=over[k];}
+  return q;
+}
+var NLANE=10;
+function laneInfo(p){
+  var d=Math.max(0,p.staging-22);
+  var c=ROADDOORS.map(function(q){return (q[0]+q[1])/2;}),n=c.length,e=[],i,k,lanes=[];
+  var p0=n>1?c[1]-c[0]:15,p1=n>1?c[n-1]-c[n-2]:15;
+  e.push(c[0]-p0/2);
+  for(i=1;i<n;i++){e.push((c[i-1]+c[i])/2);}
+  e.push(c[n-1]+p1/2);
+  for(i=0;i<n;i++){for(k=0;k<2;k++){lanes.push([e[i]+(e[i+1]-e[i])*k/2,e[i]+(e[i+1]-e[i])*(k+1)/2]);}}
+  var ws=lanes.map(function(q){return q[1]-q[0];}),wmin=Math.min.apply(null,ws);
+  var across=Math.max(1,Math.min(p.across||2,Math.floor(wmin/3.4)));
+  return {lanes:lanes,edges:e,wmin:wmin,across:across,depth:d,deep:Math.floor(d/4),front:L-10,back:L-10-d,per:Math.floor(d/4)*across};
+}
+function rotLayout(p){
+  var a=p.aisle,end=L-p.staging;
+  var D=(p.rotDrop==='strip')?p.dropBays*PITCH:0;
+  var erack=end-D-1;
+  var nb=Math.max(0,Math.floor((erack-0.5)/PITCH)),removed={},k=p.breakBays;
+  if(p.breaks!=='none'&&k>0){
+    var centres=(p.breaks==='both')?[54,116]:(p.breaks==='far'?[54]:[116]);
+    centres.forEach(function(c){
+      var s0=Math.round((erack-c)/PITCH-k/2);
+      for(var i=0;i<k;i++){var jj=s0+i;if(jj>=0&&jj<nb){removed[jj]=true;}}
+    });
+  }
+  var segs=[],total=0,j=0;
+  while(j<nb){
+    if(removed[j]){j++;continue;}
+    var j0=j;
+    while(j<nb&&!removed[j]){j++;}
+    segs.push({hi:erack-j0*PITCH,lo:erack-j*PITCH,nb:j-j0});total+=j-j0;
+  }
+  segs.reverse();
+  var aisles=[[0,a]],rows=[],c=a,blocks=0,bulk=null;
+  if(p.arr==='blocks'){
+    while(blocks<p.blockCount&&c+17.5+a<=W){rows.push([c,c+17.5,4]);c+=17.5;aisles.push([c,c+a]);c+=a;blocks++;}
+    if(p.bulk){bulk=[c,W];}
+    else if(p.fill){var R=W-c;if(R>=8.5){rows.push([c,c+8.5,2]);c+=8.5;}else if(R>=4){rows.push([c,c+4,1]);c+=4;}}
+  }else{
+    while(c+8.5+a<=W){rows.push([c,c+8.5,2]);c+=8.5;aisles.push([c,c+a]);c+=a;}
+    if(c+4<=W){rows.push([c,c+4,1]);c+=4;}
+  }
+  var singles=[],rsegs=[],cutIdx=[],door2=null;
+  rows.forEach(function(r,ri){for(var i=0;i<r[2];i++){singles.push([r[0]+i*4.5,r[0]+i*4.5+4]);rsegs.push(segs);}});
+  var kc=p.cutBays|0;
+  if(kc>0&&p.arr==='blocks'&&rows.length>=2&&rows[1][2]===4){
+    var s0=0,q;for(q=0;q<1;q++){s0+=rows[q][2];}
+    cutIdx=[s0+2,s0+3];
+    var cs=segs.map(function(g){return {hi:g.hi,lo:g.lo,nb:g.nb};});
+    cs[0].lo+=kc*PITCH;cs[0].nb-=kc;
+    if(cs[0].nb<=0){cs.shift();}
+    cutIdx.forEach(function(ix){rsegs[ix]=cs;});
+    door2=singles[cutIdx[1]][1];
+  }
+  var tb=0;
+  singles.forEach(function(r,ix){rsegs[ix].forEach(function(g){tb+=g.nb;});});
+  return {blocks:blocks,spare:W-c,aisles:aisles,rows:rows,singles:singles,segs:segs,rsegs:rsegs,cutIdx:cutIdx,door2:door2,bulk:bulk,cutBays:kc,totalBays:total,end:end,erack:erack,D:D};
+}
+function countRot(p){
+  var lay=rotLayout(p),std=0,tall=0,drop=0;
+  lay.singles.forEach(function(r,ix){
+    var arr=cubesFor(p,Math.min(roofH(r[0]),roofH(r[1]))),n=arr.length,tN=Math.min(p.tallN,n),tb=0;
+    lay.rsegs[ix].forEach(function(g){tb+=g.nb;});
+    tall+=tN*2*tb;std+=(n-tN)*2*tb;
+  });
+  var stage=laneInfo(p).lanes.length*laneInfo(p).per;
+  if(p.rotDrop==='strip'&&p.dropBays>0){
+    var deep=Math.floor(lay.D/4.1);
+    lay.rows.forEach(function(r){drop+=Math.floor((r[1]-r[0])/3.4)*deep;});
+  }else{
+    var dep=Math.floor(p.dropBays*PITCH/4.1);
+    lay.aisles.forEach(function(a){drop+=Math.floor((a[1]-a[0]-5)/3.4)*dep;});
+  }
+  return {std:std,tall:tall,rack:std+tall,stage:stage,drop:drop,all:std+tall+stage+drop,aisles:lay.aisles.length,rows:lay.singles.length};
+}
+function buildRot(p){
+  clearGroup(rotTints);clearGroup(rotZones);clearGroup(rotRack);clearGroup(rotDrop);clearGroup(rotTruck);clearGroup(rotFence);
+  var lay=rotLayout(p),END=lay.end;
+  rotTints.add(flat(END,0,L,W,0x1d9e75,0.2,0.02));
+  rotTints.add(flat(0,0,END,W,0x378add,0.15,0.02));
+  rotTints.add(flat(0,0,END,p.aisle,0x888780,0.28,0.03));
+  for(var gi=0;gi<lay.segs.length-1;gi++){
+    var g0=lay.segs[gi].hi,g1=lay.segs[gi+1].lo;
+    if(g1-g0>1){
+      rotTints.add(flat(g0,0,g1,W,0x888780,0.28,0.03));
+      rotZones.add(label("Cross-aisle at side door",(g0+g1)/2,1.5,44,28));
+    }
+  }
+  if(lay.bulk){
+    rotTints.add(flat(0,lay.bulk[0],END,lay.bulk[1],0xd9a441,0.3,0.03));
+    rotZones.add(label("Bulk packing (floor storage)",END/2,1.5,(lay.bulk[0]+lay.bulk[1])/2,30));
+  }
+  rotZones.add(label("Staging and checking "+p.staging+"'",(END+L)/2,1.5,6,40));
+  rotZones.add(label("Side-door aisle",Math.max(30,END-60),1.5,p.aisle/2,24));
+  if(p.real){
+    lay.aisles.forEach(function(a,i){
+      rotZones.add(flat(0.5,a[0]+0.15,lay.erack,a[0]+0.5,0xe8c32a,0.95,0.03));
+      rotZones.add(flat(0.5,a[1]-0.5,lay.erack,a[1]-0.15,0xe8c32a,0.95,0.03));
+      rotZones.add(label("Aisle "+(i+1),lay.erack-3,11,(a[0]+a[1])/2,12));
+    });
+  }
+
+  var posts=[],beams=[],pal=[],extra=[],cnt={std:0,tall:0,stage:0,drop:0},rowLevels=[],topBeam=0,maxH=0;
+  lay.singles.forEach(function(r,six){
+    var zm=(r[0]+r[1])/2,zs=[r[0]+0.15,r[1]-0.15];
+    var arr=cubesFor(p,Math.min(roofH(r[0]),roofH(r[1]))),n=arr.length,tN=Math.min(p.tallN,n),H=sum(arr);
+    rowLevels.push(n);
+    if(H>maxH){maxH=H;}
+    lay.rsegs[six].forEach(function(sg){
+      var j,b,k,q;
+      for(j=0;j<=sg.nb;j++){
+        var xx=sg.hi-j*PITCH;
+        zs.forEach(function(pz){posts.push({x:xx,y:H/2,z:pz,sx:0.25,sy:H,sz:0.25,color:C_POST});});
+        if(p.real){zs.forEach(function(pz){postExtras(extra,xx,pz,j===0||j===sg.nb);});braceFrame(extra,'z',xx,zm,zs[1]-zs[0],H);}
+      }
+      for(b=0;b<sg.nb;b++){
+        var xb=sg.hi-(b+1)*PITCH+0.125,base=0;
+        for(k=0;k<n;k++){
+          var cube=arr[k],isTall=(k>=n-tN);
+          if(k>0){
+            if(base>topBeam){topBeam=base;}
+            zs.forEach(function(pz){beams.push({x:xb+4,y:base-0.17,z:pz,sx:8,sy:0.3,sz:0.2,color:C_BEAM});});
+          }
+          var ph=Math.max(2,cube-0.5);
+          for(q=0;q<2;q++){
+            var xc=xb+0.444+1.667+q*(3.333+0.444);
+            if(isTall){cnt.tall++;}else{cnt.std++;}
+            pal.push({x:xc,y:base+ph/2,z:zm,sx:3.25,sy:ph,sz:3.9,color:isTall?C_TALL:C_STD});
+          }
+          base+=cube;
+        }
+      }
+    });
+  });
+  var sh=Math.max(2,p.std-0.5),li=laneInfo(p);
+  stagePallets(pal,li,sh,cnt);
+  addRack(rotRack,posts,beams,pal,extra,p.real);
+
+  /* drop zones */
+  var dropPal=[];
+  if(p.rotDrop==='strip'&&p.dropBays>0){
+    var deep=Math.floor(lay.D/4.1);
+    rotDrop.add(flat(lay.erack,0,END,W,0x1d9e75,0.3,0.04));
+    rotDrop.add(lines([lay.erack,0.07,0.3,END,0.07,0.3,END,0.07,W-0.3,lay.erack,0.07,W-0.3],0x1d9e75,true));
+    lay.rows.forEach(function(r){
+      var w=r[1]-r[0],na=Math.floor(w/3.4),st=r[0]+(w-na*3.4)/2+1.7;
+      for(var i=0;i<na;i++){for(var d=0;d<deep;d++){dropPal.push({x:END-2.1-d*4.1,y:sh/2,z:st+i*3.4,sx:3.9,sy:sh,sz:3.25,color:0x75d1b5});}}
+    });
+    rotDrop.add(label("Drop strip",END-lay.D/2,8,W-8,18));
+  }else if(p.dropBays>0){
+    var dd=p.dropBays*PITCH,dep=Math.floor(dd/4.1);
+    lay.aisles.forEach(function(a){
+      rotDrop.add(flat(END-dd,a[0],END,a[1],0x1d9e75,0.3,0.04));
+      rotDrop.add(lines([END-dd,0.07,a[0],END,0.07,a[0],END,0.07,a[1],END-dd,0.07,a[1]],0x1d9e75,true));
+      var na=Math.floor((a[1]-a[0]-5)/3.4);
+      for(var i=0;i<na;i++){for(var d=0;d<dep;d++){dropPal.push({x:END-2.1-d*4.1,y:sh/2,z:a[0]+0.4+1.7+i*3.4,sx:3.9,sy:sh,sz:3.25,color:0x75d1b5});}}
+    });
+    var ma=lay.aisles[Math.min(2,lay.aisles.length-1)];
+    rotDrop.add(label("Drop zone",END-dd/2,8,(ma[0]+ma[1])/2,16));
+  }
+  cnt.drop=dropPal.length;
+  if(dropPal.length){addPallets(rotDrop,dropPal,p.real);}
+
+  /* truck stacking into the rack on the south side of the second aisle, in the longest rack block */
+  var spec=TRUCKS[p.truck],ai=lay.aisles[1]||null,ls=null;
+  lay.segs.forEach(function(sg){if(!ls||sg.nb>ls.nb){ls=sg;}});
+  if(ai&&lay.rows.length>1&&ls){
+    var tx=(ls.lo+ls.hi)/2,tr=spec.build(true);
+    tr.rotation.y=-Math.PI/2;
+    tr.position.set(tx,0,ai[1]-spec.palletFront);
+    rotTruck.add(tr);
+    rotTruck.add(label(spec.name,tx,9.5,ai[1]-spec.palletFront,18));
+  }
+  var rects=[];
+  lay.singles.forEach(function(r,ix){lay.rsegs[ix].forEach(function(sg){rects.push([sg.lo,sg.hi,r[0],r[1]]);});});
+  var fe=buildFences(p,lay);
+  rects=rects.concat(fe.rects);
+  return {p:p,cnt:cnt,lay:lay,rowLevels:rowLevels,topBeam:topBeam,maxH:maxH,rects:rects,bom:rotBom(p,lay),fence:fe.st};
+}
+function stagePallets(pal,li,sh,cnt){
+  for(var ln=0;ln<li.lanes.length;ln++){
+    var lz=(li.lanes[ln][0]+li.lanes[ln][1])/2;
+    for(var q=0;q<li.deep;q++){
+      for(var a=0;a<li.across;a++){
+        pal.push({x:li.front-2.2-4*q,y:sh/2,z:lz+(a-(li.across-1)/2)*3.4,sx:3.9,sy:sh,sz:3.25,color:C_STAGE});
+        cnt.stage++;
+      }
+    }
+  }
+}
+function rotBom(p,lay){
+  var fr={},frames=0,beams=0,decks=0,guards=0,spacers=0;
+  var bix=0;
+  lay.rows.forEach(function(row){
+    for(var i=0;i<row[2];i++){
+      var a=row[0]+i*4.5,b=a+4,sx=bix++;
+      var arr=cubesFor(p,Math.min(roofH(a),roofH(b))),n=arr.length,oh=Math.ceil(sum(arr)/2)*2;
+      lay.rsegs[sx].forEach(function(sg){
+        var fc=sg.nb+1;
+        fr[oh]=(fr[oh]||0)+fc;frames+=fc;
+        beams+=2*sg.nb*(n-1);decks+=2*sg.nb*(n-1);guards+=4;
+        if(i>0){spacers+=2*fc;}
+      });
+    }
+  });
+  return {fr:fr,frames:frames,beams:beams,decks:decks,guards:guards,spacers:spacers,plates:frames*2,anchors:frames*4,clips:beams*2};
+}
+function buildFences(p,lay){
+  var X=lay.end,FH=6,li=laneInfo(p),open=p.gatesOpen!==false;
+  var posts=[],panels=[],gp=[],rects=[],st={len:0,gates:[]},GC=0x8d949b;
+  function runZ(x,z0,z1){
+    var len=z1-z0;if(len<0.5){return;}
+    st.len+=len;
+    var n=Math.max(1,Math.round(len/8)),i;
+    for(i=0;i<=n;i++){posts.push({x:x,y:FH/2,z:z0+len*i/n,sx:0.25,sy:FH,sz:0.25,color:GC});}
+    posts.push({x:x,y:FH-0.1,z:(z0+z1)/2,sx:0.12,sy:0.12,sz:len,color:GC});
+    posts.push({x:x,y:0.2,z:(z0+z1)/2,sx:0.12,sy:0.12,sz:len,color:GC});
+    panels.push({x:x,y:FH/2,z:(z0+z1)/2,sx:0.04,sy:FH-0.4,sz:len,color:0xb5bcc3});
+    rects.push([x-0.15,x+0.15,z0,z1]);
+  }
+  function runX(z,x0,x1){
+    var len=x1-x0;if(len<0.5){return;}
+    st.len+=len;
+    var n=Math.max(1,Math.round(len/8)),i;
+    for(i=0;i<=n;i++){posts.push({x:x0+len*i/n,y:FH/2,z:z,sx:0.25,sy:FH,sz:0.25,color:GC});}
+    posts.push({x:(x0+x1)/2,y:FH-0.1,z:z,sx:len,sy:0.12,sz:0.12,color:GC});
+    posts.push({x:(x0+x1)/2,y:0.2,z:z,sx:len,sy:0.12,sz:0.12,color:GC});
+    panels.push({x:(x0+x1)/2,y:FH/2,z:z,sx:len,sy:FH-0.4,sz:0.04,color:0xb5bcc3});
+    rects.push([x0,x1,z-0.15,z+0.15]);
+  }
+  function gate(x,z0,z1,kind){
+    var w=z1-z0,col=kind==='slide'?0xe8a317:(kind==='swing'?0xd85a30:0x1d9e75);
+    [z0,z1].forEach(function(zz){posts.push({x:x,y:FH/2,z:zz,sx:0.3,sy:FH,sz:0.3,color:0x5b6068});});
+    if(kind==='lane'){
+      var hw=w/2;
+      if(!open){
+        gp.push({x:x,y:FH/2,z:z0+hw/2,sx:0.08,sy:FH-0.4,sz:hw-0.25,color:col});
+        gp.push({x:x,y:FH/2,z:z1-hw/2,sx:0.08,sy:FH-0.4,sz:hw-0.25,color:col});
+        rects.push([x-0.2,x+0.2,z0,z1]);
+      }else{
+        gp.push({x:x+hw/2,y:FH/2,z:z0+0.35,sx:hw,sy:FH-0.4,sz:0.08,color:col});
+        gp.push({x:x+hw/2,y:FH/2,z:z1-0.35,sx:hw,sy:FH-0.4,sz:0.08,color:col});
+      }
+    }else if(!open){
+      gp.push({x:x,y:FH/2,z:(z0+z1)/2,sx:0.08,sy:FH-0.4,sz:w-0.4,color:col});
+      rects.push([x-0.2,x+0.2,z0,z1]);
+    }else if(kind==='slide'){
+      var sh=(z1+w<=W+0.01)?w*0.97:-w*0.97;
+      gp.push({x:x+0.4,y:FH/2,z:(z0+z1)/2+sh,sx:0.08,sy:FH-0.4,sz:w-0.4,color:col});
+    }else{
+      var lw=kind==='swing'?Math.min(w,11):w/2;
+      gp.push({x:x+lw/2,y:FH/2,z:z0+0.35,sx:lw,sy:FH-0.4,sz:0.08,color:col});
+    }
+    st.gates.push({kind:kind,w:w});
+  }
+  var i;
+  /* lane fronts and backs are all gates, one per lane */
+  /* every lane has its own gate at the front and at the back, with a fence between lanes from the back gates to the front gates */
+  li.lanes.forEach(function(q){gate(li.front,q[0],q[1],'lane');gate(li.back,q[0],q[1],'lane');});
+  runZ(li.front,0,li.edges[0]);runZ(li.front,li.edges[li.edges.length-1],W);
+  var mk=[];
+  li.lanes.forEach(function(q){[q[0],q[1]].forEach(function(zz){if(mk.indexOf(zz)<0){mk.push(zz);}});});
+  mk.forEach(function(zz){if(zz>0.01&&zz<W-0.01){runX(zz,li.back,li.front);}});
+  /* racking fence line with a gate across each aisle mouth */
+  var cur=0;
+  lay.aisles.forEach(function(a,ai){
+    runZ(X,cur,a[0]);
+    gate(X,a[0],a[1],ai===0?'swing':'slide');
+    cur=a[1];
+  });
+  runZ(X,cur,W);
+  var rl=[];
+  function lab(t,x,z,w){rl.push(label(t,x,8,z,w));}
+  for(i=0;i<li.edges.length-1;i++){lab('Door '+(i+1)+', lanes '+(2*i+1)+'-'+(2*i+2),li.front-6,(li.edges[i]+li.edges[i+1])/2,13);}
+  lab('Driveway 12\'',X+6,W-6,14);
+  lay.aisles.forEach(function(a,ai){lab(ai===0?'Swing gate, main aisle':'Sliding gate '+ai,X-3,(a[0]+a[1])/2,ai===0?20:16);});
+  var m1=instanced(posts);rotFence.add(m1);
+  var pm=new THREE.MeshLambertMaterial({color:0xffffff,transparent:true,opacity:0.3,depthWrite:false,side:THREE.DoubleSide});
+  var m2=instanced(panels,pm);m2.castShadow=false;rotFence.add(m2);
+  var gm=new THREE.MeshLambertMaterial({color:0xffffff,transparent:true,opacity:0.75,side:THREE.DoubleSide});
+  if(gp.length){var m3=instanced(gp,gm);m3.castShadow=false;rotFence.add(m3);}
+  rl.forEach(function(l){rotFence.add(l);});
+  st.posts=posts.filter(function(q){return q.sy===FH;}).length;
+  return {rects:rects,st:st};
+}
+function bestAisleCentre(p){
+  var lay=rotLayout(p),best=null,bd=1e9;
+  lay.aisles.forEach(function(a){
+    if(a[1]-a[0]<p.doorW){return;}
+    var c=(a[0]+a[1])/2,d=Math.abs(c-48);
+    if(d<bd){bd=d;best=c;}
+  });
+  return best;
+}
+function refreshDoor(p){
+  clearGroup(rotDoor);
+  var el=document.getElementById('doorFit');
+  if(model!=='rot'||!infoRot){setBackDoor([]);return;}
+  var z0=p.doorZ-p.doorW/2,z1=p.doorZ+p.doorW/2;
+  var d2=infoRot.lay.door2,y0=0,y1=0;
+  if(d2!==null){y0=d2-p.doorW/2;y1=d2+p.doorW/2;}
+  setBackDoor(d2!==null?[[z0,z1],[y0,y1]]:[[z0,z1]]);
+  if(d2!==null){
+    rotDoor.add(lines([0.3,0.02,y0,0.3,DOORH,y0,0.3,DOORH,y0,0.3,DOORH,y1,0.3,DOORH,y1,0.3,0.02,y1],DOORAMBER,false));
+    rotDoor.add(flat(0,y0,1.2,y1,DOORAMBER,0.7,0.05));
+    rotDoor.add(label("Back door 2, "+fmt(p.doorW)+"'",-8,17,d2,32));
+  }
+  rotDoor.add(lines([0.3,0.02,z0,0.3,DOORH,z0,0.3,DOORH,z0,0.3,DOORH,z1,0.3,DOORH,z1,0.3,0.02,z1],DOORAMBER,false));
+  rotDoor.add(flat(0,z0,1.2,z1,DOORAMBER,0.7,0.05));
+  rotDoor.add(label("Connecting door "+fmt(p.doorW)+"'",-8,17,p.doorZ,32));
+  var lay=infoRot.lay,ai=-1;
+  lay.aisles.forEach(function(a,i){if(z0>=a[0]-0.01&&z1<=a[1]+0.01){ai=i;}});
+  if(ai>=0){
+    el.className='fit pl';
+    el.textContent="Door at "+fmt(z0)+"' to "+fmt(z1)+"' from the top wall opens straight onto aisle "+(ai+1)+" of "+lay.aisles.length+", a clear run to the staging area.";
+  }else{
+    var bc=bestAisleCentre(p);
+    el.className='fit pl bad';
+    el.textContent="Door at "+fmt(z0)+"' to "+fmt(z1)+"' from the top wall is partly blocked by a rack row."+(bc===null?" No aisle is as wide as the door, so narrow the door or widen the aisles.":" Centre it at "+fmt(bc)+"' to line up with an aisle.");
+  }
+}
+function buildStatsRot(p,info){
+  var cnt=info.cnt,lay=info.lay,r=countRot(p);
+  var rackTot=cnt.std+cnt.tall,tot=rackTot+cnt.stage+cnt.drop;
+  var pct=rackTot?Math.round(100*cnt.tall/rackTot):0;
+  var s='<h2>What this layout holds</h2><table>';
+  s+='<tr><td>'+chip(C_STAGE)+'Staging and checking, floor lanes ('+p.staging+'\' deep)</td><td class="n">'+cnt.stage+'</td></tr>';
+  s+='<tr><td>'+chip(C_STD)+'Rack, standard positions</td><td class="n">'+cnt.std+'</td></tr>';
+  s+='<tr><td>'+chip(C_TALL)+'Rack, tall positions ('+pct+'% of rack positions)</td><td class="n">'+cnt.tall+'</td></tr>';
+  s+='<tr class="tot"><td>Total pallet positions (rack and floor)</td><td class="n">'+tot+'</td></tr></table>';
+  s+=compareTable(p);
+  var costBreaks=p.breaks!=='none'?countRot(variant(p,{breaks:'none'})).rack-r.rack:0;
+  s+='<ul class="notes">';
+  if(p.arr==='blocks'){
+    var nb4=lay.rows.filter(function(r){return r[2]===4;}).length;
+    s+='<li>Each 4-deep block is 4 racks back to back, '+fmt(17.5)+'\' wide, and a double-reach truck loads 2 pallets deep from each side. Every position is reachable, but each 2-deep lane should hold one product or batch so the rear pallet is not buried. That suits bulk storage better than fast picking.</li>';
+    if(nb4<p.blockCount){s+='<li class="bad">Only '+nb4+' of the '+p.blockCount+' blocks fit at this aisle width.</li>';}
+    if(p.fill&&lay.rows.length>nb4){s+='<li>Leftover width at the bottom wall takes a '+(lay.rows[lay.rows.length-1][2]===2?'double row':'single row')+', reached from one side only, with '+fmt(lay.spare)+'\' left over.</li>';}
+    else if(!p.fill){s+='<li>'+fmt(lay.spare)+'\' of width at the bottom wall is left open.</li>';}
+    if(lay.cutIdx&&lay.cutIdx.length){s+='<li>The last '+lay.cutBays+' bay'+(lay.cutBays===1?'':'s')+' ('+fmt(lay.cutBays*PITCH)+'\') of the two rows nearest aisle 3 in the second block is removed at the back wall. This opens space for back door 2, '+fmt(p.doorW)+'\' wide, centred '+fmt(lay.door2)+'\' from the top wall (assumed, to be confirmed on site).</li>';}
+    if(lay.bulk){s+='<li>The strip along the far long wall ('+fmt(lay.bulk[1]-lay.bulk[0])+'\' wide) is bulk packing, with no racking.</li>';}
+  }
+  s+='<li>'+lay.aisles.length+' aisles at '+fmt(p.aisle)+'\' with '+lay.singles.length+' single rack rows. The racks run in '+lay.segs.length+' block'+(lay.segs.length===1?'':'s')+' of '+lay.segs.map(function(g){return g.nb;}).join(', ')+' bays, '+lay.totalBays+' bays per row in all. The top aisle serves both 14\' side doors.</li>';
+  var bwFt=fmt(p.breakBays*PITCH),hasBreak=(p.breaks!=='none'&&p.breakBays>0);
+  if(hasBreak&&p.breaks==='both'){
+    s+='<li>'+p.breakBays+' bay'+(p.breakBays===1?'':'s')+' ('+bwFt+'\') is left out of every row at each side door, so a truck coming in through a door can cross to every aisle without running to the end of the top aisle. The two breaks cost '+costBreaks+' rack positions.</li>';
+  }else if(hasBreak){
+    s+='<li>'+p.breakBays+' bay'+(p.breakBays===1?'':'s')+' ('+bwFt+'\') is left out of every row at the side door nearer the road. A truck using the other side door still has to run the top aisle to reach the other aisles. The break costs '+costBreaks+' rack positions.</li>';
+  }else{
+    s+='<li>No breaks at the side doors. A truck coming in through a side door can only use the top aisle, so it has to run to the staging end or the back wall to reach the other aisles.</li>';
+  }
+  if(hasBreak&&p.breakBays*PITCH<12){
+    s+='<li>A '+bwFt+'\' cross-aisle is wide enough to drive through and suits ride-on stackers. A 2.5T forklift needs room to swing into an aisle from it, so check the truck\'s turning radius, or use 2 bays ('+fmt(2*PITCH)+'\').</li>';
+  }
+  s+='<li>Racks follow the roof across the width. Levels per row from the top wall: '+info.rowLevels.join(', ')+'. Cube heights are '+fmt(p.std)+'\' standard and '+fmt(p.tall)+'\' tall on the top '+p.tallN+' level'+(p.tallN===1?'':'s')+', with '+fmt(p.clear)+'\' kept clear below the roof. Tallest rack is '+fmt(info.maxH)+'\' and the highest beam is '+fmt(info.topBeam)+'\'.</li>';
+  var li2=laneInfo(p);
+  s+='<li>Staging: '+li2.lanes.length+' lanes, 2 per loading door ('+ROADDOORS.length+' doors, evenly spaced), each '+fmt(li2.wmin)+'\' wide, '+li2.across+' pallet'+(li2.across===1?'':'s')+' across and '+li2.deep+' deep ('+li2.per+' per lane). Fences run between the lanes from the back gates to the front gates, and every lane has its own gate at each end. From the doors: 10\' gap, '+fmt(li2.depth)+'\' of lanes, 12\' driveway, then the racking fence line, with a 1\' gap to the rack ends. Fences are 6\' high. The racking gates are the full width of the aisle they close.</li>';
+  s+='<li>Racking colours: blue uprights, orange beams, silver wire decks on every beam level.'+(p.real?' Realistic view shows pallets in natural colours, so switch to Basic to see the colour coding used in the table above.':'')+'</li>';
+  s+='<li>Truck sizes are typical, not a specific model. Check the stacking-aisle figure on the spec sheet of the trucks you buy. Sprinkler, lighting and fire-code clearances still need checking.</li>';
+  s+='</ul>';
+  s+=bomHtml(info);
+  document.getElementById('stats').innerHTML=s;
+}
+function bomHtml(info){
+  var b=info.bom,f=info.fence,h='<h2 style="margin-top:16px">Racking material list</h2><table><tr><th>Item</th><th class="n">Qty</th></tr>';
+  function r(n,q){return '<tr><td>'+n+'</td><td class="n">'+q+'</td></tr>';}
+  Object.keys(b.fr).map(Number).sort(function(a,c){return a-c;}).forEach(function(k){h+=r('Upright frame, '+k+'\' tall, 48" deep',b.fr[k]);});
+  h+='<tr class="tot"><td>Upright frames, total</td><td class="n">'+b.frames+'</td></tr>';
+  h+=r('Beams, 8\' (96")',b.beams)+r('Wire decks, 2 per bay level',b.decks)+r('Row spacers, back to back',b.spacers)+r('Base plates',b.plates)+r('Floor anchors, 2 per plate',b.anchors)+r('Beam safety clips, 2 per beam',b.clips)+r('Post guards at run ends',b.guards)+'</table>';
+  h+='<h2 style="margin-top:16px">Fence and gates</h2><table><tr><th>Item</th><th class="n">Qty</th></tr>';
+  var g={},names={lane:'Lane gate, double leaf (front and back)',slide:'Sliding gate',swing:'Swing gate'};
+  f.gates.forEach(function(q){var k=q.kind+'|'+fmt(q.w);g[k]=(g[k]||0)+1;});
+  Object.keys(g).forEach(function(k){var a=k.split('|');h+=r(names[a[0]]+', '+a[1]+'\' wide',g[k]);});
+  var nl=f.gates.filter(function(q){return q.kind==='lane';}).length;h+=r('Lane gate leaves (2 per lane gate, each about '+fmt(laneInfo(info.p).wmin/2)+'\' wide)',nl*2)+r('Maglocks, 1 per lane gate leaf',nl*2)+r('Fence, 6\' high, between gates',fmt(f.len)+' ft')+r('Fence posts (incl. gate posts)',f.posts)+'</table>';
+  h+='<ul class="notes"><li>Rack counts follow the layout drawn above and change with it. Frame heights are the rack height rounded up to the next even foot. Beams are 2 per bay per level above the floor level, and every beam level gets 2 wire decks. Spacers are 2 per frame line between neighbouring racks in a block. These are standard-size assumptions, so check them against the supplier quote.</li></ul>';
+  return h;
+}
+function renderInfo(){
+  var p=lastP;
+  if(!p){return;}
+  updateSummary(p);
+  if(model==='rot'&&infoRot){buildStatsRot(p,infoRot);}
+  else if(infoRacked){var i=infoRacked;buildStats(i.p,i.cnt,i.bays,i.topBeam,i.maxH,i.lay);}
+}
+
+/* inputs */
+var perr=document.getElementById('perr');
+function readParams(){
+  var aisle=parseFloat(document.getElementById('pAisle').value);
+  var std=parseFloat(document.getElementById('pStd').value);
+  var tall=parseFloat(document.getElementById('pTall').value);
+  var tn=parseInt(document.getElementById('pTallN').value,10);
+  var clr=parseFloat(document.getElementById('pClr').value);
+  var stg=parseFloat(document.getElementById('pStage').value);
+  var dz=parseFloat(document.getElementById('pDoorZ').value);
+  var dw=parseFloat(document.getElementById('pDoorW').value);
+  var bw=parseInt(document.getElementById('pBreakBays').value,10);
+  var bk=parseInt(document.getElementById('pBlocks').value,10);
+  var msg='';
+  if(!(aisle>=8&&aisle<=20)){msg='Aisle width must be between 8 and 20 ft.';}
+  else if(!(std>=3&&std<=10)){msg='Standard cube must be between 3 and 10 ft.';}
+  else if(!(tall>=3&&tall<=12)){msg='Tall cube must be between 3 and 12 ft.';}
+  else if(!(tn>=0&&tn<=4)){msg='Tall levels per column must be a whole number from 0 to 4.';}
+  else if(!(clr>=0&&clr<=8)){msg='Roof clearance must be between 0 and 8 ft.';}
+  else if(!(stg>=22&&stg<=82)){msg='Lane depth must be between 0 and 15 pallets (staging 22 to 82 ft: 10 ft door gap, lanes, 12 ft driveway).';}
+  else if(!(bk>=0&&bk<=4)){msg='Number of 4-deep blocks must be a whole number from 0 to 4.';}
+  else if(!(bw>=0&&bw<=3)){msg='Break width must be a whole number of bays from 0 to 3.';}
+  else if(!(dw>=8&&dw<=20)){msg='Connecting door width must be between 8 and 20 ft.';}
+  else if(!(dz-dw/2>=1&&dz+dw/2<=W-1)){msg='The connecting door must sit between 1 and 87 ft from the top wall.';}
+  perr.textContent=msg;
+  if(msg){return null;}
+  return {real:REAL,aisle:aisle,std:std,tall:tall,tallN:tn,clear:clr,staging:stg,dropBays:0,doorZ:dz,doorW:dw,breakBays:bw,bulk:document.getElementById('pBulk').checked,cutBays:Math.max(0,parseInt(document.getElementById('pCut').value,10)||0),arr:document.getElementById('pArr').value,blockCount:bk,fill:document.getElementById('pFill').checked,gatesOpen:document.getElementById('pGateOpen').checked,across:parseInt(document.getElementById('pAcross').value,10),rotDrop:'mouth',breaks:document.getElementById('pBreaks').value,truck:document.getElementById('pTruck').value,drop:'none'};
+}
+function update(){
+  var p=readParams();
+  if(!p){return;}
+  lastP=p;
+  var pl=document.getElementById('pLane');
+  if(document.activeElement!==pl){pl.value=Math.floor((p.staging-22)/4);}
+  infoRacked=buildAll(p);
+  infoRot=buildRot(p);
+  refreshDoor(p);
+  renderInfo();
+}
+['pAisle','pStd','pTall','pTallN','pClr','pStage','pDoorZ','pDoorW','pBreakBays','pBlocks','pCut'].forEach(function(id){document.getElementById(id).addEventListener('input',update);});
+document.getElementById('pTruck').addEventListener('change',update);
+document.getElementById('pLane').addEventListener('input',function(){
+  var v=parseInt(document.getElementById('pLane').value,10);
+  if(v>=0&&v<=15){document.getElementById('pStage').value=22+4*v;}
+  update();
+});
+document.getElementById('pArr').addEventListener('change',update);
+document.getElementById('pAcross').addEventListener('change',update);
+document.getElementById('pGateOpen').addEventListener('change',update);
+document.getElementById('pFill').addEventListener('change',update);
+document.getElementById('pBulk').addEventListener('change',update);
+document.getElementById('pBreaks').addEventListener('change',update);
+document.getElementById('pDoorSuggest').addEventListener('click',function(){
+  if(!lastP){return;}
+  var c=bestAisleCentre(lastP);
+  if(c!==null){document.getElementById('pDoorZ').value=c;update();}
+});
+
+/* camera views */
+function aspect(){return wrap.clientWidth/Math.max(1,wrap.clientHeight);}
+function setView(n){
+  var a=aspect(),t,p;
+  if(n==='top'){var d=Math.max(150,300/a);t=[93,0,44];p=[93,d,44.5];}
+  else if(n==='road'){t=[110,6,44];p=[110+Math.max(170,190/a),36,44.2];}
+  else{var d2=Math.max(250,360/a);t=[93,4,44];p=[93,4+0.795*d2,44+0.606*d2];}
+  controls.target.set(t[0],t[1],t[2]);
+  camera.position.set(p[0],p[1],p[2]);
+  controls.update();
+}
+function resize(){
+  var w=wrap.clientWidth,h=wrap.clientHeight;
+  renderer.setSize(w,h,false);
+  camera.aspect=w/Math.max(1,h);
+  camera.updateProjectionMatrix();
+}
+
+/* theme */
+var mq=window.matchMedia('(prefers-color-scheme: dark)');
+function isDark(){var t=document.documentElement.getAttribute('data-theme');return t==='dark';}
+function applyTheme(){
+  var d=isDark();
+  var bg=getComputedStyle(document.documentElement).getPropertyValue('--panel').trim()||(d?'#252523':'#fbfaf6');
+  scene.background=new THREE.Color(0xe3ebf4);
+  floorMat.color.set(d?0x4a4a46:0xd8d6cd);
+  floorRealMat.color.set(d?0x8a8a8a:0xffffff);
+  gridLines.material.color.set(d?0x62615b:0xb9b6ab);
+}
+function applyQuality(){
+  var r=REAL;
+  renderer.shadowMap.enabled=r;
+  sun.castShadow=r;
+  renderer.toneMapping=r?THREE.ACESFilmicToneMapping:THREE.NoToneMapping;
+  renderer.toneMappingExposure=1.25;
+  hemi.intensity=r?0.8:0.9;
+  sun.intensity=r?1.05:0.55;
+  floorMesh.material=r?floorRealMat:floorMat;
+  gridLines.visible=!r;
+  wallMat.map=r?wallTex:null;
+  wallMat.color.set(r?0xffffff:0xd3cfc3);
+  envReal.visible=r;
+  scene.traverse(function(o){
+    if(o.material){(Array.isArray(o.material)?o.material:[o.material]).forEach(function(m){m.needsUpdate=true;});}
+  });
+  applyTheme();
+}
+if(mq.addEventListener){mq.addEventListener('change',applyTheme);}
+new MutationObserver(applyTheme).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+
+/* controls */
+function setModel(m){
+  model=m;
+  var on=(m==='racked'||m==='rot');
+  racked.visible=(m==='racked');
+  rotated.visible=(m==='rot');
+  document.getElementById('statsBtn').style.display=on?'':'none';if(!on){document.getElementById('stats').classList.remove('open');}
+  document.getElementById('params').style.display=on?'':'none';
+  document.getElementById('summary').style.display=on?'':'none';
+  document.getElementById('setBtn').style.display=on?'':'none';
+  document.getElementById('tintWrap').style.display=on?'':'none';
+  [].forEach.call(document.querySelectorAll('.pa'),function(el){el.style.display=(m==='racked')?'':'none';});
+  [].forEach.call(document.querySelectorAll('.pl'),function(el){el.style.display=(m==='rot')?'':'none';});
+  [].forEach.call(document.querySelectorAll('#modelSeg button'),function(b){b.setAttribute('aria-pressed',b.dataset.m===m?'true':'false');});
+  if(lastP){refreshDoor(lastP);renderInfo();}
+}
+function setWalls(v){
+  walls.visible=(v!=='hidden');
+  walls.traverse(function(o){if(o.isMesh){o.castShadow=(v==='solid');}});
+  wallMat.transparent=(v==='ghost');
+  wallMat.opacity=(v==='ghost')?0.18:1;
+  wallMat.depthWrite=(v!=='ghost');
+  wallMat.needsUpdate=true;
+}
+[].forEach.call(document.querySelectorAll('#modelSeg button'),function(b){b.addEventListener('click',function(){setModel(b.dataset.m);});});
+[].forEach.call(document.querySelectorAll('#viewSeg button'),function(b){b.addEventListener('click',function(){
+  [].forEach.call(document.querySelectorAll('#viewSeg button'),function(o){o.setAttribute('aria-pressed',o===b?'true':'false');});
+  if(b.dataset.v==='walk'){enterWalk('doors');}
+  else{if(walk){leaveWalk(false);}setView(b.dataset.v);}
+});});
+document.getElementById('quality').addEventListener('change',function(e){REAL=(e.target.value==='real');applyQuality();update();});
+document.getElementById('roof').addEventListener('change',function(e){roofGroup.visible=e.target.checked;});
+document.getElementById('walls').addEventListener('change',function(e){setWalls(e.target.value);});
+document.getElementById('tint').addEventListener('change',function(e){tints.visible=e.target.checked;rotTints.visible=e.target.checked;});
+document.getElementById('fork').addEventListener('change',function(e){
+  mainTruck.visible=e.target.checked;aisleTruck.visible=e.target.checked;rotTruck.visible=e.target.checked;
+});
+controls.addEventListener('start',function(){
+  [].forEach.call(document.querySelectorAll('#viewSeg button'),function(o){o.setAttribute('aria-pressed','false');});
+});
+
+/* keyboard movement and walkthrough */
+var keys={},walk=false,yaw=0,pitch=0,hovering=false,lastT=performance.now(),roofWas=false;
+var EYE=5.5,WALK_R=1.3;
+function activeRects(){
+  if(model==='rot'&&infoRot){return infoRot.rects;}
+  if(model==='racked'&&infoRacked){return infoRacked.rects;}
+  return [];
+}
+function blocked(x,z){
+  if(x<1.5||x>L-1.5||z<1.5||z>W-1.5){return true;}
+  var rs=activeRects();
+  for(var i=0;i<rs.length;i++){
+    var r=rs[i];
+    if(x>r[0]-WALK_R&&x<r[1]+WALK_R&&z>r[2]-WALK_R&&z<r[3]+WALK_R){return true;}
+  }
+  return false;
+}
+function tryMove(dx,dz){
+  var x=camera.position.x,z=camera.position.z;
+  if(!blocked(x+dx,z)){x+=dx;}
+  if(!blocked(x,z+dz)){z+=dz;}
+  camera.position.x=x;camera.position.z=z;
+}
+function walkStart(name){
+  var p=lastP||{aisle:14,doorZ:52,staging:36},x=L-5,z=48,ya=Math.PI/2;
+  if(name==='aisle'){
+    if(model==='rot'&&infoRot&&infoRot.lay.aisles[1]){var a=infoRot.lay.aisles[1];z=(a[0]+a[1])/2;x=infoRot.lay.end-1;ya=Math.PI/2;}
+    else if(model==='racked'&&infoRacked&&infoRacked.lay.aisles[1]){var b=infoRacked.lay.aisles[1];x=(b[0]+b[1])/2;z=14;ya=Math.PI;}
+  }else if(name==='back'){
+    x=3;z=(model==='rot')?p.doorZ:44;ya=-Math.PI/2;
+  }
+  camera.position.set(x,EYE,z);
+  yaw=ya;pitch=0;
+}
+function setHud(on){
+  document.getElementById('hud').hidden=!on;
+  document.getElementById('pad').hidden=!on;
+}
+function enterWalk(start){
+  if(!walk){
+    walk=true;
+    controls.enabled=false;
+    camera.fov=70;camera.near=0.3;camera.updateProjectionMatrix();
+    camera.rotation.order='YXZ';
+    roofWas=roofGroup.visible;
+    roofGroup.visible=true;
+    document.getElementById('roof').checked=true;
+    setHud(true);
+    setHudText();
+  }
+  walkStart(start);
+  wrap.focus();
+}
+function leaveWalk(restoreView){
+  walk=false;locked=false;
+  if(document.exitPointerLock&&document.pointerLockElement){document.exitPointerLock();}
+  controls.enabled=true;
+  camera.fov=40;camera.near=1;camera.updateProjectionMatrix();
+  camera.rotation.order='XYZ';
+  roofGroup.visible=roofWas;
+  document.getElementById('roof').checked=roofWas;
+  setHud(false);
+  if(restoreView){
+    [].forEach.call(document.querySelectorAll('#viewSeg button'),function(o){o.setAttribute('aria-pressed',o.dataset.v==='persp'?'true':'false');});
+    setView('persp');
+  }
+}
+function isField(t){return t&&(t.tagName==='INPUT'||t.tagName==='SELECT'||t.tagName==='TEXTAREA');}
+var HANDLED={w:1,a:1,s:1,d:1,q:1,e:1,arrowup:1,arrowdown:1,arrowleft:1,arrowright:1};
+window.addEventListener('keydown',function(e){
+  if(isField(e.target)){return;}
+  var k=(e.key||'').toLowerCase();
+  if(k==='escape'&&walk){leaveWalk(true);return;}
+  if(!(walk||hovering||document.activeElement===wrap)){return;}
+  if(k==='shift'){keys.shift=true;return;}
+  if(HANDLED[k]){keys[k]=true;e.preventDefault();}
+});
+window.addEventListener('keyup',function(e){
+  var k=(e.key||'').toLowerCase();
+  if(k==='shift'){keys.shift=false;}
+  else if(HANDLED[k]){keys[k]=false;}
+});
+window.addEventListener('blur',function(){keys={};});
+wrap.addEventListener('mouseenter',function(){hovering=true;});
+wrap.addEventListener('mouseleave',function(){hovering=false;});
+wrap.addEventListener('pointerdown',function(e){if(!(e.target&&e.target.closest&&e.target.closest('button'))){wrap.focus();}});
+
+/* mouse look while walking: free (pointer lock) or drag */
+var look=null,lockOK=null,locked=false,mouseN={x:0.5,y:0.5,on:false};
+var freeLook=!!(window.matchMedia&&window.matchMedia('(pointer: fine)').matches);
+var hudText=document.getElementById('hudText'),hudLook=document.getElementById('hudLook');
+function isBtn(e){return e.target&&e.target.closest&&e.target.closest('button');}
+function setHudText(){
+  var t;
+  if(!freeLook){t='Walkthrough: W A S D or arrow keys to move, drag to look, Shift to run, Esc to leave';}
+  else if(lockOK===false){t='Walkthrough: W A S D to move, move the mouse toward the left or right edge to turn, Shift to run, Esc to leave';}
+  else{t='Walkthrough: click the view to capture the mouse, then move it to look. W A S D to move, Shift to run. Esc frees the mouse, Esc again leaves.';}
+  hudText.textContent=t;
+  hudLook.textContent='Mouse look: '+(freeLook?'free':'drag');
+}
+wrap.addEventListener('pointerdown',function(e){
+  if(!walk||isBtn(e)){return;}
+  if(freeLook){
+    if(lockOK!==false&&wrap.requestPointerLock){
+      try{var r=wrap.requestPointerLock();if(r&&r.catch){r.catch(function(){lockOK=false;setHudText();});}}
+      catch(err){lockOK=false;setHudText();}
+    }
+    return;
+  }
+  look={x:e.clientX,y:e.clientY};
+});
+document.addEventListener('pointerlockchange',function(){locked=(document.pointerLockElement===wrap);if(locked){lockOK=true;setHudText();}});
+document.addEventListener('pointerlockerror',function(){lockOK=false;locked=false;setHudText();});
+window.addEventListener('pointermove',function(e){
+  if(!walk){return;}
+  if(freeLook){
+    if(locked){
+      yaw-=(e.movementX||0)*0.0025;
+      pitch=Math.max(-1.3,Math.min(1.3,pitch-(e.movementY||0)*0.0025));
+    }else{
+      var rc=wrap.getBoundingClientRect();
+      mouseN.x=(e.clientX-rc.left)/rc.width;mouseN.y=(e.clientY-rc.top)/rc.height;
+      mouseN.on=mouseN.x>=0&&mouseN.x<=1&&mouseN.y>=0&&mouseN.y<=1;
+    }
+    return;
+  }
+  if(!look){return;}
+  yaw-=(e.clientX-look.x)*0.004;
+  pitch-=(e.clientY-look.y)*0.004;
+  pitch=Math.max(-1.3,Math.min(1.3,pitch));
+  look={x:e.clientX,y:e.clientY};
+});
+hudLook.addEventListener('click',function(){
+  freeLook=!freeLook;
+  if(!freeLook&&document.pointerLockElement){document.exitPointerLock();}
+  setHudText();
+});
+window.addEventListener('pointerup',function(){look=null;});
+
+[].forEach.call(document.querySelectorAll('#hud [data-w]'),function(b){b.addEventListener('click',function(){walkStart(b.dataset.w);});});
+document.getElementById('hudExit').addEventListener('click',function(){leaveWalk(true);});
+[].forEach.call(document.querySelectorAll('#pad button'),function(b){
+  var k=b.dataset.k;
+  b.addEventListener('pointerdown',function(e){keys[k]=true;e.preventDefault();});
+  ['pointerup','pointerleave','pointercancel'].forEach(function(t){b.addEventListener(t,function(){keys[k]=false;});});
+});
+
+function tick(dt){
+  var fwd=((keys.w||keys.arrowup)?1:0)-((keys.s||keys.arrowdown)?1:0);
+  if(walk){
+    var side=(keys.d?1:0)-(keys.a?1:0);
+    var turn=(keys.arrowleft?1:0)-(keys.arrowright?1:0);
+    yaw+=turn*1.8*dt;
+    if(freeLook&&lockOK===false&&mouseN.on&&!look){var mdx=mouseN.x-0.5;if(Math.abs(mdx)>0.15){yaw-=(mdx-(mdx>0?0.15:-0.15))*3.2*dt;}pitch=-(mouseN.y-0.5)*1.0;}
+    var sp=(keys.shift?22:9)*dt;
+    tryMove((-Math.sin(yaw)*fwd+Math.cos(yaw)*side)*sp,(-Math.cos(yaw)*fwd-Math.sin(yaw)*side)*sp);
+    camera.position.y=EYE;
+    camera.rotation.set(pitch,yaw,0,'YXZ');
+    return;
+  }
+  var r=((keys.d||keys.arrowright)?1:0)-((keys.a||keys.arrowleft)?1:0);
+  var rot=(keys.e?1:0)-(keys.q?1:0);
+  if(!fwd&&!r&&!rot){return;}
+  var ox=camera.position.x-controls.target.x,oz=camera.position.z-controls.target.z;
+  var dist=Math.max(20,Math.sqrt(ox*ox+camera.position.y*camera.position.y+oz*oz));
+  var fx=-ox,fz=-oz,fl=Math.sqrt(fx*fx+fz*fz)||1;
+  fx/=fl;fz/=fl;
+  var sp2=dist*0.3*(keys.shift?2.5:1)*dt;
+  var mx=(fx*fwd-fz*r)*sp2,mz=(fz*fwd+fx*r)*sp2;
+  camera.position.x+=mx;camera.position.z+=mz;
+  controls.target.x+=mx;controls.target.z+=mz;
+  if(rot){
+    var ang=rot*1.2*dt,c=Math.cos(ang),sn=Math.sin(ang);
+    var rx=camera.position.x-controls.target.x,rz=camera.position.z-controls.target.z;
+    camera.position.x=controls.target.x+rx*c-rz*sn;
+    camera.position.z=controls.target.z+rx*sn+rz*c;
+  }
+  controls.update();
+}
+
+document.getElementById('statsBtn').addEventListener('click',function(){var st=document.getElementById('stats');st.classList.toggle('open');this.setAttribute('aria-pressed',st.classList.contains('open')?'true':'false');});
+var setBtn=document.getElementById('setBtn'),parEl=document.getElementById('params');
+parEl.dataset.closed='true';
+function syncSet(){var c=parEl.dataset.closed==='true';setBtn.textContent=c?'Settings ▾':'Settings ▴';setBtn.setAttribute('aria-expanded',c?'false':'true');}
+setBtn.addEventListener('click',function(){parEl.dataset.closed=(parEl.dataset.closed==='true')?'false':'true';syncSet();});
+syncSet();
+var fsBtn=document.getElementById('fsBtn'),fsx=false;
+function fsState(){var on=!!document.fullscreenElement||fsx;fsBtn.textContent=on?'Exit full screen':'Full screen';resize();}
+function setFull(on){
+  if(on){
+    if(wrap.requestFullscreen){var pr=wrap.requestFullscreen();if(pr&&pr.catch){pr.catch(function(){fsx=true;wrap.className='fsx';fsState();});}}
+    else{fsx=true;wrap.className='fsx';}
+  }else{
+    if(document.fullscreenElement&&document.exitFullscreen){document.exitFullscreen();}
+    fsx=false;wrap.className='';
+  }
+  setTimeout(fsState,60);
+}
+fsBtn.addEventListener('click',function(){setFull(!(document.fullscreenElement||fsx));});
+document.addEventListener('fullscreenchange',fsState);
+window.addEventListener('keydown',function(e){if(e.key==='Escape'&&fsx){setFull(false);}});
+if(window.ResizeObserver){new ResizeObserver(resize).observe(wrap);}
+window.addEventListener('resize',resize);
+applyQuality();
+resize();
+update();
+setModel('rot');
+setWalls('solid');
+setView('persp');
+(function loop(){requestAnimationFrame(loop);var now=performance.now(),dt=Math.min(0.1,(now-lastT)/1000);lastT=now;tick(dt);if(!walk){controls.update();}renderer.render(scene,camera);})();
+})();
+</script>
+</body>
+</html>
