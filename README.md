@@ -20,10 +20,13 @@ portal's pull-request flow. Both use the same Supabase project (`hzagwndglwhceps
 | `admin.html` | **Admin**: users and roles (invite, edit, remove), audit log, load lookup, sync health with run-now. Backed by `admin_*` functions that check the caller has the `admin` role (migration `20261027130000_admin_core.sql`); changes are written to `audit_log`. | Microsoft, `admin` role |
 
 | `build.html` | **Build progress** (warehouse racking project): progress per item (count, checklist or percent; add your own), the 3D model, and the plans PDF with download / print. For the project manager and admins. | Microsoft, `projects` or `admin` role |
+| `build-dashboard.html` | **Build dashboard**: a miniature 3D model of the fit-out building that fills in as items are built, plus progress, milestones and deadlines. `?k=TOKEN` is the read-only share link for management (no sign-in). | Microsoft, `projects` / `projects_team` / `admin`; or a share link |
 
 ### Build progress and the `projects` role
 
 `build.html` does not use `startPage()` (that loads truck types and ship-via codes, which a `projects` user must not read). Data is in `build_items` / `build_checks` / `build_log` (RLS on, no grants; only the `build_*` functions, which need `projects` or `admin`). The model (`model/warehouse-3d.html`) and plan PDFs (`plans/*.pdf`) are in the **private** storage bucket `build-files`, not in this public repo; upload them with the Supabase dashboard (or `supabase storage cp`) and re-upload after each new plan revision. Migration `20261203150000_build_progress.sql`.
+
+**Build dashboard** (`build-dashboard.html`, drawing code in `build-site.js`): the site model data (building, racks, fences, doors, cameras) is stored in `build_site`, not in this repo. Admins create, replace or turn off a read-only share link from the dashboard (`build_share_*`); `build_public(token)` is the only function open to anonymous visitors and returns progress and the model only (no names, notes, owners or activity). Migration `20261204120000_build_dashboard.sql`.
 
 **Safety:** `dispatch_has_role()` with no argument means "any dispatch role" and is used by ~47 policies and functions (shipments, loads, customers, values). The migration redefines it so "any role" **excludes `projects` and `projects_team`**. If you write a new check that tests `dispatch_roles` directly, list the roles explicitly and never include either.
 
