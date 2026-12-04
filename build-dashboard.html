@@ -125,6 +125,10 @@
   dialog p { font-size:13.5px; color:var(--text-muted); }
   @media (max-width:1100px) { .stage, .lower { grid-template-columns:1fr; } .view { height:62vh; min-height:420px; } .top h2 { font-size:25px; } }
   @media (max-width:760px) { .view { height:auto; aspect-ratio:4/3; min-height:0; } .pbar { padding:14px 16px; } .pbar .pc { font-size:30px; } .dash { padding-left:12px; padding-right:12px; } }
+  /* centred header: the pages here are different widths */
+  .lms-tabs-in { justify-content:safe center; }
+  .lms-title { justify-content:center; text-align:center; }
+  .lms-title h1 .fit { font-weight:500; color:var(--text-muted); } .lms-title h1 .fit::before { content:"·"; margin:0 .5em; }
 </style>
 </head>
 <body>
@@ -339,6 +343,7 @@
     }
     D.admin = me.roles.includes('admin');
     drawChrome({ title: 'Ashenheim Project', crumb: false, nav: [['build-dashboard.html', 'Dashboard', true], ['build.html#progress', 'Progress'], ['build.html#model', '3D model'], ['build.html#plans', 'Plans']], name: me.name || session.user.email, roles: me.roles });
+    { const h1 = document.querySelector('.lms-title h1'); if (h1) h1.insertAdjacentHTML('beforeend', '<span class="fit">Warehouse fit-out</span>'); }
     try { await load(); } catch (e) { document.getElementById('app').innerHTML = errBox(e, "Couldn't load the build dashboard"); return; }
     render();
   })();

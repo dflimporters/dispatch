@@ -26,6 +26,10 @@
   .btabs { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:14px; }
   .btabs .grow { flex:1; }
   .btabs a.btn { text-decoration:none; }
+  /* centred header: the pages here are different widths */
+  .lms-tabs-in { justify-content:safe center; }
+  .lms-title { justify-content:center; text-align:center; }
+  .lms-title h1 .fit { font-weight:500; color:var(--text-muted); } .lms-title h1 .fit::before { content:"·"; margin:0 .5em; }
   .bmodel .lms-title, .bmodel .lms-foot, .bmodel .notes { display:none; }
   .bmodel .page { padding:0; max-width:none; }
   .bmodel .btabs { margin:0; padding:8px 14px; background:var(--surface); border-bottom:1px solid var(--border); }
@@ -473,6 +477,7 @@
     const h0 = (location.hash || '').slice(1); if (TABS.some(([k]) => k === h0)) X.tab = h0;
     const nav = [['build-dashboard.html', 'Dashboard'], ...TABS.map(([k, l]) => ['#' + k, l])];
     drawChrome({ title: 'Ashenheim Project', crumb: false, nav, name: me.name || session.user.email, roles: me.roles });
+    { const h1 = document.querySelector('.lms-title h1'); if (h1) h1.insertAdjacentHTML('beforeend', '<span class="fit">Warehouse fit-out</span>'); }
     const h = (location.hash || '').slice(1); if (TABS.some(([k]) => k === h)) X.tab = h;
     render();
     try { await load(); } catch (e) { document.getElementById('app').innerHTML = `<div class="bwrap">${errBox(e, "Couldn't load the build items")}</div>`; return; }
