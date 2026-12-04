@@ -13,7 +13,7 @@
     Progress  racking / fencing / loading doors / cameras / WiFi, and any item you add. An item is a
               count (x of y bays), a checklist (door 3 cut, door 3 installed) or a percent.
     3D model  the full model, warehouse-3d.html in this folder (a normal page in the repo, shown in a frame).
-    Plans     the plan PDFs, from build-files/plans/, newest revision first, with download and print.
+    Plans     the plan PDFs in the repo (plans/), newest revision first, with download and print.
   Everything goes through the build_* database functions (supabase/migrations/20261203150000_*.sql).
   This page does NOT use startPage(): that loads truck types and ship-via codes, which a 'projects' user
   (deliberately) cannot read.
@@ -111,14 +111,12 @@
 <script>
 (function () {
   'use strict';
-  const BUCKET = 'build-files';
   const PLANS_DIR = 'plans';
   const TABS = [['progress', 'Progress'], ['model', '3D model'], ['plans', 'Plans']];
   const KINDS = { count: 'Count (x of y)', checklist: 'Checklist (tick steps)', percent: 'Percent (0 to 100)' };
   const X = { tab: 'progress', items: [], archived: [], log: [], busy: false, loaded: false,
               me: null, edit: false, team: [], people: [], assign: [], filter: 'all',
-              plans: null,        // { files:[{name,path}], sel:name, url, err }
-              planBlobs: new Map() };
+            planSel: null };
 
   const num = v => (v === '' || v == null) ? null : Number(v);
   const fnum = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -189,19 +187,25 @@
   // ---------------------------------------------------------------- render
   function render() {
     const app = document.getElementById('app');
-    const tabs = `<div class="btabs"><a class="btn" href="build-dashboard.html" title="Back to the dashboard">← Dashboard</a><div class="seg" role="tablist">${TABS.map(([k, l]) =>
-      `<button role="tab" data-act="tab" data-k="${k}" class="${X.tab === k ? 'on' : ''}" aria-selected="${X.tab === k}">${l}</button>`).join('')}</div></div>`;
     let body = '';
     if (X.tab === 'progress') body = progressHtml();
     else if (X.tab === 'model') body = modelHtml();
     else body = plansHtml();
     // keep scroll when redrawing after an update
     const y = window.scrollY;
-    app.innerHTML = `<div class="bwrap ${X.tab === 'progress' ? '' : 'wide'}">${tabs}${body}</div><div class="lms-foot"><b>DFL Importers &amp; Distributors</b> · Warehouse build</div>`;
+    app.innerHTML = `<div class="bwrap ${X.tab === 'progress' ? '' : 'wide'}">${body}</div><div class="lms-foot"><b>DFL Importers &amp; Distributors</b> · Warehouse build</div>`;
     document.body.classList.toggle('bmodel', X.tab === 'model');
     window.scrollTo(0, y);
+    syncNav();
     fitFrames();
   }
+  function syncNav() {
+    document.querySelectorAll('.lms-tabs a').forEach(a => {
+      const k = (a.getAttribute('href').split('#')[1]) || '', on = a.getAttribute('href').startsWith('#') && k === X.tab;
+      a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+  }
+  window.addEventListener('hashchange', () => { const h = (location.hash || '').slice(1); if (TABS.some(([k]) => k === h) && h !== X.tab) { X.tab = h; render(); } });
   // The model and the plans fill the window: from the top of the frame to the bottom edge.
   function fitFrames() {
     document.querySelectorAll('iframe.frame').forEach(f => {
@@ -343,48 +347,21 @@
   }
 
   // ---------------------------------------------------------------- plans
+  // Plan PDFs live in the repo (plans/). To add a revision: drop the PDF in plans/ and add its name at the top of this list.
+  const PLAN_FILES = ['DFL-warehouse-plans-RevB.pdf'];
+  function planUrl(n) { return PLANS_DIR + '/' + encodeURIComponent(n); }
   function revOf(name) { const m = /Rev([A-Z]+)/i.exec(name); return m ? m[1].toUpperCase() : ''; }
   function plansHtml() {
-    const p = X.plans;
-    if (!p) { loadPlans(); return `<div class="card" style="padding:18px">${skeleton(1)}</div>`; }
-    if (p.err) return `<div class="err-state"><p>${esc(p.err)}</p><button class="btn" data-act="retryplans">Try again</button></div>`;
-    if (!p.files.length) return `<div class="empty-state"><p><b>No plans uploaded yet.</b></p><p>Ask Joel to upload the PDF to <code>${BUCKET}/${PLANS_DIR}/</code>.</p></div>`;
-    const sel = p.files.find(f => f.name === p.sel) || p.files[0];
-    const rev = revOf(sel.name), latest = sel === p.files[0];
-    return `<div class="plans-head"><div class="grow"><b>${esc(sel.name)}</b>${rev ? ` · Rev ${esc(rev)}` : ''}${latest ? ' · <span style="color:#0f9f6e;font-weight:600">latest</span>' : ' · <span style="color:#b45309;font-weight:600">older revision</span>'}</div>
-        <button class="btn" data-act="dlplan">Download</button><button class="btn" data-act="printplan">Print</button><button class="btn" data-act="openplan">Open in new tab</button></div>
-      ${p.url ? `<iframe id="planframe" class="frame" title="${esc(sel.name)}" src="${p.url}"></iframe>` : skeleton(1)}
+    const files = PLAN_FILES;
+    if (!files.length) return `<div class="empty-state"><p><b>No plans added yet.</b></p></div>`;
+    const sel = files.includes(X.planSel) ? X.planSel : files[0];
+    const rev = revOf(sel), latest = sel === files[0];
+    return `<div class="plans-head"><div class="grow"><b>${esc(sel)}</b>${rev ? ` · Rev ${esc(rev)}` : ''}${latest ? ' · <span style="color:#0f9f6e;font-weight:600">latest</span>' : ' · <span style="color:#b45309;font-weight:600">older revision</span>'}</div>
+        <a class="btn" href="${planUrl(sel)}" download="${esc(sel)}">Download</a><button class="btn" data-act="printplan">Print</button><a class="btn" href="${planUrl(sel)}" target="_blank" rel="noopener">Open in new tab</a></div>
+      <iframe id="planframe" class="frame" title="${esc(sel)}" src="${planUrl(sel)}"></iframe>
       <div class="notes">Sheets 1 to 4 are meant to be printed large (24 × 36, fit to paper). On a phone, use Download or Open in new tab.</div>
-      ${p.files.length > 1 ? `<details class="more"><summary>Other revisions (${p.files.length - 1})</summary><div class="oldrevs">${p.files.filter(f => f !== sel).map(f => `<a data-act="pickplan" data-name="${esc(f.name)}">${esc(f.name)}</a>`).join('')}</div></details>` : ''}`;
+      ${files.length > 1 ? `<details class="more"><summary>Other revisions (${files.length - 1})</summary><div class="oldrevs">${files.filter(f => f !== sel).map(f => `<a data-act="pickplan" data-name="${esc(f)}">${esc(f)}</a>`).join('')}</div></details>` : ''}`;
   }
-  async function loadPlans() {
-    if (X.plansBusy) return; X.plansBusy = true;
-    try {
-      // PDFs may be in plans/ or straight in the bucket's top level; show both.
-      const found = [];
-      for (const dir of [PLANS_DIR, '']) {
-        const { data, error } = await sb.storage.from(BUCKET).list(dir, { limit: 100 });
-        if (error) throw error;
-        (data || []).filter(f => /\.pdf$/i.test(f.name)).forEach(f => found.push({ name: f.name, path: dir ? dir + '/' + f.name : f.name }));
-      }
-      const files = found.sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }));   // RevC before RevB
-      X.plans = { files, sel: files[0] && files[0].name, url: null };
-      if (files.length) await fetchPlan(files[0]);
-    } catch (e) { X.plans = { files: [], err: "Couldn't load the plans: " + errMsg(e) }; }
-    X.plansBusy = false;
-    if (X.tab === 'plans') render();
-  }
-  async function fetchPlan(f) {
-    let b = X.planBlobs.get(f.path);
-    if (!b) {
-      const { data, error } = await sb.storage.from(BUCKET).download(f.path);
-      if (error) throw error;
-      b = { blob: data, url: URL.createObjectURL(data) };
-      X.planBlobs.set(f.path, b);
-    }
-    X.plans.url = b.url;
-  }
-  const curPlan = () => X.plans && X.plans.files.find(f => f.name === X.plans.sel);
 
   // ---------------------------------------------------------------- events
   document.addEventListener('click', async e => {
@@ -393,8 +370,6 @@
     const id = b.dataset.id, A = b.dataset.act;
     const item = id ? X.items.find(x => x.id === Number(id)) : null;
     switch (A) {
-      case 'tab': X.tab = b.dataset.k; try { history.replaceState(null, '', '#' + X.tab); } catch (x) {} render();
-        break;
       case 'add': { const d = openDialog(formHtml(null)); wireKind(d); break; }
       case 'edit': if (item) { const d = openDialog(formHtml(item)); wireKind(d); } break;
       case 'close': document.getElementById('dlg').close(); break;
@@ -445,15 +420,9 @@
         t.value = t.value.slice(0, X.mStart) + ins + t.value.slice(t.selectionStart);
         const pos = X.mStart + ins.length; closeMention(); t.focus(); t.setSelectionRange(pos, pos); break;
       }
-      case 'retryplans': X.plans = null; render(); break;
-      case 'pickplan': { const f = X.plans.files.find(x => x.name === b.dataset.name); X.plans.sel = f.name; X.plans.url = null; render();
-        try { await fetchPlan(f); } catch (x) { toast(errMsg(x), true); } render(); break; }
-      case 'dlplan': { const f = curPlan(); const h = f && X.planBlobs.get(f.path); if (!h) break;
-        const a = document.createElement('a'); a.href = h.url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); break; }
-      case 'openplan': { const f = curPlan(); const h = f && X.planBlobs.get(f.path); if (h) window.open(h.url, '_blank', 'noopener'); break; }
-      case 'printplan': { const f = curPlan(); const h = f && X.planBlobs.get(f.path); if (!h) break;
-        const fr = document.getElementById('planframe');
-        try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (x) { window.open(h.url, '_blank', 'noopener'); toast('Opened in a new tab. Press Ctrl+P there to print.'); }
+      case 'pickplan': X.planSel = b.dataset.name; render(); break;
+      case 'printplan': { const fr = document.getElementById('planframe');
+        try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (x) { window.open(fr.src, '_blank', 'noopener'); toast('Opened in a new tab. Press Ctrl+P there to print.'); }
         break; }
     }
   });
@@ -501,8 +470,9 @@
         <button class="btn" onclick="signOut()">Sign out</button>`);
       return;
     }
-    const nav = [];
-    drawChrome({ title: 'Warehouse build progress', nav, name: me.name || session.user.email, roles: me.roles });
+    const h0 = (location.hash || '').slice(1); if (TABS.some(([k]) => k === h0)) X.tab = h0;
+    const nav = [['build-dashboard.html', 'Dashboard'], ...TABS.map(([k, l]) => ['#' + k, l])];
+    drawChrome({ title: 'Ashenheim Project', crumb: false, nav, name: me.name || session.user.email, roles: me.roles });
     const h = (location.hash || '').slice(1); if (TABS.some(([k]) => k === h)) X.tab = h;
     render();
     try { await load(); } catch (e) { document.getElementById('app').innerHTML = `<div class="bwrap">${errBox(e, "Couldn't load the build items")}</div>`; return; }
