@@ -29,7 +29,7 @@
   .chip2 { font-size:12px; font-weight:700; letter-spacing:.2px; padding:4px 11px; border-radius:99px; background:#e0e7ff; color:#3730a3; }
   .chip2.done { background:#dcfce7; color:#166534; } .chip2.none { background:#e2e8f0; color:#475569; }
   .top .acts { margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; }
-  .top .acts a.btn { text-decoration:none; display:inline-flex; align-items:center; gap:7px; }
+  .top .acts .btn { text-decoration:none; display:inline-flex; align-items:center; gap:7px; }
   .btn.big { padding:9px 15px; font-size:13.5px; border-radius:10px; }
   .btn svg, .tile svg.ti { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
   /* stage */
@@ -214,7 +214,7 @@
     const upd = D.updated ? ' · updated ' + new Date(D.updated).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
 
     app.innerHTML = `
-      <div class="top"><div><h2>Warehouse fit-out <span class="chip2 ${status[1]}">${status[0]}</span></h2>
+      <div class="top"><div><h2>${PUBLIC ? "Warehouse fit-out " : ""}<span class="chip2 ${status[1]}">${status[0]}</span></h2>
         <div class="sub">Racking, loading doors, fencing, cameras and network · Ashenheim${PUBLIC ? upd : ''}</div></div>${acts}</div>
       <div class="card pbar"><div class="pc">${pctTxt(ov)}<small>complete</small></div><div class="track"><div class="bar ${barCls(ov)}"><i style="width:${w(ov)}%"></i></div></div><div class="cnt"><span><b>${done}</b>done</span><span><b>${going}</b>in progress</span><span><b>${notst}</b>not started</span></div></div>
       <div class="stage"><div class="card view" id="view"><div class="viewbtns"><button class="btn small" data-act="explode">Pull apart</button><button class="btn small" data-act="reset">Reset view</button><button class="btn small" data-act="expand">Full screen</button></div></div>
