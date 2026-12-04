@@ -319,6 +319,7 @@ async function startPage({ page, role, title, onReady, onEnvChange }) {
                  ['tower.html', 'Control Tower', ['supervisor', 'manager'], 'tower'],
                  ['loadsheet.html', 'Load sheets', ['supervisor', 'manager', 'invoicer', 'checker'], 'loadsheet'],
                  ['returns.html', 'Returns', ['supervisor', 'manager'], 'returns'],
+                 ['exceptions.html', 'Exceptions', ['supervisor', 'manager', 'admin', 'batcher'], 'exceptions'],
                  ['security.html', 'Security check', ['security', 'supervisor', 'manager'], 'security'],
                  ['contacts.html', 'Contacts', ['supervisor', 'manager'], 'contacts'],
                  ['invoicing.html', 'Invoicing', ['supervisor', 'invoicer'], 'supervisor'], ['dashboard.html', 'Dashboard', ['manager', 'supervisor'], 'dashboard'],

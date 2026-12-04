@@ -28,6 +28,9 @@
 .sheet .chg { border:3px solid #000; padding:6px 12px; margin-bottom:12px; font-size:14px; font-weight:700; }
 .sheet .chg > b { display:block; font-size:12px; letter-spacing:1px; text-transform:uppercase; background:#000; color:#fff; margin:-6px -12px 5px; padding:3px 12px; }
 .sheet .chg .w { font-weight:400; font-size:12px; color:#333; }
+.sheet .rsn { border:3px solid #000; padding:6px 12px; margin-bottom:12px; font-size:13px; }
+.sheet .rsn b { text-transform:uppercase; letter-spacing:.8px; }
+.sheet .rs { display:block; font-size:10.5px; font-weight:800; border:1.5px solid #000; background:#000; color:#fff; border-radius:3px; padding:0 4px; margin-top:2px; width:fit-content; }
 .sheet .mvd { display:block; font-size:10.5px; font-weight:700; border:1.5px solid #000; border-radius:3px; padding:0 4px; margin-top:2px; width:fit-content; }
 .sheet.cs td.addr { font-size:10.5px; }
 .sheet.cs th.r,.sheet.cs td.r { text-align:right; }
@@ -94,10 +97,15 @@
   // detailed = every item line under each customer's invoice. Quantities are what is going out (the checker's final
   // qty), from lm_check_sheet. Works at any stage of the load.
   const qn = n => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  // Resend invoices: whole invoices going out again. The goods were picked and checked on their first load and are
+  // waiting in the loading bay, so the trucker collects them there. Flagged per invoice and once at the top.
+  const rsTag = i => i && i.resend ? `<span class="rs">RESEND${i.orig_load_nbr ? ' · was ' + esc(i.orig_load_nbr) : ''}</span>` : '';
+  const hasResend = s => (s.stops || []).some(st => (st.shipments || []).some(i => i.resend));
+  const rsBanner = s => hasResend(s) ? `<div class="rsn"><b>Resend invoices on this load</b> · picked and checked already, waiting in the loading bay. Marked RESEND below.</div>` : '';
   function checkHead(s, title, big, chg) {
     const far = big && s.farthest ? `<div class="farthest"><b class="l">Furthest stop</b><span class="v">${esc(s.farthest.label || s.farthest.zone)}</span></div>` : '';
     return `<div class="sh"><img src="assets/dfl-logo-color.png" alt="DFL Importers"><div class="t">${title}<b>${esc(s.load_nbr)}</b></div></div>
-      ${changeBanner(chg)}${far}<div class="cmeta${big ? ' big' : ''}"><span><b>Trucker</b> ${esc(s.trucker || s.ship_via || '')}</span><span><b>Ship via</b> ${esc(s.ship_via || '')}${s.truck_type ? ' · ' + esc(s.truck_type) : ''}</span>
+      ${changeBanner(chg)}${rsBanner(s)}${far}<div class="cmeta${big ? ' big' : ''}"><span><b>Trucker</b> ${esc(s.trucker || s.ship_via || '')}</span><span><b>Ship via</b> ${esc(s.ship_via || '')}${s.truck_type ? ' · ' + esc(s.truck_type) : ''}</span>
         <span><b>Date</b> ${esc(niceDate(s.load_date))}${s.wave && s.wave !== 'ACU' ? ' · ' + esc(s.wave) : ''}</span></div>`;
   }
   const stopUnits = st => (st.shipments || []).reduce((t, x) => t + (x.lines || []).reduce((u, l) => u + Number(l.qty || 0), 0), 0);
@@ -107,14 +115,14 @@
   function checkFoot(s) {
     const rc = (s.recon || []).length ? `<div class="foot"><span><b>Differs from the checker's count:</b> ${s.recon.map(r => `${esc(r.description || r.inventory_id)} (sheet ${qn(r.sheet)}, counted ${qn(r.counted)})`).join('; ')}</span></div>` : '';
     return `${rc}<div class="csign"><span>Checker: ____________________</span><span>Trucker: ____________________</span><span>Loaded at: ________</span></div>
-      <div class="foot"><span>${esc(s.check_status === 'confirmed' ? 'Quantities as confirmed by the checker.' : 'Not confirmed by the checker yet: quantities may change. Reprint after confirming.')}</span><span>Printed ${esc(stamp(new Date().toISOString()))}</span></div>`;
+      <div class="foot"><span>${esc(s.has_shipments === false ? 'Resend load: goods were picked and checked on their first load.' : s.check_status === 'confirmed' ? 'Quantities as confirmed by the checker.' : 'Not confirmed by the checker yet: quantities may change. Reprint after confirming.')}</span><span>Printed ${esc(stamp(new Date().toISOString()))}</span></div>`;
   }
   function checkSummaryHtml(s, chg) {
     const stops = shippingStops(s);
     return `<div class="sheet cs">${checkHead(s, 'Trucker check-off: summary', false, chg)}
       <table><thead><tr><th>#</th><th>Customer</th><th>Address</th><th>Area</th><th>Invoices</th><th class="r">Units</th><th class="b">Loaded</th><th class="b">Delivered</th><th>Notes</th></tr></thead><tbody>
         ${stops.map(x => `<tr><td class="n">${x.seq}</td><td><b>${esc(x.customer_name || x.customer_id)}</b>${movedTag(chg, x.shipments)}</td><td class="addr">${esc([x.address, x.city].filter(Boolean).join(', '))}</td><td>${esc(x.zone || x.city || '')}</td>
-          <td>${esc((x.shipments || []).map(i => i.invoice_nbr || 'not invoiced').join(', '))}</td><td class="r">${qn(stopUnits(x))}</td>
+          <td>${(x.shipments || []).map(i => esc(i.invoice_nbr || 'not invoiced') + rsTag(i)).join(', ')}</td><td class="r">${qn(stopUnits(x))}</td>
           <td class="b"><span class="box"></span></td><td class="b"><span class="box"></span></td><td class="nt"></td></tr>`).join('')}
         <tr class="tot"><td></td><td><b>Total</b></td><td></td><td></td><td>${plural(stops.reduce((t, x) => t + (x.shipments || []).length, 0), 'invoice')}</td><td class="r">${qn(stops.reduce((t, x) => t + stopUnits(x), 0))}</td><td></td><td></td><td></td></tr>
       </tbody></table>${checkFoot(s)}</div>`;
@@ -127,7 +135,7 @@
       if (!items.has(k)) items.set(k, { id: l.inventory_id, descr: l.description, uom: l.uom, total: 0, rows: [] });
       const it = items.get(k);
       it.total += Number(l.qty || 0);
-      it.rows.push({ seq: st.seq, cust: st.customer_name || st.customer_id, zone: st.zone, inv: i.invoice_nbr || 'not invoiced', qty: l.qty, mv: movedTag(chg, [i.shipment_nbr]) });
+      it.rows.push({ seq: st.seq, cust: st.customer_name || st.customer_id, zone: st.zone, inv: i.invoice_nbr || 'not invoiced', qty: l.qty, mv: movedTag(chg, [i.shipment_nbr]) + rsTag(i) });
     })));
     const list = [...items.values()].sort((x, y) => String(x.descr || x.id).localeCompare(String(y.descr || y.id), undefined, { numeric: true, sensitivity: 'base' }));
     return `<div class="sheet cs">${checkHead(s, 'Trucker check-off: by item', true, chg)}
