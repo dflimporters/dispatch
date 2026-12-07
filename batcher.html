@@ -349,7 +349,7 @@
         <td class="r num">${r.invoice_amount != null ? money(r.invoice_amount) : ''}</td></tr>`).join('')}</tbody></table>
       <div class="selbar" style="position:static;margin-top:10px;box-shadow:none">
         <b>${n ? plural(n, 'invoice') + ' ticked' : 'Tick the invoices to add'}</b>
-        <select id="rsTo" aria-label="Add to load"><option value="">Choose a load…</option>${loads.map(l => `<option value="${l.id}" ${B.rsTo === String(l.id) ? 'selected' : ''}>${esc(l.load_nbr)} · ${esc(l.ship_via || l.truck_type || l.wave)}${l.status === 'draft' ? ' (draft)' : l.status === 'ready' ? ' (with liaison)' : ''}</option>`).join('')}${['AM', 'PM'].map(w => `<option value="new:${w}" ${B.rsTo === 'new:' + w ? 'selected' : ''}>New ${w} load</option>`).join('')}</select>
+        <select id="rsTo" aria-label="Add to load"><option value="">Choose a load…</option>${loads.map(l => `<option value="${l.id}" ${B.rsTo === String(l.id) ? 'selected' : ''}>${esc(l.load_nbr)} · ${esc(l.ship_via ? [l.ship_via, (codeInfo(l.ship_via) || {}).description || l.contractor].filter(Boolean).join(' · ') : (l.truck_type || l.wave))}${l.status === 'draft' ? ' (draft)' : l.status === 'ready' ? ' (with liaison)' : ''}</option>`).join('')}${['AM', 'PM'].map(w => `<option value="new:${w}" ${B.rsTo === 'new:' + w ? 'selected' : ''}>New ${w} load</option>`).join('')}</select>
         <button class="btn small primary" data-act="resend_add" ${n && B.rsTo ? '' : 'disabled'}>Add to load</button>
       </div></div>`;
   }
