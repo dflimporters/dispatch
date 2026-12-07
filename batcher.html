@@ -103,7 +103,8 @@
     ltab: new Map(), pk: new Map(),   // pk: pickup day/time typed but not saved, per load id
     drafts: new Map(), returning: new Set(), changing: new Set(), was: new Map(), poll: null, open: new Set(), seen: new Set(),
     cycle: null, cycMap: new Map(), cycleOnly: false, ordAt: new Map(), focusOnly: false,
-    resends: [] };   // invoice_resends rows: queued (waiting) and loaded (on a load); entered on exceptions.html
+    resends: [], rsSel: new Set(), rsTo: '' };   // rsSel / rsTo: ticked resends and the chosen load, kept across redraws
+      // invoice_resends rows: queued (waiting) and loaded (on a load); entered on exceptions.html
 
 
   // Transfer cycle (transfers.html): the orders that were on the latest transfer list when it was built at the 2pm cut-off.
@@ -334,13 +335,23 @@
   function resendPanel() {
     const q = B.resends.filter(r => r.status === 'queued');
     if (!q.length) return '';
-    const open = visLoads();   // any load that exists for this date, drafts first; a resend never changes what is written to Acumatica
-    const drafts = open.filter(l => l.status === 'draft').concat(open.filter(l => l.status !== 'draft'));
+    const ids = new Set(q.map(r => r.id));
+    B.rsSel = new Set([...B.rsSel].filter(id => ids.has(id)));   // only ones still waiting
+    const open = visLoads();   // loads for this date; drafts first. A resend never changes what is written to Acumatica.
+    const loads = open.filter(l => l.status === 'draft').concat(open.filter(l => l.status !== 'draft'));
+    if (B.rsTo && !B.rsTo.startsWith('new:') && !loads.some(l => String(l.id) === B.rsTo)) B.rsTo = '';
+    const n = B.rsSel.size;
     return `<div class="card" style="padding:12px 14px;margin-bottom:14px"><h2 style="margin:0 0 8px">Invoices to resend <span class="muted">${q.length} waiting</span></h2>
-      <table class="ships"><tbody>${q.map(r => `<tr data-resend="${r.id}"><td class="num"><b>${esc(r.invoice_ref)}</b>${r.orig_load_nbr ? `<div class="muted">was ${esc(r.orig_load_nbr)}</div>` : ''}</td>
-        <td>${esc(r.customer_name || r.customer_id || '')}${r.invoice_amount != null ? ` <span class="muted">${money(r.invoice_amount)}</span>` : ''}<div class="muted">${esc(r.reason)}</div></td>
-        <td style="white-space:nowrap"><select data-resend-to aria-label="Add to load">${drafts.map(l => `<option value="${l.id}">${esc(l.load_nbr)}${l.status === 'draft' ? '' : ' (' + (l.status === 'ready' ? 'with liaison' : 'trucker set') + ')'}</option>`).join('')}${['AM', 'PM'].map(w => `<option value="new:${w}">New ${w} load</option>`).join('')}</select>
-          <button class="btn small" data-act="resend_add">Add</button></td></tr>`).join('')}</tbody></table></div>`;
+      <table class="ships"><thead><tr><th class="cb"><input type="checkbox" data-rs-all ${n === q.length ? 'checked' : ''} aria-label="Select all resends"></th><th>Invoice</th><th>Customer</th><th>Reason</th><th class="r">Amount</th></tr></thead>
+      <tbody>${q.map(r => `<tr data-resend="${r.id}" class="${B.rsSel.has(r.id) ? 'sel' : ''}"><td class="cb"><input type="checkbox" data-rs-pick="${r.id}" ${B.rsSel.has(r.id) ? 'checked' : ''} aria-label="Select ${esc(r.invoice_ref)}"></td>
+        <td class="num"><b>${esc(r.invoice_ref)}</b>${r.orig_load_nbr ? `<div class="muted">was ${esc(r.orig_load_nbr)}</div>` : ''}</td>
+        <td>${esc(r.customer_name || r.customer_id || '')}</td><td class="muted">${esc(r.reason)}</td>
+        <td class="r num">${r.invoice_amount != null ? money(r.invoice_amount) : ''}</td></tr>`).join('')}</tbody></table>
+      <div class="selbar" style="position:static;margin-top:10px;box-shadow:none">
+        <b>${n ? plural(n, 'invoice') + ' ticked' : 'Tick the invoices to add'}</b>
+        <select id="rsTo" aria-label="Add to load"><option value="">Choose a load…</option>${loads.map(l => `<option value="${l.id}" ${B.rsTo === String(l.id) ? 'selected' : ''}>${esc(l.load_nbr)} · ${esc(l.ship_via ? [l.ship_via, (codeInfo(l.ship_via) || {}).description || l.contractor].filter(Boolean).join(' · ') : (l.truck_type || l.wave))}${l.status === 'draft' ? ' (draft)' : l.status === 'ready' ? ' (with liaison)' : ''}</option>`).join('')}${['AM', 'PM'].map(w => `<option value="new:${w}" ${B.rsTo === 'new:' + w ? 'selected' : ''}>New ${w} load</option>`).join('')}</select>
+        <button class="btn small primary" data-act="resend_add" ${n && B.rsTo ? '' : 'disabled'}>Add to load</button>
+      </div></div>`;
   }
   function resendsOnLoad(l) {
     const rs = B.resends.filter(r => r.load_id === l.id);
@@ -720,10 +731,14 @@
     const id = card && Number(card.dataset.load);
     const a = btn.dataset.act;
     if (a === 'resend_add') {
-      const tr = btn.closest('[data-resend]'), rid = Number(tr.dataset.resend), to = tr.querySelector('[data-resend-to]').value;
+      const ids = [...B.rsSel], to = B.rsTo;
+      if (!ids.length || !to) return;
+      const nm = to.startsWith('new:') ? 'a new ' + to.slice(4) + ' load' : (B.loads.find(x => String(x.id) === to) || {}).load_nbr;
+      if (!confirm('Add ' + plural(ids.length, 'resend invoice') + ' to ' + nm + '?')) return;
       act(async () => {
         const target = to.startsWith('new:') ? await newLoad(to.slice(4), []) : Number(to);
-        await rpc('dispatch_resend_assign', { p_ids: [rid], p_load: target });
+        await rpc('dispatch_resend_assign', { p_ids: ids, p_load: target });
+        B.rsSel.clear();
       }); return;
     }
     if (a === 'resend_remove') { const rid = Number(btn.closest('[data-resend]').dataset.resend); act(() => rpc('dispatch_resend_unassign', { p_ids: [rid] })); return; }
@@ -811,6 +826,9 @@
     if (t.id === 'loadStatus') { B.status = t.value; render(); return; }
     if (t.id === 'loadSort') { B.sortBy = t.value; render(); return; }
     if (t.id === 'datePick') { if (t.value) setDate(t.value); return; }
+    if (t.dataset.rsPick) { const id = Number(t.dataset.rsPick); t.checked ? B.rsSel.add(id) : B.rsSel.delete(id); render(); return; }
+    if (t.hasAttribute('data-rs-all')) { B.rsSel = new Set(t.checked ? B.resends.filter(r => r.status === 'queued').map(r => r.id) : []); render(); return; }
+    if (t.id === 'rsTo') { B.rsTo = t.value; render(); return; }
     if (t.dataset.pick) { t.checked ? B.sel.add(t.dataset.pick) : B.sel.delete(t.dataset.pick); render(); return; }
     if (t.dataset.zone != null) {
       visFree().filter(r => (r.shipping_zone || 'No zone') === t.dataset.zone)
