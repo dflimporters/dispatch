@@ -13,3 +13,4 @@ Agreed ideas that are not scheduled yet. Pull one into a phase when it's ready.
 - **Driver app with proof of delivery.**
 - **Real AI help (later)**: unusual-load and unusual-order flags, reading rep notes, short-pick summaries for purchasing, rep order entry.
 - **Switch the area mapping to Acumatica Warehouse Locations** after the warehouse move.
+- **Own-fleet board and far/near rotation** (5 own trucks now: 2×5t, 1×10t, 2×12t; +4×12t in 2027). Per truck: status (out / returning with ETA / available / in service), available-from time, far-day vs near-day, and a "stage tonight" flag. Rules: a truck that returns late is not sent far the next day; driver and sideman never load the next day's truck (warehouse pre-loads); late return means a later start. Hold until the owner asks to build it.
