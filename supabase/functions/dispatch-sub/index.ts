@@ -11,6 +11,8 @@
 //   shipvia   -> set the load's Ship Via on the shipment (the SO does not inherit one)
 //   confirmed -> take off hold, Control Qty = Shipped Qty, Confirm Shipment
 //   joined    -> _substitution_join_load: put the shipment and its lines on the same load, mark the load sheet stale
+//   close-out -> (close_state, apart from the steps above) close the WHOLE original order line, or cancel the order if it
+//                was the only line and nothing shipped on it, so it can't be re-shipped or sit on back order. See closeOut().
 //
 // POST JSON { action, ... } with the signed-in user's access token as Authorization: Bearer <token>. verify_jwt is
 // off because the token and the caller's dispatch role are checked here, as in dispatch-orders.
@@ -325,6 +327,122 @@ async function runOne(acu: Acu, env: string, row: any, load: any, warehouse: str
 }
 
 // ------------------------------------------------------------------
+// 7. Close out the ORIGINAL order line so it can't be shipped again or show as back-ordered (the substitute went out on
+// its own SO). The whole line closes whatever quantity was substituted. If it was the only line on the order and nothing
+// shipped on it, the whole order is cancelled instead. Tracked in close_state, apart from the substitution's own state.
+// Never deletes anything that has picked quantity on it: if the original shipment still holds other lines it stops and
+// says what to do, and a retry (run the same substitution again) picks up from there.
+// NOTE: written against the contract API without a TEST tenant to prove it on; the first live substitution must be
+// watched (see close_note / the substitutions_unclosed view).
+const OPEN_SHIPMENT = ['Open', 'On Hold'];
+const DONE_SHIPMENT = ['Confirmed', 'Completed', 'Invoiced'];
+
+async function closeOut(acu: Acu, row: any) {
+  const fail = async (msg: string) => { await setRow(row.id, { close_state: 'failed', close_note: msg.slice(0, 700) }); };
+  try {
+    if (!row.orig_order_nbr) return await fail('No original order number was recorded for this substitution; close the original line in Acumatica by hand.');
+    const type = row.orig_order_type ?? 'SO';
+    const soUrl = `/SalesOrder/${encodeURIComponent(type)}/${encodeURIComponent(row.orig_order_nbr)}`;
+
+    await acu.lease();
+    let so = await acu.call('GET', `${soUrl}?$expand=Details,Shipments`);
+    if (!so.ok) return await fail(`couldn't read original order ${row.orig_order_nbr}: ${so.status} ${acuError(so.data)}`);
+    const lines: any[] = so.data.Details ?? [];
+    const sameItem = lines.filter(d => v(d.InventoryID) === row.source_inventory_id);
+    const target = (row.orig_order_line != null ? lines.find(d => Number(v(d.LineNbr)) === Number(row.orig_order_line)) : null)
+      ?? (sameItem.length === 1 ? sameItem[0] : null);
+    if (!target) return await fail(`couldn't find the ${row.source_inventory_id} line on original order ${row.orig_order_nbr}; close it in Acumatica by hand.`);
+    const lineNbr = Number(v(target.LineNbr));
+
+    const status = String(v(so.data.Status) ?? '');
+    if (/cancel/i.test(status) || /complet/i.test(status) || v(target.Completed) === true) {
+      await setRow(row.id, { close_state: 'done', close_action: 'already_closed', close_note: `Original order ${row.orig_order_nbr} line ${lineNbr} was already ${v(target.Completed) === true ? 'complete' : status.toLowerCase()}.`, closed_at: new Date().toISOString() });
+      return;
+    }
+
+    // What is on the original order's shipments for this line.
+    let shippedOnLine = 0;
+    const toDelete: { id: string; nbr: string }[] = [];
+    const nbrs = [...new Set((so.data.Shipments ?? []).map((s: any) => v(s.ShipmentNbr)).filter(Boolean))] as string[];
+    for (const n of nbrs) {
+      await acu.lease();
+      const sh = await acu.call('GET', `/Shipment/${encodeURIComponent(n)}?$expand=Details`);
+      if (!sh.ok) return await fail(`couldn't read original shipment ${n}: ${sh.status} ${acuError(sh.data)}`);
+      const st = String(v(sh.data.Status) ?? '');
+      const ds: any[] = sh.data.Details ?? [];
+      const mine = ds.filter(d => v(d.OrderNbr) === row.orig_order_nbr && Number(v(d.OrderLineNbr)) === lineNbr);
+      if (!mine.length) continue;
+      if (DONE_SHIPMENT.includes(st)) { shippedOnLine += mine.reduce((t, d) => t + (Number(v(d.ShippedQty)) || 0), 0); continue; }
+      if (!OPEN_SHIPMENT.includes(st)) return await fail(`original shipment ${n} is ${st}; sort it in Acumatica, then run the substitution again.`);
+      if (mine.length === ds.length) toDelete.push({ id: sh.data.id, nbr: n });   // this line is all that's on it: nothing is lost by removing it
+      else return await fail(`original shipment ${n} is still open and has other items on it besides ${row.source_inventory_id}. Confirm it (or take the ${row.source_inventory_id} line off it), then run the substitution again to close the original line.`);
+    }
+
+    for (const d of toDelete) {
+      await acu.lease();
+      const del = await acu.call('DELETE', `/Shipment/${encodeURIComponent(d.id)}`);
+      if (!del.ok) return await fail(`couldn't remove the empty original shipment ${d.nbr}: ${del.status} ${acuError(del.data)}`);
+    }
+
+    // Cancel the order only when this is its one line and nothing went out on it; otherwise close just the line.
+    const cancelWhole = lines.length === 1 && shippedOnLine <= 0;
+    await acu.lease();
+    if (cancelWhole) {
+      await acu.action('/SalesOrder/CancelSalesOrder', { entity: { id: so.data.id } });
+    } else {
+      const put = await acu.call('PUT', `/SalesOrder?$expand=Details`, {
+        id: so.data.id, Details: [{ id: target.id, Completed: { value: true } }],
+      });
+      if (!put.ok) return await fail(`Acumatica refused to complete line ${lineNbr} on order ${row.orig_order_nbr}: ${put.status} ${acuError(put.data)}`);
+    }
+
+    // Read it back: don't call it closed unless Acumatica says so.
+    await acu.lease();
+    so = await acu.call('GET', `${soUrl}?$expand=Details`);
+    const st2 = so.ok ? String(v(so.data.Status) ?? '') : '';
+    const t2 = so.ok ? (so.data.Details ?? []).find((d: any) => Number(v(d.LineNbr)) === lineNbr) : null;
+    const closed = cancelWhole ? /cancel/i.test(st2) : (v(t2?.Completed) === true || /complet/i.test(st2));
+    if (!closed) return await fail(`asked Acumatica to close original order ${row.orig_order_nbr}${cancelWhole ? '' : ` line ${lineNbr}`} but it reads back as ${st2 || 'unreadable'}; check it in Acumatica.`);
+
+    const what = cancelWhole ? `Original order ${row.orig_order_nbr} cancelled (only line, replaced by ${row.sub_inventory_id} on SO ${row.new_order_nbr}).`
+      : `Original order ${row.orig_order_nbr} line ${lineNbr} (${row.source_inventory_id}) closed; replaced by ${row.sub_inventory_id} on SO ${row.new_order_nbr}.`;
+    await setRow(row.id, { close_state: 'done', close_action: cancelWhole ? 'order_cancelled' : 'line_completed', close_note: what, closed_at: new Date().toISOString() });
+
+    // Leave a trail on the original order. Not essential, so a failure here is only logged.
+    try {
+      await acu.lease();
+      await acu.call('PUT', `/SalesOrder`, { id: so.data.id, note: { value: `Substituted: ${what} Shipment ${row.new_shipment_nbr ?? '?'}.` } });
+    } catch (e) { console.error('close-out note failed', e); }
+  } catch (e: any) {
+    await fail(String(e?.message ?? e)).catch(() => {});
+  }
+}
+
+// Read-only: substitutions that are done but whose original order isn't closed, with what Acumatica says about each now.
+async function closeoutReport(env: string) {
+  const { data: rows, error } = await admin.from('substitutions_unclosed').select('*').eq('env', env).order('created_at');
+  if (error) return { ok: false, error: error.message };
+  const t = TARGETS[env]; const why = t.check();
+  const out: any[] = [];
+  if (!why && (rows ?? []).length) {
+    const acu = new Acu(t, `sub report ${env}`);
+    try {
+      await acu.login();
+      for (const r of rows!) {
+        if (!r.orig_order_nbr) { out.push({ ...r, acumatica_status: null }); continue; }
+        await acu.lease();
+        const so = await acu.call('GET', `/SalesOrder/${encodeURIComponent(r.orig_order_type ?? 'SO')}/${encodeURIComponent(r.orig_order_nbr)}?$expand=Details&$select=OrderNbr,Status`);
+        const d = so.ok ? (so.data.Details ?? []).find((x: any) => Number(v(x.LineNbr)) === Number(r.orig_order_line)) : null;
+        out.push({ ...r, acumatica_status: so.ok ? v(so.data.Status) : `unreadable (${so.status})`, line_open_qty: d ? (Number(v(d.OpenQty)) || null) : null, line_completed: d ? v(d.Completed) === true : null });
+      }
+    } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
+    finally { await acu.logout(); }
+    return { ok: true, rows: out };
+  }
+  return { ok: true, rows: rows ?? [], note: why ?? undefined };
+}
+
+// ------------------------------------------------------------------
 async function run(env: string, p: any, actor: { id: string; name: string }) {
   const t = TARGETS[env]; const why = t.check(); if (why) return { ok: false, error: why };
   const loadId = Number(p.load_id), src = String(p.source_inventory_id ?? ''), sub = String(p.sub_inventory_id ?? '').trim();
@@ -387,12 +505,19 @@ async function run(env: string, p: any, actor: { id: string; name: string }) {
 
   const started = Date.now();
     for (let i = 0; i < saved.length; i++) {
-      const row = saved[i];
-      if (row.state === 'done') continue;
+      let row = saved[i];
+      if (row.state === 'done') {
+        // Substitution finished earlier; retry the original-order close-out if that didn't finish.
+        if (row.close_state !== 'done' && Date.now() - started <= BUDGET_MS) await closeOut(acu, row);
+        continue;
+      }
       if (Date.now() - started > BUDGET_MS) { await setRow(row.id, { state: 'queued' }); continue; }
       const { data: orig } = await admin.from(env === 'live' ? 'shipments' : 'shipments_test').select('warehouse_id').eq('shipment_nbr', row.orig_shipment_nbr).maybeSingle();
       try { await runOne(acu, env, row, load, orig?.warehouse_id ?? '71'); }
-      catch (e: any) { await setRow(row.id, { state: 'failed', error: String(e?.message ?? e).slice(0, 700) }).catch(() => {}); }
+      catch (e: any) { await setRow(row.id, { state: 'failed', error: String(e?.message ?? e).slice(0, 700) }).catch(() => {}); continue; }
+      // Substitute is on the load: now close the original line. Its own status, so a failure here never undoes the above.
+      const { data: fresh } = await admin.from('substitutions').select('*').eq('id', row.id).single();
+      if (fresh) await closeOut(acu, fresh);
     }
   } catch (e: any) {
     return { ok: false, error: String(e?.message ?? e) };
@@ -429,6 +554,8 @@ Deno.serve(async (req) => {
         return json(await searchItems(env, String(p.q ?? '')));
       case 'run':
         return json(await run(env, p, actor));
+      case 'closeout_report':
+        return json(await closeoutReport(env));
       default:
         return json({ ok: false, error: `unknown action ${p.action}` }, 400);
     }
