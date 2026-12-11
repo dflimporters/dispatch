@@ -365,8 +365,10 @@
           ${statusPill(l.status)} ${l.check_status ? `<span class="pill ${l.check_status === 'confirmed' ? 'ok' : 'warn'}">Check: ${esc(l.check_status)}</span>` : ''}
           ${loadOriginTags(l)}
           ${l.released_at ? '<span class="pill info" title="' + esc(l.released_reason || '') + '">Released without check</span>' : ''}
+          ${(() => { const n = d.shipments.filter(s => canCancelShip(l, s)).length;
+            return n ? `<button class="btn small danger" id="cancel-load" style="margin-left:auto" title="Deletes ${plural(n, 'shipment')} in Acumatica and tells the warehouse what to take back">Cancel load</button>` : ''; })()}
           ${['done', 'partial'].includes(l.status) && l.check_status !== 'confirmed' && l.check_status !== 'confirming' && !l.confirm_requested_at && d.shipments.length && (isAdmin() || D.me.roles.includes('supervisor'))
-            ? '<button class="btn small danger" id="release-load" style="margin-left:auto" title="For a load that already left without being picked and checked here">Release without check</button>' : ''}
+            ? '<button class="btn small danger" id="release-load" title="For a load that already left without being picked and checked here">Release without check</button>' : ''}
         </div>
         ${l.released_at ? `<div class="warnbox info">Released without check by ${esc(l.released_name || '')} at ${esc(fullStamp(l.released_at))}: ${esc(l.released_reason || '')}</div>` : ''}
         <div class="kv">
@@ -469,6 +471,32 @@
       catch (e) { toast(errMsg(e), true); }
       draw();
     });
+    const cl = m.querySelector('#cancel-load');
+    if (cl) cl.onclick = async () => {
+      const l = A.load.load, ships = (A.load.shipments || []).filter(s => canCancelShip(l, s));
+      if (!ships.length) return;
+      const env = l.env === 'live' ? 'live Acumatica' : 'Acumatica TEST';
+      const list = ships.map(s => `  ${s.shipment_nbr}${s.customer_name ? ' ' + s.customer_name : ''}${s.order_nbr ? ', SO ' + s.order_nbr : ''}`).join('\n');
+      const why = prompt(`Cancel load ${l.load_nbr}?\n\nThis DELETES ${plural(ships.length, 'shipment')} in ${env} (Acumatica can't cancel one). It can't be undone, and the sales orders go back to unshipped:\n${list}\n\nAnything already picked is flagged so the warehouse takes it back.\n\nWhy is the load being cancelled?`);
+      if (why == null) return;
+      if (why.trim().length < 3) { toast('Say why the load is being cancelled', true); return; }
+      cl.disabled = true;
+      const done = [], back = [];
+      let failed = null;
+      for (const s of ships) {   // one at a time; stop at the first refusal so nothing is half-guessed
+        try {
+          const r = await callAcu('cancel_shipment', { env: l.env, shipment_nbr: s.shipment_nbr, reason: `Load cancelled: ${why.trim()}` });
+          if (!r || !r.ok) throw new Error((r && r.error) || "Couldn't cancel the shipment");
+          done.push(s.shipment_nbr);
+          if (r.touched) (r.lines || []).forEach(x => back.push(`${x.qty} x ${x.description || x.inventory_id}`));
+        } catch (e) { failed = `${s.shipment_nbr}: ${errMsg(e)}`; break; }
+      }
+      try { await openLoad(l.id); } catch (e) { /* the result below still tells the story */ }
+      if (failed) toast(`Stopped at shipment ${failed}. ${done.length ? done.length + ' cancelled before that.' : ''}`, true);
+      else toast(`${l.load_nbr} cancelled: ${plural(done.length, 'shipment')} deleted`);
+      if (back.length) alert(`Some of ${l.load_nbr} was already picked or checked. Take these back off and return them to stock:\n\n${back.join('\n')}\n\nThe pickers, checker and Invoicing now see this on ${l.load_nbr} until a supervisor clears it.`);
+      draw();
+    };
     const rel = m.querySelector('#release-load');
     if (rel) rel.onclick = async () => {
       const l = A.load.load;
