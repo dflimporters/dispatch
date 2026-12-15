@@ -164,9 +164,18 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ phase: "C", error: "Reconcile failed", detail: rErr.message }), { status: 500, headers: { "Content-Type": "application/json" } });
   }
 
+  // Phase D — drop lines Acumatica no longer returns. Any order refreshed this run had all of its
+  // current lines refreshed, so its lines not touched this run were deleted/replaced in Acumatica.
+  // They are moved to so_ordered_items_deleted (the log); the visible table matches Acumatica.
+  const { data: purged, error: pErr } = await supabase.rpc("purge_stale_so_lines", { p_run_started: runStarted });
+  if (pErr) {
+    return new Response(JSON.stringify({ phase: "D", error: "Purge failed", detail: pErr.message }), { status: 500, headers: { "Content-Type": "application/json" } });
+  }
+
   return new Response(
     JSON.stringify({
       success: true,
+      purged_lines: purged,
       run_started: runStarted,
       recent_pass:   { rows_upserted: passA.upserted, status_changes: passA.statusChanges },
       live_pass:     { rows_upserted: passB.upserted, status_changes: passB.statusChanges },
