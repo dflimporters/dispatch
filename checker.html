@@ -52,6 +52,14 @@
   .item .acts .btn.none { background:#fff; color:#b91c1c; border-color:#fca5a5; font-size:13px; min-height:40px; margin-left:18px; }
   .item .acts .btn.subbtn { border-color:#f59e0b; color:var(--warn-text); }
   .item .acts .btn.subbtn.on { background:var(--warn-bg); font-weight:700; }
+  /* Resent invoices: whole invoices going out again, usually already picked and in the loading bay. Amber, so they
+     can't be mistaken for lines to count. */
+  .rsnote { background:#f59e0b; color:#111827; border-radius:12px; padding:12px 14px; margin:0 0 10px; font-size:15px; font-weight:600; }
+  .rsbox { border:3px solid #f59e0b; border-radius:14px; padding:10px; margin:14px 0 6px; }
+  .rsbox h3 { margin:0 0 4px; font-size:17px; color:var(--navy); }
+  .rscust { margin:12px 2px 6px; font-size:15px; color:var(--navy); display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .item.rs { grid-template-columns:minmax(0,1fr) auto; border-left:6px solid #f59e0b; }
+  .rstag { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.3px; background:#f59e0b; color:#111827; border-radius:999px; padding:2px 9px; }
   /* Slide-in form: from the right on a tablet, up from the bottom on a phone. */
   #subShade { position:fixed; inset:0; background:rgba(15,32,68,.45); opacity:0; pointer-events:none; transition:opacity .2s; z-index:60; }
   #subSheet { position:fixed; top:0; right:0; bottom:0; width:min(440px,100vw); background:var(--surface); box-shadow:-8px 0 30px rgba(15,32,68,.25); transform:translateX(100%); transition:transform .22s ease; z-index:61; display:flex; flex-direction:column; padding:18px; gap:12px; overflow-y:auto; }
@@ -78,12 +86,15 @@
 <script src="audit-tag.js"></script>
 <script>
   const AREAS = [[1, 'Area 1'], [2, 'Area 2'], [3, 'Area 3'], [4, 'Area 4'], [5, 'Area 5'], [6, 'Area 6'], [7, 'Area 7'], [0, 'Unassigned']];
-  const K = { q: '', date: jmDate(0), loads: [], picks: new Map(), items: new Map(), areaDone: [], staged: [], sel: null, filter: 'all', busy: false };
+  const K = { q: '', date: jmDate(0), loads: [], picks: new Map(), items: new Map(), areaDone: [], staged: [], resends: new Map(), sel: null, filter: 'all', busy: false };
   const areaName = a => (AREAS.find(x => x[0] === Number(a)) || [0, 'Unassigned'])[1];
 
   async function loadAll() {
     const e0 = K.epoch || 0;
-    const loads = (await fetchLoadsView(K.date)).filter(l => ['done', 'partial'].includes(l.status) && !l.closed_at);
+    const view = (await fetchLoadsView(K.date)).filter(l => !l.closed_at);
+    const resends = await loadResends(view);
+    // A load of resends only has nothing to write to Acumatica, so it stays 'confirmed'; the checker still needs to see it.
+    const loads = view.filter(l => ['done', 'partial'].includes(l.status) || (l.status === 'confirmed' && !l.ships.length && resends.has(l.id)));
     const ids = loads.map(l => l.id);
     await markTruckerChanges(loads);
     const r = ids.length ? await sb.rpc('dispatch_pick_bundle', { p_load_ids: ids, p_with_checks: true }) : { data: { picks: [], done: [], staged: [], items: [], gone: [] } };
@@ -93,6 +104,7 @@
     if (K.saving > 0 || (K.epoch || 0) !== e0) return false;
     K.loads = loads.sort((a, b) => isSpecialLoad(b) - isSpecialLoad(a) || pickupCmp(a, b)); // pickup / donation / promotion first, then by pickup time (today's, then later days, then none), ties in load-number (creation) order
     K.staged = r.data.staged || [];
+    K.resends = resends;
     K.cust = custIndex(r.data.customers);
     K.gone = r.data.gone || [];
     K.areaDone = r.data.done || [];
@@ -108,6 +120,47 @@
     }));
   }
 
+  // Resent invoices on these loads: load id -> one entry per invoice, with its lines from the check-off sheet data
+  // (the quantities that really went out the first time). lines is null if they couldn't be read: the invoice is
+  // still listed, never hidden.
+  async function loadResends(loads) {
+    const ids = loads.map(l => l.id);
+    if (!ids.length) return new Map();
+    const r = await sb.from('invoice_resends').select('*').eq('env', D.env).in('load_id', ids).in('status', ['loaded', 'delivered']).order('customer_name');
+    if (r.error) throw r.error;
+    const by = new Map();
+    (r.data || []).forEach(x => { if (!by.has(x.load_id)) by.set(x.load_id, []); by.get(x.load_id).push(x); });
+    await Promise.all([...by].map(async ([id, list]) => {
+      const sheet = await sb.rpc('lm_check_sheet', { p_load_id: id });
+      const stops = (!sheet.error && sheet.data && sheet.data.stops) || [];
+      by.set(id, list.map(x => {
+        for (const st of stops) {
+          const sh = st.shipments.find(y => y.resend && (y.shipment_nbr === x.shipment_nbr));
+          if (sh) return { ...x, zone: st.zone, city: st.city, lines: sh.lines };
+        }
+        return { ...x, lines: null };
+      }));
+    }));
+    return by;
+  }
+  const resendsOf = l => K.resends.get(l.id) || [];
+  const resendOnly = l => !l.ships.length && resendsOf(l).length > 0;
+
+  // The resent invoices on a load, by customer. For information: nothing here is counted or ticked.
+  function resendBox(l) {
+    const rs = resendsOf(l);
+    if (!rs.length) return '';
+    return `<section class="rsbox" id="rsbox" data-item="resends"><h3>Resent invoices on this load (${rs.length})</h3>
+      <div class="muted">Already picked: look for them in the loading bay. They are not part of the count.</div>
+      ${rs.map(x => {
+        const lines = (x.lines || []).filter(n => itemMatches(n, K.iq));
+        return `<div class="rscust"><b>${esc(x.customer_name || x.customer_id || '')}</b> <span class="rstag">Resend</span>${x.zone ? `<span class="zchip">${esc(x.zone)}</span>` : ''}
+          <span class="muted">Invoice <b>${esc(x.invoice_ref)}</b>${x.orig_load_nbr ? ` · was on ${esc(x.orig_load_nbr)}` : ''}</span></div>
+        ${x.lines == null ? '<div class="warnbox bad">The items on this invoice could not be read. Check the printed check-off sheet.</div>'
+          : lines.map(n => `<div class="item rs"><div><div class="desc">${esc(n.description || n.inventory_id)}</div><div class="meta">${esc(n.inventory_id)} · ${esc(n.uom || '')}</div></div><div class="need">${fmt(n.qty)}<small>resend</small></div></div>`).join('')}`;
+      }).join('')}</section>`;
+  }
+
   function itemsOf(l) { return K.items.get(l.id) || new Map(); }
   function checkState(l) {
     const picks = K.picks.get(l.id) || [], got = itemsOf(l);
@@ -121,6 +174,7 @@
   const withAcumatica = l => confirmQueued(l) || ['confirming', 'confirmed', 'partial'].includes(l.check_status);
   function checkPill(l) {
     const s = checkState(l);
+    if (resendOnly(l)) return '<span class="pill warn">Resends only · nothing to count</span>';
     if (l.released_at) return '<span class="pill info">Released without check</span>';
     if (l.check_status === 'confirmed') return '<span class="pill ok">Confirmed in Acumatica</span>';
     if (l.check_status === 'partial') return '<span class="pill bad">Acumatica problem · Invoicing</span>';
@@ -166,7 +220,7 @@
         ${sortButton()}
       </div>
       <div class="kpis">
-        <div class="kpi"><div class="l">To check</div><div class="v">${todo.length}</div><div class="s">${todo.filter(l => { const s = checkState(l); return s.areas && s.staged === s.areas; }).length} fully staged</div></div>
+        <div class="kpi"><div class="l">To check</div><div class="v">${todo.filter(l => !resendOnly(l)).length}</div><div class="s">${todo.filter(l => { const s = checkState(l); return s.areas && s.staged === s.areas; }).length} fully staged</div></div>
         <div class="kpi"><div class="l">Checked</div><div class="v">${done.length}</div><div class="s">handed to Invoicing</div></div>
         <div class="kpi"><div class="l">Short counts</div><div class="v">${K.loads.reduce((s, l) => s + checkState(l).short, 0)}</div><div class="s">items checked short</div></div>
       </div>
@@ -178,7 +232,7 @@
     const btn = l => {
       const s = checkState(l);
       const st = l.checker_done_at || (s.total && s.ticked === s.total) ? 'ok' : s.ticked ? 'part' : '';
-      return `<button class="rl ${cur && cur.id === l.id ? 'on' : ''}" data-open="${l.id}"><span class="dot ${st}"></span><span class="rb"><span class="lnbr" data-aud="${l.id}">${esc(l.load_nbr)}</span>${AuditTag.html(l.id)}${loadKindTags(l)}<span class="sub">${esc(l.ship_via || '')} · ${l.checker_done_at ? 'checked' : `${s.ticked}/${s.total}`}${(K.gone || []).some(g => g.load_id === l.id) ? ' · <b style="color:var(--bad-text)">shipment deleted</b>' : ''}${s.short ? ` · <b style="color:var(--warn-text)">${s.short} short</b>` : ''}${s.subs ? ` · <b style="color:var(--warn-text)">${s.subs} sub</b>` : ''}</span><span class="pkt">${pickupTag(l, !!l.checker_done_at)}</span></span></button>`;
+      return `<button class="rl ${cur && cur.id === l.id ? 'on' : ''}" data-open="${l.id}"><span class="dot ${st}"></span><span class="rb"><span class="lnbr" data-aud="${l.id}">${esc(l.load_nbr)}</span>${AuditTag.html(l.id)}${loadKindTags(l)}<span class="sub">${esc(l.ship_via || '')} · ${resendOnly(l) ? 'resends only' : l.checker_done_at ? 'checked' : `${s.ticked}/${s.total}`}${resendsOf(l).length ? ` <span class="rstag">${resendsOf(l).length} resend${resendsOf(l).length === 1 ? '' : 's'}</span>` : ''}${(K.gone || []).some(g => g.load_id === l.id) ? ' · <b style="color:var(--bad-text)">shipment deleted</b>' : ''}${s.short ? ` · <b style="color:var(--warn-text)">${s.short} short</b>` : ''}${s.subs ? ` · <b style="color:var(--warn-text)">${s.subs} sub</b>` : ''}</span><span class="pkt">${pickupTag(l, !!l.checker_done_at)}</span></span></button>`;
     };
     return `<nav class="rail" aria-label="Loads">${todo.map((l, i) => pickupHeading(i ? todo[i - 1] : null, l) + btn(l)).join('')}${done.length ? `<div class="rh">Checked</div>${done.map(btn).join('')}` : ''}</nav>`;
   }
@@ -211,18 +265,20 @@
         <span class="target">${esc(l.ship_via || '')}</span> <span class="muted">${esc(l.contractor || '')}</span> ${truckerChgPill(l)}</div><div>${pickupTag(l, finished)} ${l.pickup_at ? '' : bayTag(l)} ${checkPill(l)}
         <button class="btn small" data-act="bay_arrival" title="For a truck that could not scan in at the bay">${l.bay_arrived_at ? 'Clear arrival' : 'Truck arrived'}</button>${l.bay_arrived_at ? ` <button class="btn small" data-act="bay_departure">${l.bay_left_at ? 'Clear left' : 'Truck left'}</button>` : ''}</div></div>
       <div class="zchips"><span class="zl">Zones (${l.zones.length}):</span>${l.zones.map(z => `<span class="zchip">${esc(z)}</span>`).join('') || '<span class="muted">none</span>'}</div>
+      ${resendsOf(l).length ? `<div class="rsnote">This load has ${plural(resendsOf(l).length, 'resent invoice')}, already picked and in the loading bay. <button class="btn small" data-act="see_resends">See them</button></div>` : ''}
       <div class="muted" style="margin-bottom:10px">${plural(l.count, 'shipment')} · ${plural(all.length, 'item')}${s.areas ? ` · ${s.staged}/${s.areas} areas staged` : ''}${!finished && who ? ` · Checking: <b>${esc(who)}</b> <button class="back" data-whochange style="margin:0 0 0 6px">Change</button>` : ''}</div>
       ${goneBanner((K.gone || []).filter(g => g.load_id === l.id))}
       ${finished ? '' : pickupNudge(l, unchecked, 'check')}
       ${s.areas && s.staged < s.areas && !finished ? `<div class="warnbox info">${s.areas - s.staged} of ${s.areas} area(s) not staged yet.</div>` : ''}
       ${finished ? `<div class="warnbox info">${withAcumatica(l) ? 'Invoicing has this load in Acumatica now.' : 'Check finished. Invoicing confirms this load in Acumatica.'}</div>` : ''}
-      ${!all.length ? '<div class="warnbox bad">No item lines for this load\'s shipments' + (D.env === 'live' ? ' (the live line sync may not be running yet).' : '; pull fresh TEST data.') + '</div>' : ''}
-      ${!finished && !who && all.length ? whoPrompt(l) : `
+      ${!all.length && !resendOnly(l) ? '<div class="warnbox bad">No item lines for this load\'s shipments' + (D.env === 'live' ? ' (the live line sync may not be running yet).' : '; pull fresh TEST data.') + '</div>' : ''}
+      ${!finished && !who && all.length ? whoPrompt(l) + resendBox(l) : `
       ${all.length ? `<div class="fbar"><div class="seg" id="fSeg"><button data-filter="all" class="${f === 'all' ? 'on' : ''}">All ${all.length}</button><button data-filter="todo" class="${f === 'todo' ? 'on' : ''}">Unchecked ${unchecked}</button><button data-filter="short" class="${f === 'short' ? 'on' : ''}">Short ${shortN}</button></div>${itemSearchBox(K.iq || '')}</div>` : ''}
       ${lines.map(x => itemRow(l, x, got.get(x.inventory_id), locked)).join('')}
       ${all.length && !lines.length ? `<div class="card"><div class="empty">${K.iq ? `Nothing matches “${esc(K.iq)}”.` : f === 'short' ? 'No short lines.' : 'Every line is checked.'}</div></div>` : ''}
+      ${resendBox(l)}
       ${all.length ? `<div class="sumbar">
-        <span><b>${s.ticked}</b> of ${s.total} lines checked${s.short ? ` · ${s.short} short` : ''}${s.subs ? ` · ${plural(s.subs, 'substitution')} needed` : ''}${unchecked && !finished ? ` · ${unchecked} to go` : ''}</span><span class="spacer"></span>
+        <span><b>${s.ticked}</b> of ${s.total} lines checked${s.short ? ` · ${s.short} short` : ''}${s.subs ? ` · ${plural(s.subs, 'substitution')} needed` : ''}${unchecked && !finished ? ` · ${unchecked} to go` : ''}${resendsOf(l).length ? ` · plus ${plural(resendsOf(l).length, 'resent invoice')}` : ''}</span><span class="spacer"></span>
         ${finished ? (canReopen ? '<button class="btn small" data-act="reopen">Reopen check</button>' : '')
           : `<button class="btn primary" data-act="finish" ${s.ticked === s.total ? '' : 'disabled'}>Finish check</button>`}
       </div>` : ''}`}
@@ -381,6 +437,7 @@
     const b = t.closest('[data-act]');
     if (!b) return;
     const l = K.loads.find(x => x.id === K.sel);
+    if (b.dataset.act === 'see_resends') { const box = document.getElementById('rsbox'); if (box) box.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
     if (b.dataset.act === 'finish') {
       const s = checkState(l);
       if (!confirm(`Finish checking ${l.load_nbr}?\n\n${s.short ? `${plural(s.short, 'item')} checked short. ` : ''}${s.subs ? `${plural(s.subs, 'item')} flagged for substitution. ` : ''}It goes to Invoicing, and you can't change lines after this unless you reopen it.`)) return;
