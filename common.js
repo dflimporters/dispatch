@@ -423,7 +423,9 @@ async function fetchLoads(date, opts) {
   ]);
   if (cur.error) throw cur.error;
   if (old.error) throw old.error;
-  return hydrateLoads((old.data || []).map(l => ({ ...l, carried: true })).concat(cur.data || []), opts);
+  // resends: the coordinator and liaison size a truck from these totals, so resend invoices count. Picking and
+  // checking use fetchLoadsView, which leaves them out: a resend is already picked and checked.
+  return hydrateLoads((old.data || []).map(l => ({ ...l, carried: true })).concat(cur.data || []), { ...opts, resends: true });
 }
 async function hydrateLoads(loads, opts) {
   const ids = loads.map(l => l.id);
@@ -438,12 +440,23 @@ async function hydrateLoads(loads, opts) {
     if (b.error) throw b.error;
     ls = a.data || []; evs = b.data || [];
   }
-  const rows = ls.length ? await shipmentsByNbr(ls.map(x => x.shipment_nbr)) : [];
+  let rs = [];
+  if (ids.length && opts && opts.resends) {   // a failure here must not stop the loads showing
+    const r = await sb.from('invoice_resends').select('load_id,shipment_nbr,customer_id,invoice_amount').in('load_id', ids).in('status', ['loaded', 'delivered']);
+    rs = r.error ? [] : (r.data || []);
+  }
+  const nbrs = [...new Set(ls.concat(rs).map(x => x.shipment_nbr).filter(Boolean))];
+  const rows = nbrs.length ? await shipmentsByNbr(nbrs) : [];
   const byNbr = new Map(rows.map(r => [r.shipment_nbr, r]));
   markFresh();
   return (loads || []).map(l => {
     const mine = ls.filter(x => x.load_id === l.id).map(x => ({ ...x, row: byNbr.get(x.shipment_nbr) || null }));
-    return { ...l, ships: mine, events: evs.filter(e => e.load_id === l.id), ...loadStats(mine.map(x => x.row).filter(Boolean)) };
+    const own = mine.map(x => x.row).filter(Boolean);
+    // As on the load sheet, a resend of a shipment already on this load isn't counted twice.
+    const extra = rs.filter(r => r.load_id === l.id && !mine.some(x => x.shipment_nbr === r.shipment_nbr))
+      .map(r => byNbr.get(r.shipment_nbr) || { shipment_nbr: r.shipment_nbr, customer_id: r.customer_id, shipment_value: r.invoice_amount });
+    // count stays the shipments alone: it is what gets written to Acumatica.
+    return { ...l, ships: mine, events: evs.filter(e => e.load_id === l.id), ...loadStats(own.concat(extra)), count: own.length, resendCount: extra.length };
   });
 }
 
@@ -954,10 +967,11 @@ function suggestLoads(rows, loadDate) {
 
 function capBar(l) {
   const t = truck(l.truck_type);
-  if (!t) return `<span class="muted">${fmt(l.vol)} volume · no truck picked</span>`;
+  const incl = l.resendCount ? ` <span class="muted">incl. ${plural(l.resendCount, 'resend')}</span>` : '';
+  if (!t) return `<span class="muted">${fmt(l.vol)} volume · no truck picked</span>${incl}`;
   const pct = t.capacity_volume ? (l.vol / t.capacity_volume) * 100 : 0;
   const cls = pct > 100 ? 'over' : pct < 50 ? 'low' : '';
-  return `<span class="cap"><span class="bar"><span class="${cls}" style="width:${Math.min(100, pct)}%"></span></span><span class="num">${fmt(l.vol)} / ${fmt(t.capacity_volume)}</span></span>`;
+  return `<span class="cap"><span class="bar"><span class="${cls}" style="width:${Math.min(100, pct)}%"></span></span><span class="num">${fmt(l.vol)} / ${fmt(t.capacity_volume)}</span></span>${incl}`;
 }
 function loadWarnings(l) {
   const w = [];
