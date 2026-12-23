@@ -103,7 +103,7 @@
     ltab: new Map(), pk: new Map(),   // pk: pickup day/time typed but not saved, per load id
     drafts: new Map(), returning: new Set(), changing: new Set(), was: new Map(), poll: null, open: new Set(), seen: new Set(),
     cycle: null, cycMap: new Map(), cycleOnly: false, ordAt: new Map(), focusOnly: false,
-    resends: [], rsSel: new Set(), rsTo: '' };   // rsSel / rsTo: ticked resends and the chosen load, kept across redraws
+    resends: [], rsShip: new Map(), rsSel: new Set(), rsTo: '' };   // rsSel / rsTo: ticked resends and the chosen load, kept across redraws
       // invoice_resends rows: queued (waiting), loaded (on a load) and delivered; entered on exceptions.html
 
 
@@ -234,6 +234,10 @@
       const rs = await sb.from('invoice_resends').select('*').eq('env', D.env).in('status', ['queued', 'loaded', 'delivered']).order('requested_at');
       B.resends = rs.error ? [] : (rs.data || []);
     } catch (e) { B.resends = []; }
+    try {   // zone, qty and volume of each resend's shipment
+      const nbrs = [...new Set(B.resends.map(r => r.shipment_nbr).filter(Boolean))];
+      B.rsShip = new Map((await shipmentsByNbr(nbrs)).map(x => [x.shipment_nbr, x]));
+    } catch (e) { B.rsShip = new Map(); }
     B.hasSv = [];
     B.loads = loads;
     B.sync = sync;
@@ -342,23 +346,32 @@
     if (B.rsTo && !B.rsTo.startsWith('new:') && !loads.some(l => String(l.id) === B.rsTo)) B.rsTo = '';
     const n = B.rsSel.size;
     return `<div class="card" style="padding:12px 14px;margin-bottom:14px"><h2 style="margin:0 0 8px">Invoices to resend <span class="muted">${q.length} waiting</span></h2>
-      <table class="ships"><thead><tr><th class="cb"><input type="checkbox" data-rs-all ${n === q.length ? 'checked' : ''} aria-label="Select all resends"></th><th>Invoice</th><th>Customer</th><th>Reason</th><th class="r">Amount</th></tr></thead>
+      <table class="ships"><thead><tr><th class="cb"><input type="checkbox" data-rs-all ${n === q.length ? 'checked' : ''} aria-label="Select all resends"></th><th>Invoice</th><th>Customer</th><th>Reason</th><th>Zone</th><th class="r">Qty</th><th class="r">Vol</th><th class="r">Value</th></tr></thead>
       <tbody>${q.map(r => `<tr data-resend="${r.id}" class="${B.rsSel.has(r.id) ? 'sel' : ''}"><td class="cb"><input type="checkbox" data-rs-pick="${r.id}" ${B.rsSel.has(r.id) ? 'checked' : ''} aria-label="Select ${esc(r.invoice_ref)}"></td>
         <td class="num"><b>${esc(r.invoice_ref)}</b>${r.orig_load_nbr ? `<div class="muted">was ${esc(r.orig_load_nbr)}</div>` : ''}</td>
-        <td>${esc(r.customer_name || r.customer_id || '')}</td><td class="muted">${esc(r.reason)}</td>
-        <td class="r num">${r.invoice_amount != null ? money(r.invoice_amount) : ''}</td></tr>`).join('')}</tbody></table>
+        <td>${esc(r.customer_name || r.customer_id || '')}${addrHtml(r.customer_id)}</td><td class="muted">${esc(r.reason)}</td>
+        ${resendCells(r)}<td class="r num">${r.invoice_amount != null ? money(r.invoice_amount) : ''}</td></tr>`).join('')}</tbody></table>
       <div class="selbar" style="position:static;margin-top:10px;box-shadow:none">
-        <b>${n ? plural(n, 'invoice') + ' ticked' : 'Tick the invoices to add'}</b>
+        <b>${n ? plural(n, 'invoice') + ' ticked · ' + resendTotals(q.filter(r => B.rsSel.has(r.id))) : 'Tick the invoices to add'}</b>
         <select id="rsTo" aria-label="Add to load"><option value="">Choose a load…</option>${loads.map(l => `<option value="${l.id}" ${B.rsTo === String(l.id) ? 'selected' : ''}>${esc(l.load_nbr)} · ${esc(l.ship_via ? [l.ship_via, (codeInfo(l.ship_via) || {}).description || l.contractor].filter(Boolean).join(' · ') : (l.truck_type || l.wave))}${l.status === 'draft' ? ' (draft)' : l.status === 'ready' ? ' (with liaison)' : ''}</option>`).join('')}${['AM', 'PM'].map(w => `<option value="new:${w}" ${B.rsTo === 'new:' + w ? 'selected' : ''}>New ${w} load</option>`).join('')}</select>
         <button class="btn small primary" data-act="resend_add" ${n && B.rsTo ? '' : 'disabled'}>Add to load</button>
       </div></div>`;
+  }
+  // Zone, qty and volume cells for a resend, from its shipment; dashes if the shipment isn't found.
+  function resendCells(r) {
+    const s = B.rsShip.get(r.shipment_nbr), dash = '<span class="muted">—</span>';
+    return `<td>${s && s.shipping_zone ? esc(s.shipping_zone) : dash}</td><td class="r num">${s ? fmt(qty(s)) : dash}</td><td class="r num">${s ? fmt(vol(s)) : dash}</td>`;
+  }
+  function resendTotals(rs) {
+    const ships = rs.map(r => B.rsShip.get(r.shipment_nbr)).filter(Boolean);
+    return `${fmt(ships.reduce((t, s) => t + qty(s), 0))} qty · ${fmt(ships.reduce((t, s) => t + vol(s), 0))} vol · ${money(rs.reduce((t, r) => t + (Number(r.invoice_amount) || 0), 0))}`;
   }
   function resendsOnLoad(l) {
     const rs = B.resends.filter(r => r.load_id === l.id);
     if (!rs.length) return '';
     return `<div class="shead">Resend invoices <span class="n">${rs.length}</span></div><table class="ships"><tbody>${rs.map(r => `<tr data-resend="${r.id}">
       <td class="num"><b>${esc(r.invoice_ref)}</b> <span class="tag acu" title="Whole invoice sent again">resend</span>${r.orig_load_nbr ? `<div class="muted">was ${esc(r.orig_load_nbr)}</div>` : ''}</td>
-      <td>${esc(r.customer_name || r.customer_id || '')}<div class="muted">${esc(r.reason)}</div></td>
+      <td>${esc(r.customer_name || r.customer_id || '')}${addrHtml(r.customer_id)}<div class="muted">${esc(r.reason)}</div></td>${resendCells(r)}
       <td class="r num">${r.invoice_amount != null ? money(r.invoice_amount) : ''}</td>
       <td>${r.status === 'delivered' ? '<span class="muted">Delivered</span>' : '<button class="btn small" data-act="resend_remove">Remove</button>'}</td></tr>`).join('')}</tbody></table>`;
   }
