@@ -455,14 +455,15 @@ async function settleLines(acu: Acu, nbr: string, mine: any[], lowered: any[]) {
 //     Nextec ConfirmShipment override requires one) -> refused.
 //   - Each line's qty must still be what the checker saw (check_lines.shipped_qty),
 //     else refused: re-check it.
-//   - Lines lowered to 0 are deleted (the order line stays open for a later
+//   - Lines lowered to 0 are set to 0 (the order line stays open for a later
 //     shipment); other lowered lines get the new Shipped Qty. A shipment with
-//     nothing left is refused: cancel it in Acumatica.
+//     EVERY line zeroed by the checker is deleted in Acumatica (the order goes back to open).
 //   - Control Qty = the new shipped total (Acumatica requires it), then Confirm.
 async function checkConfirm(load: any, acu: Acu) {
   const loadId = load.id as number;
   const actorName = load.confirm_requested_by ?? 'unknown';
   const results: any[] = [];
+  const released = new Set<string>();   // shipments deleted because the checker zeroed every line
   let fatal: string | null = null;
   try {
     if (load.env === 'live' && !LIVE_CHECKER_ON)
@@ -510,9 +511,24 @@ async function checkConfirm(load: any, acu: Acu) {
           if (changed.length) {
             result = 'refused'; detail = `Changed in Acumatica since it was checked (lines ${changed.map(c => c.line_nbr).join(', ')}); check it again`;
           } else if (finalTotal <= 0) {
-            // Not written to Acumatica: the shipment is left as it is. It no longer holds the load back;
-            // someone has to delete or cancel it in Acumatica.
-            result = 'skipped'; detail = 'Nothing left to ship; left untouched in Acumatica, delete or cancel it there';
+            // The checker zeroed every line: delete the shipment (Acumatica can't cancel one) so the sales order
+            // goes back to open. Only when the checker really counted something off it; otherwise left as it is.
+            if (mine.some(c => Number(c.shipped_qty) > 0) && mine.every(c => Number(c.final_qty) === 0)) {
+              try {
+                const { error: rcErr } = await admin.rpc('_release_zeroed_check', { p_env: load.env, p_nbr: nbr });
+                if (rcErr) throw new Error(rcErr.message);
+                const del = await acu.call('DELETE', `/Shipment/${sh.id ? encodeURIComponent(sh.id) : encodeURIComponent(nbr)}`);
+                if (!del.ok && del.status !== 404) throw new Error(`Acumatica wouldn't delete ${nbr}: ${del.status} ${acuError(del.data)}`);
+                const { error: rdErr } = await admin.rpc('_release_zeroed_done', { p_env: load.env, p_nbr: nbr, p_actor: actorName });
+                if (rdErr) throw new Error(`Deleted in Acumatica, but recording it failed (${rdErr.message})`);
+                released.add(nbr);
+                result = 'skipped'; detail = 'Nothing available: shipment deleted in Acumatica, the order is open again';
+              } catch (e: any) {
+                result = 'failed'; detail = `Nothing left to ship, but it could not be deleted: ${String(e?.message ?? e)}`.slice(0, 400);
+              }
+            } else {
+              result = 'skipped'; detail = 'Nothing left to ship; left untouched in Acumatica, delete or cancel it there';
+            }
           } else {
             const lower = mine.filter(c => {
               const l = lines.find((x: any) => x.line === c.line_nbr);
@@ -566,8 +582,10 @@ async function checkConfirm(load: any, acu: Acu) {
     console.error('dispatch-acu check_confirm', loadId, e);
   } finally {
     const { data: all } = await admin.from('load_shipments').select('check_result').eq('load_id', loadId);
-    const done = !!all?.some(r => r.check_result === 'applied') && all.every(r => r.check_result === 'applied' || r.check_result === 'skipped');
-    const nothing = !all?.some(r => r.check_result);
+    // A shipment deleted because it was fully zeroed is no longer a row here; the rest decide.
+    const done = (!!all?.some(r => r.check_result === 'applied') || released.size > 0)
+      && (all ?? []).every(r => r.check_result === 'applied' || r.check_result === 'skipped');
+    const nothing = !all?.some(r => r.check_result) && released.size === 0;
     const check_status = done ? 'confirmed' : (nothing && fatal) ? 'checking' : 'partial';
     await admin.from('loads').update({ check_status }).eq('id', loadId);
     const count = (k: string) => results.filter(r => r.result === k).length;
