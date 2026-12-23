@@ -58,6 +58,8 @@
   const RS = { rows: [], q: '', res: null, reason: '', tick: new Set(), busy: false, canEnter: false };
   const STATUS = { queued: ['Waiting for a load', 'warn'], loaded: ['On a load', 'ok'], delivered: ['Delivered', 'ok'], cancelled: ['Cancelled', 'done'] };
 
+  const GONE = ['confirmed', 'writing', 'done', 'partial'];   // trucker locked in; same list as dispatch_resend_delivered
+
   async function loadAll() {
     const { data, error } = await sb.from('invoice_resends').select('*').eq('env', D.env)
       .in('status', ['queued', 'loaded']).order('requested_at', { ascending: false }).limit(300);
@@ -115,7 +117,8 @@
           <td>${esc(r.customer_name || r.customer_id || '')}${r.invoice_amount != null ? `<div class="muted">${money(r.invoice_amount)}</div>` : ''}</td>
           <td>${esc(r.reason)}</td><td>${esc(r.requested_name || '')}<div class="muted">${esc(niceDate(String(r.requested_at).slice(0, 10)))}</div></td>
           <td><span class="pill ${k}">${esc(t)}</span>${r.load ? `<div style="margin-top:3px"><b>${esc(r.load.load_nbr)}</b></div>` : ''}</td>
-          <td class="r">${RS.canEnter && r.status === 'queued' ? '<button class="btn small danger" data-act="cancel">Cancel</button>' : ''}</td></tr>`; }).join('')}</tbody></table></div>`
+          <td class="r">${!RS.canEnter ? '' : r.status === 'queued' ? '<button class="btn small danger" data-act="cancel">Cancel</button>'
+            : r.load && GONE.includes(r.load.status) ? '<button class="btn small" data-act="delivered">Mark delivered</button>' : ''}</td></tr>`; }).join('')}</tbody></table></div>`
       : '<div class="empty">Nothing waiting to be resent.</div>';
     document.getElementById('main').innerHTML = search +
       `<div class="kpis two"><div class="kpi ${waiting ? 'warn' : ''}"><div class="l">Waiting for a load</div><div class="v">${waiting}</div><div class="s">coordinators will pick these up</div></div>
@@ -174,6 +177,10 @@
         toast(plural(data, 'invoice') + ' queued for resend');
         clearSearch();
       });
+    } else if (a === 'delivered') {
+      const r = RS.rows.find(x => x.id === Number(b.closest('tr').dataset.id));
+      if (!confirm(`Mark invoice ${r.invoice_ref} delivered? It leaves the queue and stays on ${r.load.load_nbr}. This can't be undone.`)) return;
+      run(async () => { const { error } = await sb.rpc('dispatch_resend_delivered', { p_id: r.id }); if (error) throw error; });
     } else if (a === 'cancel') {
       const id = Number(b.closest('tr').dataset.id);
       if (!confirm('Take this invoice off the resend queue?')) return;
