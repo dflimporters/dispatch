@@ -156,5 +156,9 @@ r = q("select sc_bays_add(%s, %s)", site71, ['X01']); check('re-adding restores'
 raises('paper site takes no bays', "select sc_bays_add(%s, %s)", ash, ['Q1'])
 as_user(OTHER); raises('not desk', "select sc_bays_add(%s, %s)", site71, ['Q1'])
 raises('anon blocked bays', "do $d$ begin set local role anon; perform sc_bays_remove('{1}'); end $d$")
+# Non-active item confirmation
+as_user(DESK); q("select sc_item_check(%s,'1004')", EV); check('item confirmed', q("select sc_checked_items(%s)", EV), ['1004'])
+as_user(OTHER); raises('not desk cannot confirm', "select sc_item_check(%s,'1004')", EV)
+raises('anon cannot confirm', "do $d$ begin set local role anon; perform sc_item_check(1,'1004'); end $d$")
 print('FAILED: ' + str(len(fails)) if fails else 'ALL PASSED')
 raise SystemExit(1 if fails else 0)

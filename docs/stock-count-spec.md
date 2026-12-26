@@ -146,6 +146,8 @@ near-identical names. **This is the most important screen.**
 - Rank by: last year's items for this bay → items already counted in this event → items with book stock at this site
   → active → the rest. Inactive items still show, labelled. Ranking must not reveal quantities.
 - Results show the full description over two lines with the size in bold, the ID, and a photo thumbnail if there is one.
+- Items that are not Active always sit below Active ones, shaded red with their status shown; counting one raises it
+  in Needs attention until the desk confirms it.
 - An empty search box shows last year's items for that bay as "Seen here last year". Tapping one opens quantity entry;
   nothing is added until a quantity is saved.
 

@@ -116,14 +116,21 @@ function search(q, bay) {
   for (const it of S.catalog.items) {
     const ok = terms.every(t => it.words.some(w => w.startsWith(t)) || (/\d/.test(t) && (it.hay.includes(t) || it.id.includes(t))));
     if (!ok) continue;
-    out.push([(hints.has(it.id) ? 8 : 0) + (counted.has(it.id) ? 4 : 0) + (stocked.has(it.id) ? 2 : 0) + (it.status === 'Active' ? 1 : 0), it]);
+    out.push([(hints.has(it.id) ? 4 : 0) + (counted.has(it.id) ? 2 : 0) + (stocked.has(it.id) ? 1 : 0), it]);
   }
-  return out.sort((a, b) => b[0] - a[0] || a[1].desc.localeCompare(b[1].desc)).slice(0, 60).map(x => x[1]);
+  const all = out.sort((a, b) => b[0] - a[0] || a[1].desc.localeCompare(b[1].desc)).map(x => x[1]);
+  // Active first, everything else at the bottom. Each has its own limit so non-active matches are never crowded out.
+  return all.filter(isActive).slice(0, 60).concat(all.filter(it => !isActive(it)).slice(0, 30));
 }
+const isActive = it => it.status === 'Active';
+const statusTag = it => `<span class="tag ${isActive(it) ? 'on' : 'no'}">${esc(it.status || 'No status')}</span>`;
 const SIZE = /(\([^)]*\d[^)]*\)|\b\d+(?:\.\d+)?\s?(?:oz|ml|kg|g|lbs?|cm|mm|pk|c\/s|cs|ply|in)\b|\b\d+(?:\.\d+)?\s?[x×]\s?\d+(?:\s?[x×]\s?\d+)?\b|\d+\s?(?:"|”))/gi;
 const bold = d => esc(d).replace(/&quot;/g, '"').replace(SIZE, '<mark>$1</mark>');
 const descOf = x => x.item ? ((S.catalog && S.catalog.byId.get(x.item)) || { desc: x.item }).desc : (x.label || 'Unidentified item');
-const nameHtml = x => `<div class="desc">${x.tag ? `<span class="tag">${esc(x.tag)}</span>` : ''}${bold(descOf(x))}</div><div class="sub">${x.item ? 'ID ' + esc(x.item) : 'Photo sent to the office'}</div>`;
+const nameHtml = x => {
+  const it = x.item && S.catalog && S.catalog.byId.get(x.item);
+  return `<div class="desc">${x.tag ? `<span class="tag">${esc(x.tag)}</span>` : ''}${bold(descOf(x))}</div><div class="sub">${x.item ? 'ID ' + esc(x.item) : 'Photo sent to the office'} ${it && !isActive(it) ? statusTag(it) : ''}</div>`;
+};
 
 // ---------------------------------------------------------------- the bay as this tablet sees it
 function view(b) {
@@ -320,7 +327,7 @@ function searchSheet(title, pick) {
   const draw = () => {
     const q = inp.value.trim();
     const list = q ? search(q, b) : (b.hints || []).map(id => S.catalog.byId.get(id)).filter(Boolean);
-    res.innerHTML = (q ? '' : list.length ? '<h2>Seen here last year</h2>' : '') + (list.map(it => `<button class="res" data-id="${esc(it.id)}"><div class="desc">${bold(it.desc)}</div><div class="sub">ID ${esc(it.id)} ${it.status !== 'Active' ? `<span class="tag off">${esc(it.status || 'Inactive')}</span>` : ''}</div></button>`).join('') || (q ? '<p class="lead">No match. Try fewer words, or close this and tap "Can\'t find this item".</p>' : ''));
+    res.innerHTML = (q ? '' : list.length ? '<h2>Seen here last year</h2>' : '') + (list.map(it => `<button class="res ${isActive(it) ? '' : 'off'}" data-id="${esc(it.id)}"><div class="desc">${bold(it.desc)}</div><div class="sub">ID ${esc(it.id)} ${statusTag(it)}</div></button>`).join('') || (q ? '<p class="lead">No match. Try fewer words, or close this and tap "Can\'t find this item".</p>' : ''));
   };
   inp.oninput = draw;
   res.onclick = e => { const r = e.target.closest('[data-id]'); if (r) pick(r.dataset.id); };

@@ -44,7 +44,9 @@ label { display:block; font-size:13px; font-weight:700; color:var(--muted); marg
 .card.answered { border-color:#10b981; }
 .res { display:block; width:100%; text-align:left; font:inherit; background:#fff; border:1px solid var(--border); border-radius:10px; padding:11px 12px; margin-bottom:6px; cursor:pointer; }
 .tag { display:inline-block; font-size:11px; font-weight:700; border-radius:5px; padding:1px 7px; background:var(--infobg); color:var(--info); margin-right:4px; }
-.tag.off { background:#f1f5f9; color:var(--muted); }
+.tag.on { background:var(--okbg); color:var(--ok); }
+.tag.no { background:var(--bad); color:#fff; }
+.res.off { background:var(--badbg); border-color:#fca5a5; }
 .bar { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--border); padding:10px 12px calc(10px + env(safe-area-inset-bottom)); z-index:4; }
 .bar .row { max-width:760px; margin:0 auto; } .bar .btn { flex:1; }
 #sheet { position:fixed; inset:0; z-index:20; background:var(--bg); overflow:auto; }

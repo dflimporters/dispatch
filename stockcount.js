@@ -1,6 +1,6 @@
 // Stock count control desk. See docs/stock-count-spec.md.
 'use strict';
-const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, tab: 'board', paper: { site: null, bay: null }, vq: '', vonly: 'var', bayFilter: '',
+const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, checked: new Set(), tab: 'board', paper: { site: null, bay: null }, vq: '', vonly: 'var', bayFilter: '',
   baySite: null, bayText: '', sel: new Set(),
   zeros: true, backup: true, lastBackup: 0, busy: false, photoUrls: {} };
 const TABS = [['board', 'Board'], ['attention', 'Needs attention'], ['unknown', 'Unknown items'], ['variance', 'Items & variance'], ['notfound', 'Not found yet'], ['paper', 'Paper entry'], ['setup', 'Setup'], ['finish', 'Finish']];
@@ -48,7 +48,8 @@ async function refresh(force) {
       X.itemMap = new Map(X.items.map(i => [i[0], { id: i[0], desc: i[1], status: i[2], cost: Number(i[3]), cls: i[4] }]));
       X.itemsFor = X.ev + '|' + st.event.snapshot_at;
     }
-    X.st = st; prepare(); render();
+    const checked = await rpc('sc_checked_items', { p_event: X.ev });
+    X.checked = new Set(checked); X.st = st; prepare(); render();
   } catch (e) { if (force) throw e; toast(errMsg(e), true); }
 }
 // Indexes used by every tab.
@@ -105,6 +106,27 @@ function notFound() {
 }
 
 // ---------------------------------------------------------------- needs attention
+// Items that are not Active, have cases counted, and nobody at the desk has confirmed.
+function nonActive() {
+  const out = new Map();
+  X.st.lines.forEach(l => {
+    if (!l.item || l.status === 'excluded' || X.checked.has(l.item) || item(l.item).status === 'Active') return;
+    if (!(Number(l.final) > 0 || Object.values(l.vals).some(v => Number(v) > 0))) return;
+    if (!out.has(l.item)) out.set(l.item, []);
+    out.get(l.item).push(l);
+  });
+  return [...out];
+}
+function nonActiveDialog(id) {
+  const lines = (nonActive().find(x => x[0] === id) || [id, []])[1], it = item(id);
+  const d = dialog(`<h2>${esc(it.desc)}</h2><p><span class="pill bad">${esc(it.status || 'No status')}</span> <span class="muted">ID ${esc(id)}</span></p>
+    <p class="muted">Check the team picked the right item. It may need to be made active in Acumatica before the upload. If it is the wrong item, open the bay line and void the figure.</p>
+    <table class="t">${lines.map(l => `<tr class="click" data-line="${l.id}"><td>${esc(bayName(X.bayById.get(l.bay)))}</td><td class="r">${Object.entries(l.vals).map(([n, q]) => `count ${n}: ${n2(q)}`).join(', ')}</td></tr>`).join('')}</table>
+    <div class="btns"><button class="btn primary" id="okitem">Yes, this item is correct</button><button class="btn" data-x>Close</button></div>`);
+  d.querySelectorAll('[data-line]').forEach(tr => tr.onclick = () => lineDialog(+tr.dataset.line));
+  d.querySelector('#okitem').onclick = () => run('sc_item_check', { p_event: X.ev, p_item: id }, 'Confirmed');
+}
+
 function attention() {
   const s = X.st, out = [];
   const add = (rank, title, sub, btn, data) => out.push({ rank, title, sub, btn, data });
@@ -112,6 +134,8 @@ function attention() {
   s.held.forEach(h => add(1, `Two tablets counted bay ${bayName(X.bayById.get(h.bay))} (count ${h.n}) without seeing each other`, `${h.people.join(', ')} · ${h.entries} figures on hold`, 'Sort out', `data-a="held" data-round="${h.round}" data-dev="${h.device}"`));
   s.rejects.forEach(r => add(1, `An action from ${r.device || 'a tablet'} could not be saved`, `${r.error} · ${JSON.stringify({ type: r.payload.type, key: r.payload.key, qty: r.payload.qty, bay: (X.bayById.get(+r.payload.bay_id) || {}).name })}`, 'Dismiss all', 'data-a="ack" data-w="rejects"'));
   s.lines.filter(l => l.status === 'supervisor').forEach(l => add(2, `No two counts agree: ${lineName(l)}`, `Bay ${bayName(X.bayById.get(l.bay))} · counts ${Object.values(l.vals).join(', ')}`, 'Decide', `data-a="line" data-id="${l.id}"`));
+  nonActive().forEach(([id, lines]) => add(3, `Not an active item was counted: ${item(id).desc}`,
+    `${item(id).status || 'No status'} · ${[...new Set(lines.map(l => bayName(X.bayById.get(l.bay))))].join(', ')}`, 'Check', `data-a="nonactive" data-id="${esc(id)}"`));
   s.reports.forEach(r => { const b = X.bayById.get(r.bay_id); add(3, `Wrong item reported in bay ${bayName(b)}`, `Listed: ${r.from_key.startsWith('U:') ? 'unidentified' : item(r.from_key).desc} → team says: ${item(r.to_key).desc}`, 'Review', `data-a="report" data-id="${r.id}"`); });
   if (s.late.length) add(3, `${s.late.length} figure(s) arrived after a bay was submitted`, 'They are included. Check the bay: ' + [...new Set(s.late.map(x => bayName(X.bayById.get(x.bay))))].join(', '), 'Seen', 'data-a="ack" data-w="late"');
   s.lines.filter(l => l.status === 'recount').sort((a, b) => lineCost(b) - lineCost(a)).forEach(l => add(4, `Recount: ${lineName(l)}`, `Bay ${bayName(X.bayById.get(l.bay))} · counts ${Object.values(l.vals).join(', ')} · about ${jd(lineCost(l))} apart`, 'Open', `data-a="line" data-id="${l.id}"`));
@@ -365,9 +389,10 @@ function itemPicker(input, box, pick) {
   const norm = s => s.toLowerCase().replace(/(\d)\s+(oz|ml|g|kg|lb|cm|mm|in)\b/g, '$1$2').replace(/(\d)\s*x\s*(?=\d)/g, '$1x');
   const draw = () => {
     const t = norm(input.value).split(/\s+/).filter(Boolean);
-    const list = t.length ? X.items.filter(i => { const h = norm(i[1] + ' ' + i[0]); return t.every(w => h.includes(w)); }).slice(0, 30) : [];
+    const found = t.length ? X.items.filter(i => { const h = norm(i[1] + ' ' + i[0]); return t.every(w => h.includes(w)); }) : [];
+    const list = found.filter(i => i[2] === 'Active').slice(0, 30).concat(found.filter(i => i[2] !== 'Active').slice(0, 15));
     box.hidden = !list.length;
-    box.innerHTML = list.map((i, k) => `<button type="button" data-id="${esc(i[0])}" class="${k ? '' : 'on'}">${esc(i[1])} <span class="muted">${esc(i[0])}</span></button>`).join('');
+    box.innerHTML = list.map((i, k) => `<button type="button" data-id="${esc(i[0])}" class="${k ? '' : 'on'} ${i[2] === 'Active' ? '' : 'off'}">${esc(i[1])} <span class="muted">${esc(i[0])}</span> <span class="pill ${i[2] === 'Active' ? 'ok' : 'bad'}">${esc(i[2] || 'No status')}</span></button>`).join('');
   };
   input.oninput = draw;
   input.onkeydown = e => { if (e.key === 'Enter') { const b = box.querySelector('button'); if (b) pick(b.dataset.id); e.preventDefault(); } };
@@ -612,6 +637,7 @@ document.addEventListener('click', async e => {
     else if (a === 'line') await lineDialog(+d.id);
     else if (a === 'device') deviceDialog(d.id);
     else if (a === 'unknown') await unknownDialog(d.id);
+    else if (a === 'nonactive') nonActiveDialog(d.id);
     else if (a === 'held') heldDialog(+d.round, d.dev);
     else if (a === 'report') reportDialog(d.id);
     else if (a === 'ack') await act(() => rpc('sc_ack', { p_what: d.w, p_event: X.ev }));
