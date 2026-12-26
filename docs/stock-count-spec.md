@@ -9,7 +9,7 @@ Two pages in this repo, on the same Supabase project. It replaces a 111-tab Exce
 
 | Page | Who | Sign-in |
 |---|---|---|
-| `count/index.html` | Counters, phone first (PWA, works offline). Copy the patterns in `driver/`. | None. Join QR or PIN, then pick your name |
+| `count/index.html` | Counters, on the warehouse picking tablets first, phones too (PWA, works offline). Copy the patterns in `driver/`. | None. Join QR or PIN, then pick your name |
 | `stockcount.html` | Control desk, computer first, usable on a tablet | Microsoft, new roles (section 9) |
 
 **Not in this version:** writing to Acumatica, AI, barcode scanning, bays in Acumatica. Bays only help us count.
@@ -18,7 +18,7 @@ Two pages in this repo, on the same Supabase project. It replaces a 111-tab Exce
 
 | Site | Acumatica warehouse | How | Counts required |
 |---|---|---|---|
-| 71 | `71` | Phones, by bay (about 106 bays) | 2 |
+| 71 | `71` | Tablets, by bay (about 106 bays) | 2 |
 | Ash | `ASHENHIEM` (spelled this way) | Paper, typed in at the desk, no bays | 2 |
 | Hill Run | `HILL RUN` | Paper, no bays | 2 (assumed, to confirm) |
 | Bell | `BELL` | Paper, no bays | 1 |
@@ -47,7 +47,18 @@ There is no team table. A **device** has a list of **people on it right now**.
 - Every entry stores the people and the device at that moment.
 - About 10 devices, one per group, but don't enforce a limit.
 
-**Floating cases to support**
+**Devices:** the picking tablets are the main devices. Supervisors and admins may use their own phones, and any phone is
+a backup if a tablet dies.
+
+- A new device waits for the desk to **approve** it and give it a name ("Tablet 4"). The desk can approve tablets ahead of
+  time and revoke any device. Revoking stops new counting but still accepts its unsent entries.
+- Admin setting `device_approval`: on (default) or off.
+- The counter page never uses the tablet's Microsoft sign-in, so whoever is signed in to Picking doesn't matter. People
+  are always picked by name.
+- After 30 minutes idle, ask "Still counting: names?" so a tablet that changed hands doesn't log the wrong people.
+- Design for a tablet in portrait first, then check it at phone width. Large touch targets and number pad.
+
+**Floating situations to support**
 
 | Case | Behaviour |
 |---|---|
@@ -65,8 +76,9 @@ The desk can suggest a bay to a device. It is a suggestion, never a lock.
 
 1. Pick a bay from the list or search. Bays are grouped by aisle, with "needs counting" first.
 2. **Add item** → search → enter quantity → Save. The item shows with its piles and total.
-3. Quantity entry is `pallets × per pallet + loose`, or just a number. Pre-fill per pallet from `item_pallet_sizes`
-   (about 138 items), editable. Always show the pack size from the description beside the box. Allow decimals.
+3. Quantity is **one number: cases**. Teams work out pallets themselves, so there is no pallet calculator. Label the box
+   "Cases", with the item's pack size from the description beside it. Whole numbers only on tablets and phones; the
+   desk may enter decimals. Ask "Are you sure?" above a limit set by admins (default 2,000), to catch typing slips.
 4. Adding an item already in this count adds **another pile to the same line**, with a notice, never a second line.
 5. **Submit bay** shows a summary first. "This bay is empty" is a valid submission.
 
@@ -159,7 +171,7 @@ into a new `sc-upload` function with a private `sc-photos` bucket.
 | Tab | What it does |
 |---|---|
 | **Board** | Tiles per site; bay grid by aisle coloured by status (with text, not colour only); who is where; each device's last contact and unsent entries |
-| **Needs attention** | One queue: supervisor lines, collisions, late entries, same-person counts, recounts by value, ready for Count 2, bays idle over 30 minutes, phones silent over 15 minutes |
+| **Needs attention** | One queue: supervisor lines, collisions, late entries, same-person counts, recounts by value, ready for Count 2, bays idle over 30 minutes, devices silent over 15 minutes |
 | **Unknown items** | Section 6 |
 | **Items & variance** | Per item: book, final, variance in units and J$, by site and in total, with counts and bays behind it. Sort by J$. **Recount** sends every bay holding that item. Show when a variance is offset at another site. |
 | **Not found yet** | Items with book stock at a site that no one has counted there. Clear by finding them or by **Confirm zero** (one or many) with a reason. |
@@ -227,7 +239,7 @@ Tables, all prefixed `sc_`, RLS on, no direct writes:
 | `sc_people`, `sc_devices` | Names. Device token (store a hash), people now on it, last seen, unsent count |
 | `sc_rounds` | Bay + count number: opened, submitted, devices that joined, `full` or `recount` |
 | `sc_lines` | Bay + item *or* unknown tag, final, status, override. Unique per bay and item |
-| `sc_entries` | Client-made UUID key, round, line, quantity, pallet maths, damaged, people, device, `app` or `paper`, counted at, received at, voided by |
+| `sc_entries` | Client-made UUID key, round, line, quantity (cases), damaged, people, device, `app` or `paper`, counted at, received at, voided by |
 | `sc_unknowns`, `sc_photos`, `sc_aliases` | Unknown items, photos, learned label text |
 
 - **Counters** (anonymous) use a few `security definer` functions: join, sync entries, get state, submit, leave. Each
@@ -274,7 +286,7 @@ Each step ends working. If time runs short, stop at the cut line.
 Automated: the settlement table, idempotent sync, and a check that no counter function returns a book quantity, a cost, or
 another count's quantity.
 
-In a browser, with several phone-sized windows:
+In a browser, with several tablet- and phone-sized windows:
 
 - Two devices help on one bay and the piles add up.
 - One goes offline, counts 5 items, reloads, reconnects: all 5 arrive once.
@@ -284,7 +296,7 @@ In a browser, with several phone-sized windows:
 - A bay is renamed mid-count: nothing is lost.
 - A paper site is entered, mismatched, recounted, closed and exported.
 
-**Sunday rehearsal at 71** (a `rehearsal` event, kept separate from live data): 4 bays, 3 groups, real phones, with a
+**Sunday rehearsal at 71** (a `rehearsal` event, kept separate from live data): 4 bays, 3 groups, the real picking tablets plus one phone, with a
 person swap mid-bay, Wi-Fi switched off for one bay, one unknown item and one forced mismatch. Time it.
 
 **Go** if no entry was lost, totals match a hand check, and counters needed no help after the first bay. **Otherwise use
@@ -296,6 +308,7 @@ paper** with the printed sheets and the Paper entry tab. Print blank sheets for 
 |---|---|
 | Does Acumatica treat missing items as 0? | Send zeros |
 | Hill Run: one count or two? | Two |
+| Open or part cases, and items stocked by the unit or dozen: how are they counted? | Full cases only; for items not stocked in cases, count in the unit Acumatica uses |
 | Is damaged stock part of the uploaded count? | Yes, and reported separately |
 | 2C transfer posted, Clarendon Park explained? | Closing warning stays on |
 | Who works the desk besides the five override users? | Joel to name |
