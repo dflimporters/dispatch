@@ -88,6 +88,7 @@ const GROUPS = [
   ['Warehouse', [
     ['picking.html',   'Picking',         'picker',  'Pick locked-in loads by area.', 'pick', '#f59e0b', '#fffbeb'],
     ['checker.html',   'Checker',         'checker', 'Check picked against shipped, then confirm.', 'check', '#0f9f6e', '#ecfdf5'],
+    ['stockcount.html','Stock count',     ['stockcount', 'stockcount_admin'], 'Year-end count control desk: bays, recounts, paper entry, variance and exports.', 'check', '#16337a', '#e0e7ff'],
   ]],
   ['Projects', [
     ['build.html',     'Build progress',  ['projects', 'projects_team', 'admin'], 'Warehouse racking, fencing, doors, cameras and WiFi: progress, the 3D model and the plans.', 'build', '#b45309', '#fffbeb'],
@@ -123,7 +124,7 @@ const GROUPS = [
   if (count === 1) { location.replace(groups[0][1][0][0]); return; }
   // Floor roles go straight to the one screen they work in. Supervisors and managers, people with
   // more than one floor role, and anyone arriving from the header's grid icon (?all=1) get the tiles.
-  const LANDING = { picker: 'picking.html', checker: 'checker.html', clerk: 'clerk.html', batcher: 'batcher.html', security: 'security.html' };
+  const LANDING = { picker: 'picking.html', checker: 'checker.html', clerk: 'clerk.html', batcher: 'batcher.html', security: 'security.html', stockcount: 'stockcount.html', stockcount_admin: 'stockcount.html' };
   const mine = [...new Set(me.roles.filter(r => LANDING[r]).map(r => LANDING[r]))];
   const lead = me.roles.some(r => r === 'supervisor' || r === 'manager');
   if (!lead && mine.length === 1 && !new URLSearchParams(location.search).has('all')) { location.replace(mine[0]); return; }

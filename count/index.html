@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f2044">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>DFL Stock Count</title>
+<!--
+  Stock count, counter side (docs/stock-count-spec.md). No accounts: a tablet joins with the event
+  code or PIN and the names of the people on it. Everything is written to IndexedDB first, then sent
+  through the sc_* functions. Never shows book stock, cost, or another count's quantities.
+-->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="../driver/icon-192.png">
+<link rel="stylesheet" href="count.css">
+</head>
+<body>
+<header class="top">
+  <img src="../assets/dfl-logo-white.png" alt="DFL">
+  <b id="title">Stock count</b>
+  <button id="sync" class="pill" hidden></button>
+  <button id="who" class="pill" hidden></button>
+</header>
+<main id="app"><p class="lead">Loading…</p></main>
+<div id="sheet" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

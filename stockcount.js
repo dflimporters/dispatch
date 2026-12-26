@@ -1,0 +1,598 @@
+// Stock count control desk. See docs/stock-count-spec.md.
+'use strict';
+const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, tab: 'board', paper: { site: null, bay: null }, vq: '', vonly: 'var', bayFilter: '',
+  zeros: true, backup: true, lastBackup: 0, busy: false, photoUrls: {} };
+const TABS = [['board', 'Board'], ['attention', 'Needs attention'], ['unknown', 'Unknown items'], ['variance', 'Items & variance'], ['notfound', 'Not found yet'], ['paper', 'Paper entry'], ['setup', 'Setup'], ['finish', 'Finish']];
+const ST = { not_started: 'Not started', counting: 'Counting', ready: 'Ready for count 2', recount: 'Recount', supervisor: 'Supervisor', done: 'Done', closed: 'Closed' };
+const $ = id => document.getElementById(id);
+const rpc = async (fn, args) => { const { data, error } = await sb.rpc(fn, args || {}); if (error) throw error; return data; };
+const n2 = n => n == null ? '' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+const signed = (n, f) => `<span class="${n < 0 ? 'neg' : n > 0 ? 'pos' : ''}">${n > 0 ? '+' : ''}${(f || n2)(n)}</span>`;
+const jd = n => (n < 0 ? '-' : '') + 'J$' + Math.round(Math.abs(n)).toLocaleString('en-US');
+const ago = iso => { if (!iso) return 'never'; const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? 'just now' : m < 90 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; };
+
+// ---------------------------------------------------------------- data
+async function start() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) {
+    gate(`<h2>Stock count</h2><p>Sign in with your DFL Microsoft account.</p><button class="btn primary ms" id="signin">${MS_LOGO}Sign in with Microsoft</button>`);
+    $('signin').onclick = signIn; return;
+  }
+  const { data: me, error } = await sb.rpc('dispatch_me');
+  if (error) { gate(`<h2>Something went wrong</h2><p>${esc(errMsg(error))}</p>`); return; }
+  if (!me.roles.some(r => r === 'stockcount' || r === 'stockcount_admin')) {
+    gate(`<h2>No stock count access</h2><p>You're signed in as <b>${esc(session.user.email)}</b>. Ask an administrator for the Stock count role.</p><button class="btn" onclick="signOut()">Sign out</button>`); return;
+  }
+  D.me = me;
+  drawChrome({ title: 'Stock count', nav: [], name: me.name || session.user.email, roles: me.roles });
+  $('app').innerHTML = '<div id="main">' + skeleton(3) + '</div>';
+  try { await loadEvents(); await refresh(true); } catch (e) { $('main').innerHTML = errBox(e, "Couldn't load the count"); return; }
+  setInterval(() => { if (!document.hidden) refresh(); }, 15000);
+  setInterval(() => { if (X.backup && X.st && Date.now() - X.lastBackup > 3600e3) exportFull(true).catch(() => {}); }, 60000);
+  X.lastBackup = Date.now();
+}
+async function loadEvents() {
+  const r = await rpc('sc_desk_events');
+  X.events = r.events; X.admin = r.admin;
+  let saved = null; try { saved = +localStorage.getItem('sc-event'); } catch (e) {}
+  X.ev = (X.events.find(e => e.id === saved) || X.events.find(e => !e.closed) || X.events[0] || {}).id || null;
+}
+async function refresh(force) {
+  if (!X.ev) { render(); return; }
+  if (!force && (X.busy || $('dlg').open || (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)))) return;
+  try {
+    const st = await rpc('sc_desk_state', { p_event: X.ev });
+    if (!X.items || X.itemsFor !== X.ev + '|' + st.event.snapshot_at) {
+      X.items = await rpc('sc_desk_items', { p_event: X.ev });
+      X.itemMap = new Map(X.items.map(i => [i[0], { id: i[0], desc: i[1], status: i[2], cost: Number(i[3]), cls: i[4] }]));
+      X.itemsFor = X.ev + '|' + st.event.snapshot_at;
+    }
+    X.st = st; prepare(); render();
+  } catch (e) { if (force) throw e; toast(errMsg(e), true); }
+}
+// Indexes used by every tab.
+function prepare() {
+  const s = X.st;
+  X.siteById = new Map(s.sites.map(x => [x.id, x]));
+  X.bayById = new Map(s.bays.map(x => [x.id, x]));
+  X.lineById = new Map(s.lines.map(x => [x.id, x]));
+  X.bookBy = new Map(s.book.map(([w, i, q]) => [w + '|' + i, Number(q)]));
+  X.linesByBay = new Map();
+  s.lines.forEach(l => { if (!X.linesByBay.has(l.bay)) X.linesByBay.set(l.bay, []); X.linesByBay.get(l.bay).push(l); });
+  X.zeroSet = new Set(s.zeros.map(z => z.site_id + '|' + z.inventory_id));
+}
+const item = id => X.itemMap.get(id) || { id, desc: id, cost: 0, status: '' };
+const lineName = l => l.item ? item(l.item).desc : `${l.tag}: ${l.label || 'unidentified'}`;
+const bayName = b => { const s = X.siteById.get(b.site_id); return b.hidden ? s.name : `${b.name}${X.st.sites.filter(x => x.uses_bays).length > 1 ? ' (' + s.name + ')' : ''}`; };
+const lineCost = l => { const v = Object.values(l.vals).map(Number); return v.length ? (Math.max(...v) - Math.min(...v, v.length < 2 ? 0 : Infinity)) * (l.item ? item(l.item).cost : 0) : 0; };
+
+// Per item per site: book, final (sum over bays), whether anything is still unsettled.
+function rollup() {
+  const out = new Map();
+  const get = id => { if (!out.has(id)) out.set(id, { id, sites: new Map() }); return out.get(id); };
+  const cell = (id, site) => { const r = get(id); if (!r.sites.has(site.id)) r.sites.set(site.id, { site, book: X.bookBy.get(site.code + '|' + id) || 0, final: 0, pending: false, lines: [] }); return r.sites.get(site.id); };
+  X.st.sites.forEach(site => X.st.book.forEach(([w, i, q]) => { if (w === site.code && Number(q) !== 0) cell(i, site); }));
+  X.st.lines.forEach(l => {
+    if (!l.item || l.status === 'excluded') return;
+    const b = X.bayById.get(l.bay); if (b.closed_at) return;
+    const c = cell(l.item, X.siteById.get(b.site_id));
+    c.lines.push(l);
+    if (l.status === 'done') c.final += Number(l.final); else c.pending = true;
+  });
+  out.forEach(r => {
+    r.book = 0; r.final = 0; r.var = 0; r.pending = false; r.counted = false; let up = false, down = false;
+    r.sites.forEach(c => {
+      c.zero = X.zeroSet.has(c.site.id + '|' + r.id);
+      c.known = !c.pending && (c.lines.length > 0 || c.zero);
+      r.book += c.book;
+      if (c.pending) r.pending = true;
+      if (c.known) { r.counted = true; r.final += c.final; c.var = c.final - c.book; r.var += c.var; if (c.var > 0) up = true; if (c.var < 0) down = true; }
+    });
+    r.cost = item(r.id).cost; r.value = r.var * r.cost; r.offset = up && down;
+  });
+  return [...out.values()];
+}
+function notFound() {
+  const have = new Set();
+  X.st.lines.forEach(l => { if (l.item && l.status !== 'excluded') have.add(X.bayById.get(l.bay).site_id + '|' + l.item); });
+  const rows = [];
+  X.st.sites.forEach(site => X.st.book.forEach(([w, i, q]) => {
+    if (w === site.code && Number(q) > 0 && !have.has(site.id + '|' + i) && !X.zeroSet.has(site.id + '|' + i))
+      rows.push({ site, id: i, qty: Number(q), value: Number(q) * item(i).cost });
+  }));
+  return rows.sort((a, b) => b.value - a.value);
+}
+
+// ---------------------------------------------------------------- needs attention
+function attention() {
+  const s = X.st, out = [];
+  const add = (rank, title, sub, btn, data) => out.push({ rank, title, sub, btn, data });
+  s.devices.filter(d => !d.approved && !d.revoked).forEach(d => add(0, `A device is waiting: ${d.people.join(', ')}`, 'Approve it so they can start', 'Approve', `data-a="device" data-id="${d.id}"`));
+  s.held.forEach(h => add(1, `Two tablets counted bay ${bayName(X.bayById.get(h.bay))} (count ${h.n}) without seeing each other`, `${h.people.join(', ')} · ${h.entries} figures on hold`, 'Sort out', `data-a="held" data-round="${h.round}" data-dev="${h.device}"`));
+  s.rejects.forEach(r => add(1, `An action from ${r.device || 'a tablet'} could not be saved`, `${r.error} · ${JSON.stringify({ type: r.payload.type, key: r.payload.key, qty: r.payload.qty, bay: (X.bayById.get(+r.payload.bay_id) || {}).name })}`, 'Dismiss all', 'data-a="ack" data-w="rejects"'));
+  s.lines.filter(l => l.status === 'supervisor').forEach(l => add(2, `No two counts agree: ${lineName(l)}`, `Bay ${bayName(X.bayById.get(l.bay))} · counts ${Object.values(l.vals).join(', ')}`, 'Decide', `data-a="line" data-id="${l.id}"`));
+  s.reports.forEach(r => { const b = X.bayById.get(r.bay_id); add(3, `Wrong item reported in bay ${bayName(b)}`, `Listed: ${r.from_key.startsWith('U:') ? 'unidentified' : item(r.from_key).desc} → team says: ${item(r.to_key).desc}`, 'Review', `data-a="report" data-id="${r.id}"`); });
+  if (s.late.length) add(3, `${s.late.length} figure(s) arrived after a bay was submitted`, 'They are included. Check the bay: ' + [...new Set(s.late.map(x => bayName(X.bayById.get(x.bay))))].join(', '), 'Seen', 'data-a="ack" data-w="late"');
+  s.lines.filter(l => l.status === 'recount').sort((a, b) => lineCost(b) - lineCost(a)).forEach(l => add(4, `Recount: ${lineName(l)}`, `Bay ${bayName(X.bayById.get(l.bay))} · counts ${Object.values(l.vals).join(', ')} · about ${jd(lineCost(l))} apart`, 'Open', `data-a="line" data-id="${l.id}"`));
+  s.bays.filter(b => b.overlap.length && !b.closed_at).forEach(b => add(5, `Same person in two counts: bay ${bayName(b)}`, b.overlap.join(', '), 'Open', `data-a="bay" data-id="${b.id}"`));
+  s.bays.filter(b => b.status === 'counting' && !b.hidden && b.last && Date.now() - new Date(b.last) > 30 * 60000).forEach(b => add(5, `Bay ${bayName(b)} has been idle`, `Last figure ${ago(b.last)}`, 'Open', `data-a="bay" data-id="${b.id}"`));
+  s.devices.filter(d => d.approved && !d.revoked && Date.now() - new Date(d.last_seen) > 15 * 60000).forEach(d => add(6, `${d.name || d.people.join(', ')} has not reported since ${ago(d.last_seen)}`, d.unsent ? `${d.unsent} not sent at last contact` : '', 'Device', `data-a="device" data-id="${d.id}"`));
+  return out.sort((a, b) => a.rank - b.rank);
+}
+
+// ---------------------------------------------------------------- render
+function render() {
+  const m = $('main');
+  const picker = `<div class="bar2"><select class="inline" id="evsel">${X.events.map(e => `<option value="${e.id}" ${e.id === X.ev ? 'selected' : ''}>${e.kind === 'live' ? 'LIVE' : 'REHEARSAL'} · ${esc(e.name)}${e.closed ? ' (closed)' : ''}</option>`).join('')}</select>
+    ${X.admin ? '<button class="btn small" data-a="newevent">New count</button>' : ''}<span class="grow"></span><span class="muted">Updated ${new Date().toLocaleTimeString('en-GB')}</span><button class="btn small" data-a="refresh">Refresh</button></div>`;
+  if (!X.ev) { m.innerHTML = picker + emptyState('No count set up yet', 'Create one to start.'); bind(); return; }
+  if (!X.st) return;
+  const att = attention(), unk = X.st.unknowns.filter(u => u.status === 'open').length;
+  const badge = { attention: att.length, unknown: unk };
+  const y = window.scrollY;
+  m.innerHTML = picker + `<div class="seg tabs">${TABS.map(([k, l]) => `<button data-a="tab" data-k="${k}" class="${X.tab === k ? 'on' : ''}">${l}${badge[k] ? `<span class="n">${badge[k]}</span>` : ''}</button>`).join('')}</div>
+    <div id="view">${VIEWS[X.tab](att)}</div>`;
+  bind(); window.scrollTo(0, y);
+}
+function bind() {
+  const sel = $('evsel');
+  if (sel) sel.onchange = async () => { X.ev = +sel.value; X.st = null; X.items = null; try { localStorage.setItem('sc-event', X.ev); } catch (e) {} await act(() => refresh(true)); };
+  const vq = $('vq'); if (vq) vq.oninput = () => { X.vq = vq.value; $('vbody').innerHTML = varianceRows(); };
+  if (X.tab === 'paper') bindPaper();
+}
+
+const VIEWS = {
+  board() {
+    const s = X.st;
+    const pend = s.devices.filter(d => !d.approved && !d.revoked);
+    const tiles = s.sites.map(site => {
+      const bays = s.bays.filter(b => b.site_id === site.id && !b.closed_at);
+      const done = bays.filter(b => b.status === 'done').length;
+      const ls = bays.flatMap(b => X.linesByBay.get(b.id) || []);
+      const re = ls.filter(l => l.status === 'recount' || l.status === 'supervisor').length;
+      return `<div class="card panel"><h3>${esc(site.name)}</h3><div class="big">${site.uses_bays ? `${done} / ${bays.length} bays` : `${ls.filter(l => l.status === 'done').length} / ${ls.length} items`}</div>
+        <div class="muted">${re} to recount · ${site.closed_at ? 'CLOSED' : site.counts_required + (site.counts_required > 1 ? ' counts' : ' count')}</div>
+        <div class="prog"><i style="width:${site.uses_bays ? (bays.length ? done / bays.length * 100 : 0) : (ls.length ? ls.filter(l => l.status === 'done').length / ls.length * 100 : 0)}%"></i></div></div>`;
+    }).join('');
+    const grids = s.sites.filter(x => x.uses_bays).map(site => {
+      const groups = {};
+      s.bays.filter(b => b.site_id === site.id).forEach(b => (groups[b.aisle || 'Other'] = groups[b.aisle || 'Other'] || []).push(b));
+      return Object.entries(groups).map(([a, list]) => `<div class="muted" style="margin:6px 0 4px"><b>${esc(site.name)} · ${esc(a === 'Other' ? a : a === 'LO' ? 'Lower racks' : a === 'UP' ? 'Upper racks' : 'Aisle ' + a)}</b></div><div class="grid">${list.map(b =>
+        `<button class="bay st-${b.status}" data-a="bay" data-id="${b.id}"><b>${esc(b.name)}</b><span>${ST[b.status]}${b.status === 'counting' || b.status === 'recount' ? ' · count ' + b.n : ''}</span><span>${esc(b.active.join(', '))}</span></button>`).join('')}</div>`).join('');
+    }).join('');
+    return `${pend.length ? `<div class="warnbox">${pend.map(d => `New device: <b>${esc(d.people.join(', '))}</b> <button class="btn small primary" data-a="device" data-id="${d.id}">Approve</button>`).join(' &nbsp; ')}</div>` : ''}
+      <div class="tiles">${tiles}</div>${grids || '<p class="muted">No bays yet. Add them in Setup.</p>'}
+      <div class="card panel"><h3>Tablets and phones</h3><div class="scroll"><table class="t"><tr><th>Device</th><th>People</th><th>Last contact</th><th class="r">Not sent</th><th></th></tr>
+      ${s.devices.map(d => `<tr><td>${esc(d.name || '(unnamed)')} ${d.revoked ? '<span class="pill bad">Removed</span>' : d.approved ? '' : '<span class="pill warn">Waiting</span>'}</td><td>${esc(d.people.join(', '))}</td><td>${ago(d.last_seen)}</td><td class="r">${d.unsent || ''}</td><td><button class="btn small" data-a="device" data-id="${d.id}">${d.approved ? 'Edit' : 'Approve'}</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No devices have joined yet.</td></tr>'}</table></div></div>`;
+  },
+  attention(att) {
+    const ready = X.st.bays.filter(b => b.status === 'ready' && !b.hidden);
+    return `<div class="card panel">${att.map(a => `<div class="att"><div class="grow"><b>${esc(a.title)}</b><div class="muted">${esc(a.sub)}</div></div><button class="btn small" ${a.data}>${a.btn}</button></div>`).join('') || '<p class="muted">Nothing needs attention.</p>'}</div>
+      <div class="card panel"><h3>Ready for Count 2 (${ready.length})</h3>${ready.map(b => `<button class="chip" data-a="bay" data-id="${b.id}">${esc(bayName(b))}</button>`).join(' ') || '<span class="muted">None</span>'}</div>`;
+  },
+  unknown() {
+    const list = X.st.unknowns;
+    return `<div class="card panel">${list.map(u => `<div class="att"><div class="grow"><b>${esc(u.tag)} · ${esc(u.label_text)}</b><div class="muted">Bay ${esc(bayName(X.bayById.get(u.bay_id)))} · ${esc(u.people.join(', '))} · ${u.photos.length} photo(s)</div></div>
+      <span class="pill ${u.status === 'open' ? 'warn' : u.status === 'matched' ? 'ok' : 'info'}">${u.status === 'matched' ? 'Matched: ' + esc(item(u.matched_id).desc) : u.status === 'not_stock' ? 'Not our stock' : u.status === 'photo_requested' ? 'Waiting for photo' : 'Open'}</span>
+      ${u.status === 'matched' || u.status === 'not_stock' ? '' : `<button class="btn small primary" data-a="unknown" data-id="${u.id}">Identify</button>`}</div>`).join('') || '<p class="muted">No unknown items.</p>'}</div>`;
+  },
+  variance() {
+    const rows = rollup();
+    const known = rows.filter(r => r.counted);
+    const net = known.reduce((a, r) => a + r.value, 0), abs = known.reduce((a, r) => a + Math.abs(r.value), 0);
+    return `<div class="tiles"><div class="card panel"><h3>Net variance</h3><div class="big">${jd(net)}</div><div class="muted">settled items only</div></div>
+        <div class="card panel"><h3>Over and short added up</h3><div class="big">${jd(abs)}</div></div>
+        <div class="card panel"><h3>Items with a variance</h3><div class="big">${known.filter(r => r.var !== 0).length}</div></div></div>
+      <div class="bar2"><input id="vq" class="inline" placeholder="Search item or ID" value="${esc(X.vq)}" style="min-width:240px">
+        <div class="seg">${[['var', 'Variances'], ['pending', 'Unsettled'], ['all', 'All']].map(([k, l]) => `<button data-a="vonly" data-k="${k}" class="${X.vonly === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <div class="card panel scroll"><table class="t"><tr><th>Item</th><th class="r">Book</th><th class="r">Counted</th><th class="r">Variance</th><th class="r">Value</th><th>By site</th><th></th></tr><tbody id="vbody">${varianceRows()}</tbody></table></div>`;
+  },
+  notfound() {
+    const rows = notFound();
+    return `<p class="muted" style="margin-bottom:8px">Items with stock on the books that nobody has counted at that site: ${rows.length}, worth ${jd(rows.reduce((a, r) => a + r.value, 0))}. Find them, or confirm they are zero.</p>
+      ${X.admin && rows.length ? '<div class="bar2"><button class="btn small" data-a="zero">Confirm ticked as zero</button><label class="muted"><input type="checkbox" data-a="all"> Tick all</label></div>' : ''}
+      <div class="card panel scroll"><table class="t"><tr><th></th><th>Site</th><th>Item</th><th class="r">Book</th><th class="r">Value</th></tr>
+      ${rows.map(r => `<tr><td>${X.admin ? `<input type="checkbox" class="zk" data-site="${r.site.id}" data-item="${esc(r.id)}">` : ''}</td><td>${esc(r.site.name)}</td><td>${esc(item(r.id).desc)}<div class="muted">${esc(r.id)}</div></td><td class="r">${n2(r.qty)}</td><td class="r">${jd(r.value)}</td></tr>`).join('')}</table></div>
+      ${X.st.zeros.length ? `<div class="card panel"><h3>Confirmed zero (${X.st.zeros.length})</h3>${X.st.zeros.map(z => `<div class="att"><div class="grow">${esc(item(z.inventory_id).desc)} <span class="muted">${esc(X.siteById.get(z.site_id).name)} · ${esc(z.reason)} · ${esc(z.by_name)}</span></div>${X.admin ? `<button class="btn small" data-a="unzero" data-site="${z.site_id}" data-item="${esc(z.inventory_id)}">Undo</button>` : ''}</div>`).join('')}</div>` : ''}`;
+  },
+  paper() {
+    const sites = X.st.sites;
+    const site = X.siteById.get(X.paper.site) || sites.find(s => !s.uses_bays) || sites[0];
+    X.paper.site = site.id;
+    const bays = X.st.bays.filter(b => b.site_id === site.id && !b.closed_at);
+    const bay = bays.find(b => b.id === X.paper.bay) || bays[0];
+    X.paper.bay = bay ? bay.id : null;
+    let who = {}; try { who = JSON.parse(localStorage.getItem('sc-who-' + X.paper.bay)) || {}; } catch (e) {}
+    const lines = bay ? (X.linesByBay.get(bay.id) || []) : [];
+    const maxN = Math.max(site.counts_required, ...lines.flatMap(l => Object.keys(l.vals).map(Number)), ...lines.filter(l => l.status === 'recount' || l.status === 'supervisor').map(l => Object.keys(l.vals).length + 1), 1);
+    X.paper.cols = Array.from({ length: maxN }, (_, i) => i + 1);
+    const done = new Set((bay ? bay.rounds : []).filter(r => r.submitted).map(r => r.n));
+    return `<div class="bar2"><select class="inline" id="psite">${sites.map(s => `<option value="${s.id}" ${s.id === site.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+        ${site.uses_bays ? `<select class="inline" id="pbay">${bays.map(b => `<option value="${b.id}" ${bay && b.id === bay.id ? 'selected' : ''}>Bay ${esc(b.name)}</option>`).join('')}</select>` : ''}
+        <span class="grow"></span><button class="btn small" data-a="print" data-n="1">Print count sheet</button><button class="btn small" data-a="print" data-n="2">Print recount sheet</button><button class="btn small" data-a="paste">Paste from Excel</button></div>
+      ${!bay ? '<p class="muted">No bays yet.</p>' : `<div class="card panel paper scroll">
+        <table class="t"><tr><th>Item</th>${X.paper.cols.map(n => `<th class="r">Count ${n}${done.has(n) ? ' ✓' : ''}<br><input class="inline" style="width:110px" data-who="${n}" placeholder="counted by" value="${esc(who[n] || '')}"></th>`).join('')}<th>Result</th></tr>
+        ${lines.map(l => `<tr><td>${esc(lineName(l))}<div class="muted">${esc(l.item || '')}</div></td>${X.paper.cols.map(n => `<td class="r"><input class="n" inputmode="decimal" data-line="${l.id}" data-key="${esc(l.key)}" data-n="${n}" value="${l.vals[n] == null ? '' : esc(l.vals[n])}"></td>`).join('')}
+          <td>${l.status === 'done' ? '<span class="pill ok">' + n2(l.final) + '</span>' : l.status === 'open' ? '<span class="muted">—</span>' : '<span class="pill bad">Recount</span>'}</td></tr>`).join('')}
+        </table>
+        <div style="margin-top:12px;max-width:560px"><b>Add an item</b><input id="padd" class="inline" style="width:100%" placeholder="Type words or the ID, Enter to add" autocomplete="off"><div class="hits" id="phits" hidden></div></div>
+        <div class="bar2" style="margin-top:12px">${X.paper.cols.map(n => `<button class="btn ${done.has(n) ? '' : 'primary'}" data-a="finishn" data-n="${n}">${done.has(n) ? 'Count ' + n + ' finished' : 'Finish Count ' + n}</button>`).join('')}
+        <span class="muted">Nothing is compared until a count is finished. A blank box is not zero: type 0.</span></div></div>`}`;
+  },
+  setup() {
+    const e = X.st.event, url = location.href.replace(/stockcount\.html.*$/, 'count/?code=' + e.code);
+    let qr = ''; if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(url); q.make(); qr = `<span class="qr">${q.createSvgTag(4, 0)}</span>`; }
+    const dis = X.admin ? '' : 'disabled';
+    return `<div class="card panel"><h3>Join this count</h3><div class="bar2">${qr}<div><div>Code <span class="code">${esc(e.code)}</span></div><div>PIN <span class="code">${esc(e.pin)}</span></div><div class="muted">${esc(url)}</div></div></div></div>
+      <div class="card panel"><h3>Book stock snapshot</h3><p>Taken ${e.snapshot_at ? stamp(e.snapshot_at) : 'never'} · Acumatica stock synced ${e.stock_synced_at ? stamp(e.stock_synced_at) : 'unknown'}</p>
+        <button class="btn primary" data-a="snapshot" ${dis}>Get fresh stock and take snapshot</button> <span class="muted">Do this once closeouts and transfers are posted. Counts are not affected.</span></div>
+      <div class="card panel"><h3>Settings</h3><div class="bar2">
+        <label class="muted">Approve new devices <select class="inline" data-set="device_approval" ${dis}><option value="true" ${e.device_approval ? 'selected' : ''}>Yes</option><option value="false" ${e.device_approval ? '' : 'selected'}>No</option></select></label>
+        <label class="muted">Same person counts twice <select class="inline" data-set="overlap_rule" ${dis}><option value="flag" ${e.overlap_rule === 'flag' ? 'selected' : ''}>Warn and flag</option><option value="block" ${e.overlap_rule === 'block' ? 'selected' : ''}>Block</option></select></label>
+        <label class="muted">Counts agree within <input class="inline" style="width:70px" data-set="tolerance" value="${esc(e.tolerance)}" ${dis}></label>
+        <label class="muted">"Are you sure?" above <input class="inline" style="width:90px" data-set="qty_confirm_over" value="${esc(e.qty_confirm_over)}" ${dis}> cases</label></div></div>
+      <div class="card panel scroll"><h3>Sites</h3><table class="t"><tr><th>Warehouse</th><th>Name</th><th>How</th><th>Counts</th></tr>
+        ${X.st.sites.map(s => `<tr><td>${esc(s.code)}</td><td>${esc(s.name)}</td><td><select class="inline" data-site="${s.id}" data-f="uses_bays" ${dis}><option value="true" ${s.uses_bays ? 'selected' : ''}>By bay</option><option value="false" ${s.uses_bays ? '' : 'selected'}>No bays</option></select></td><td><select class="inline" data-site="${s.id}" data-f="counts_required" ${dis}><option ${s.counts_required === 1 ? 'selected' : ''}>1</option><option ${s.counts_required === 2 ? 'selected' : ''}>2</option></select></td></tr>`).join('')}</table></div>
+      <div class="card panel"><h3>Bays</h3><div class="bar2"><button class="btn small primary" data-a="addbay">Add bay</button>
+        <label class="btn small">Load bays from last year's workbook<input type="file" id="wb" accept=".xlsx,.xlsm" hidden></label><span class="muted">Loads bay names and which items were there. No quantities. Click a bay on the Board to rename, close or merge it.</span></div></div>
+      <div class="card panel"><h3>Activity log</h3><button class="btn small" data-a="log">Show</button></div>`;
+  },
+  finish() {
+    const s = X.st;
+    const LABEL = { bays: 'bays not done', lines: 'lines unsettled', unknowns: 'unknown items open', not_found: 'items not found', unsent: 'devices with unsent counts', held: 'figures on hold', reports: 'wrong-item reports' };
+    X.st.sites.forEach(site => rpc('sc_site_blockers', { p_site: site.id }).then(b => {
+      const el = $('blk' + site.id); if (!el) return;
+      const bad = Object.entries(b).filter(([, v]) => v > 0);
+      el.innerHTML = bad.map(([k, v]) => `<span class="pill bad">${v} ${LABEL[k]}</span>`).join('') || '<span class="pill ok">Ready to close</span>';
+      const btn = $('cls' + site.id); if (btn && !site.closed_at) btn.disabled = !!bad.length;
+    }).catch(() => {}));
+    return `${s.other_stock.length ? `<div class="warnbox">Stock is still on the books in warehouses that are not being counted: ${s.other_stock.map(o => `<b>${esc(o.warehouse)}</b> ${n2(o.units)} units (${o.items} items)`).join(', ')}.</div>` : ''}
+      <div class="card panel">${s.sites.map(site => `<div class="att"><div class="grow"><b>${esc(site.name)}</b> ${site.closed_at ? `<span class="pill done">Closed by ${esc(site.closed_by)}</span>` : ''}<div class="blockers" id="blk${site.id}">Checking…</div></div>
+        ${X.admin ? (site.closed_at ? `<button class="btn small" data-a="reopen" data-id="${site.id}">Reopen</button>` : `<button class="btn small primary" id="cls${site.id}" data-a="close" data-id="${site.id}" disabled>Close site</button>`) : ''}</div>`).join('')}</div>
+      <div class="card panel"><h3>Exports</h3><div class="bar2"><button class="btn primary" data-a="upload">Acumatica upload file</button>
+        <label class="muted"><input type="checkbox" data-a="zeros" ${X.zeros ? 'checked' : ''}> Include zeros (items on the books but counted as 0)</label></div>
+        <div class="bar2"><button class="btn" data-a="full">Full workbook</button><label class="muted"><input type="checkbox" data-a="backup" ${X.backup ? 'checked' : ''}> Download a backup every hour while this page is open</label></div>
+        <p class="muted">Sites that are not closed are marked DRAFT.</p></div>`;
+  },
+};
+
+function varianceRows() {
+  const q = X.vq.trim().toLowerCase();
+  return rollup().filter(r => (q ? (item(r.id).desc + ' ' + r.id).toLowerCase().includes(q) : X.vonly === 'all' || (X.vonly === 'pending' ? r.pending : r.counted && r.var !== 0)))
+    .sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).slice(0, 300).map(r => `<tr><td>${esc(item(r.id).desc)}<div class="muted">${esc(r.id)} ${r.offset ? '<span class="pill warn">Offset between sites</span>' : ''} ${r.pending ? '<span class="pill bad">Unsettled</span>' : r.counted && [...r.sites.values()].some(c => !c.known) ? '<span class="pill warn">Part counted</span>' : ''}</div></td>
+      <td class="r">${n2(r.book)}</td><td class="r">${r.counted ? n2(r.final) : '—'}</td><td class="r">${r.counted ? signed(r.var) : ''}</td><td class="r">${r.counted ? signed(r.value, jd) : ''}</td>
+      <td>${[...r.sites.values()].map(c => `<div class="muted">${esc(c.site.code)}: ${n2(c.book)} → ${c.known ? n2(c.final) : c.pending ? '…' : '?'} ${c.lines.filter(l => !X.bayById.get(l.bay).hidden).map(l => `<a href="#" data-a="line" data-id="${l.id}">${esc(X.bayById.get(l.bay).name)}</a>`).join(' ')}${c.lines.filter(l => X.bayById.get(l.bay).hidden).map(l => `<a href="#" data-a="line" data-id="${l.id}">detail</a>`).join('')}</div>`).join('')}</td>
+      <td>${[...r.sites.values()].some(c => c.lines.some(l => l.status === 'done' && l.override == null)) ? `<button class="btn small" data-a="recount" data-item="${esc(r.id)}">Recount</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Nothing to show.</td></tr>';
+}
+
+// ---------------------------------------------------------------- dialogs
+function dialog(html) {
+  const d = $('dlg'); d.innerHTML = `<div class="dlg">${html}</div>`;
+  if (!d.open) d.showModal();
+  d.querySelectorAll('[data-x]').forEach(b => b.onclick = () => d.close());
+  return d;
+}
+const closeBtn = '<div class="btns"><button class="btn" data-x>Close</button></div>';
+async function act(fn, ok) {
+  X.busy = true;
+  try { await fn(); if (ok) toast(ok); X.busy = false; await refresh(true); return true; }
+  catch (e) { X.busy = false; toast(errMsg(e), true); return false; }
+}
+const run = async (fn, args, ok) => { if (await act(() => rpc(fn, args), ok)) $('dlg').close(); };
+
+function itemPicker(input, box, pick) {
+  const norm = s => s.toLowerCase().replace(/(\d)\s+(oz|ml|g|kg|lb|cm|mm|in)\b/g, '$1$2').replace(/(\d)\s*x\s*(?=\d)/g, '$1x');
+  const draw = () => {
+    const t = norm(input.value).split(/\s+/).filter(Boolean);
+    const list = t.length ? X.items.filter(i => { const h = norm(i[1] + ' ' + i[0]); return t.every(w => h.includes(w)); }).slice(0, 30) : [];
+    box.hidden = !list.length;
+    box.innerHTML = list.map((i, k) => `<button type="button" data-id="${esc(i[0])}" class="${k ? '' : 'on'}">${esc(i[1])} <span class="muted">${esc(i[0])}</span></button>`).join('');
+  };
+  input.oninput = draw;
+  input.onkeydown = e => { if (e.key === 'Enter') { const b = box.querySelector('button'); if (b) pick(b.dataset.id); e.preventDefault(); } };
+  box.onclick = e => { const b = e.target.closest('[data-id]'); if (b) pick(b.dataset.id); };
+}
+
+async function lineDialog(id) {
+  const l = X.lineById.get(id), b = X.bayById.get(l.bay);
+  const es = await rpc('sc_line_detail', { p_line: id });
+  const d = dialog(`<h2>${esc(lineName(l))}</h2><p class="muted">${esc(l.item || '')} · ${b.hidden ? '' : 'Bay '}${esc(bayName(b))} · ${l.status}${l.final != null ? ' · final ' + n2(l.final) : ''}${l.override != null ? ' · override by ' + esc(l.override_by) + ': ' + esc(l.override_reason) : ''}</p>
+    <table class="t"><tr><th>Count</th><th class="r">Cases</th><th>Who</th><th>Device</th><th>When</th><th></th></tr>${es.map(e => `<tr style="${e.voided ? 'text-decoration:line-through;opacity:.55' : ''}"><td>${e.n}${e.submitted ? '' : ' (open)'}</td><td class="r">${n2(e.qty)}${e.not_here ? ' not here' : ''}${Number(e.damaged) ? ` (${n2(e.damaged)} dmg)` : ''}</td><td>${esc(e.people.join(', '))}${e.note ? `<div class="muted">${esc(e.note)}</div>` : ''}</td><td>${esc(e.device || e.source)}${e.held ? ' <span class="pill warn">held</span>' : ''}${e.late ? ' <span class="pill warn">late</span>' : ''}</td><td>${stamp(e.at)}</td><td>${e.voided ? esc(e.voided_by || '') : `<button class="btn small" data-void="${e.id}">Void</button>`}</td></tr>`).join('')}</table>
+    ${X.admin ? `<label>Override final (cases)</label><input id="oq" inputmode="decimal" value="${l.override == null ? '' : esc(l.override)}"><label>Reason</label><input id="or" value="${esc(l.override_reason || '')}">` : ''}
+    ${b.hidden ? '' : `<label>Move this line to another bay</label><select id="mv"><option value="">—</option>${X.st.bays.filter(x => x.site_id === b.site_id && x.id !== b.id && !x.closed_at).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>`}
+    <div class="btns">${l.status === 'done' && l.override == null ? '<button class="btn" id="rc">Ask for a recount</button>' : ''}${X.admin && l.override != null ? '<button class="btn" id="oc">Clear override</button>' : ''}${X.admin ? '<button class="btn primary" id="os">Save override</button>' : ''}<button class="btn" data-x>Close</button></div>`);
+  d.querySelectorAll('[data-void]').forEach(btn => btn.onclick = async () => { if (await act(() => rpc('sc_void_entry', { p_entry: btn.dataset.void }), 'Removed')) lineDialog(id); });
+  const on = (i, f) => { const el = d.querySelector(i); if (el) el.onclick = f; };
+  on('#os', () => { const q = d.querySelector('#oq').value.trim(); if (q === '' || isNaN(q)) return toast('Type the quantity', true); run('sc_override', { p_line: id, p_qty: +q, p_reason: d.querySelector('#or').value }, 'Override saved'); });
+  on('#oc', () => run('sc_override', { p_line: id, p_qty: null, p_reason: null }, 'Override cleared'));
+  on('#rc', () => run('sc_recount', { p_lines: [id] }, 'Recount requested'));
+  const mv = d.querySelector('#mv'); if (mv) mv.onchange = () => mv.value && confirm('Move this line?') && run('sc_line_move', { p_line: id, p_bay: +mv.value }, 'Moved');
+}
+
+function bayDialog(id) {
+  const b = X.bayById.get(id), lines = X.linesByBay.get(id) || [];
+  const open = b.rounds.filter(r => !r.submitted);
+  const d = dialog(`<h2>${b.hidden ? '' : 'Bay '}${esc(bayName(b))}</h2><p class="muted">${ST[b.status]}${b.n ? ' · next is count ' + b.n : ''}${b.active.length ? ' · now: ' + esc(b.active.join(', ')) : ''}${b.overlap.length ? ' · same person twice: ' + esc(b.overlap.join(', ')) : ''}${b.closed_reason ? ' · ' + esc(b.closed_reason) : ''}</p>
+    <table class="t"><tr><th>Item</th>${b.rounds.map(r => `<th class="r">Count ${r.n}</th>`).join('')}<th class="r">Final</th></tr>
+    ${lines.map(l => `<tr class="click" data-line="${l.id}"><td>${esc(lineName(l))}</td>${b.rounds.map(r => `<td class="r">${l.vals[r.n] == null ? '' : n2(l.vals[r.n])}</td>`).join('')}<td class="r">${l.status === 'done' ? n2(l.final) : `<span class="pill ${l.status === 'open' ? 'info' : 'bad'}">${l.status}</span>`}</td></tr>`).join('') || '<tr><td class="muted">Nothing counted.</td></tr>'}</table>
+    <div class="btns">${open.map(r => `<button class="btn" data-sub="${r.n}">Submit count ${r.n} for them</button>`).join('')}${b.active.length ? '<button class="btn" id="rel">Release bay</button>' : ''}</div>
+    ${b.hidden ? '' : `<label>Name</label><input id="bn" value="${esc(b.name)}"><label>Aisle (group)</label><input id="ba" value="${esc(b.aisle)}"><label>Order within the group (lower comes first)</label><input id="bs" inputmode="numeric" value="${b.sort}">
+    ${X.admin ? `<label>Counts required</label><select id="bc"><option value="">Site default</option><option value="1" ${b.counts_required === 1 ? 'selected' : ''}>1</option><option value="2" ${b.counts_required === 2 ? 'selected' : ''}>2</option></select>` : ''}
+    <label>Merge this bay into</label><select id="bm"><option value="">—</option>${X.st.bays.filter(x => x.site_id === b.site_id && x.id !== b.id && !x.closed_at).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>`}
+    <div class="btns">${b.hidden ? '' : `${!lines.length && !b.rounds.length ? '<button class="btn danger" id="del">Delete</button>' : ''}<button class="btn" id="cl">${b.closed_at ? 'Reopen' : 'Close bay (exclude)'}</button><button class="btn primary" id="sv">Save</button>`}<button class="btn" data-x>Done</button></div>`);
+  d.querySelectorAll('[data-line]').forEach(tr => tr.onclick = () => lineDialog(+tr.dataset.line));
+  d.querySelectorAll('[data-sub]').forEach(x => x.onclick = () => confirm('Treat what has been entered as the finished count?') && run('sc_submit_round', { p_bay: id, p_n: +x.dataset.sub }, 'Submitted'));
+  const on = (i, f) => { const el = d.querySelector(i); if (el) el.onclick = f; };
+  on('#rel', () => run('sc_release_bay', { p_bay: id }, 'Released'));
+  on('#sv', () => { const p = { id, name: d.querySelector('#bn').value, aisle: d.querySelector('#ba').value, sort: parseInt(d.querySelector('#bs').value, 10) || 0 }; const c = d.querySelector('#bc'); if (c && (c.value ? +c.value : null) !== b.counts_required) p.counts_required = c.value ? +c.value : null; run('sc_bay_save', { p }, 'Saved'); });
+  on('#del', () => confirm('Delete this bay?') && run('sc_bay_delete', { p_bay: id }, 'Deleted'));
+  on('#cl', () => { if (b.closed_at) return run('sc_bay_save', { p: { id, closed: false } }, 'Reopened'); const r = prompt('Why is this bay being closed?'); if (r) run('sc_bay_save', { p: { id, closed: true, reason: r } }, 'Closed'); });
+  const bm = d.querySelector('#bm'); if (bm) bm.onchange = () => bm.value && confirm('Move everything into that bay and close this one?') && run('sc_bay_merge', { p_from: id, p_into: +bm.value }, 'Merged');
+}
+
+function deviceDialog(id) {
+  const v = X.st.devices.find(x => x.id === id);
+  const d = dialog(`<h2>${v.approved ? 'Device' : 'Approve this device'}</h2><p>People: <b>${esc(v.people.join(', '))}</b></p><label>Device name</label><input id="dn" value="${esc(v.name || 'Tablet ' + (X.st.devices.indexOf(v) + 1))}">
+    <div class="btns">${v.revoked ? '<button class="btn" id="un">Allow again</button>' : '<button class="btn danger" id="rv">Remove</button>'}<button class="btn primary" id="ok">${v.approved ? 'Save' : 'Approve'}</button><button class="btn" data-x>Close</button></div>`);
+  const name = () => d.querySelector('#dn').value;
+  d.querySelector('#ok').onclick = () => run('sc_device_set', { p_device: id, p_name: name(), p_approve: true, p_revoke: null }, 'Saved');
+  const rv = d.querySelector('#rv'); if (rv) rv.onclick = () => run('sc_device_set', { p_device: id, p_name: name(), p_approve: false, p_revoke: true }, 'Removed');
+  const un = d.querySelector('#un'); if (un) un.onclick = () => run('sc_device_set', { p_device: id, p_name: name(), p_approve: false, p_revoke: false }, 'Allowed');
+}
+
+async function unknownDialog(id) {
+  const u = X.st.unknowns.find(x => x.id === id);
+  let urls = [];
+  if (u.photos.length) { const { data } = await sb.storage.from('sc-photos').createSignedUrls(u.photos, 3600); urls = (data || []).map(x => x.signedUrl).filter(Boolean); }
+  const lines = X.st.lines.filter(l => l.key === 'U:' + id);
+  const d = dialog(`<h2>${esc(u.tag)} · ${esc(u.label_text)}</h2><p class="muted">Bay ${esc(bayName(X.bayById.get(u.bay_id)))} · ${esc(u.people.join(', '))} · ${lines.map(l => Object.entries(l.vals).map(([n, q]) => `count ${n}: ${q}`).join(', ')).join(' | ')}</p>
+    <div class="photos">${urls.map(x => `<a href="${x}" target="_blank" rel="noopener"><img src="${x}" alt="label photo"></a>`).join('') || '<p class="muted">No photo has arrived yet.</p>'}</div>
+    <label>It is this item</label><input id="uq" placeholder="Search by words or ID" autocomplete="off"><div class="hits" id="uh" hidden></div>
+    <div class="btns"><button class="btn" id="up">Ask for another photo</button><button class="btn danger" id="un">Not our stock</button><button class="btn" data-x>Close</button></div>`);
+  itemPicker(d.querySelector('#uq'), d.querySelector('#uh'), x => confirm(`Move these counts to:\n${item(x).desc}?`) && run('sc_unknown_resolve', { p_unknown: id, p_how: 'match', p_item: x }, 'Matched'));
+  d.querySelector('#up').onclick = () => run('sc_unknown_resolve', { p_unknown: id, p_how: 'photo' }, 'The tablets will ask for a photo');
+  d.querySelector('#un').onclick = () => { const r = prompt('Why is it not our stock?'); if (r) run('sc_unknown_resolve', { p_unknown: id, p_how: 'not_stock', p_reason: r }, 'Excluded'); };
+}
+
+function heldDialog(round, dev) {
+  const h = X.st.held.find(x => x.round === round && x.device === dev), b = X.bayById.get(h.bay);
+  const d = dialog(`<h2>Bay ${esc(bayName(b))}, count ${h.n}</h2><p>${esc(h.name || 'A second tablet')} (${esc(h.people.join(', '))}) entered ${h.entries} figure(s) without knowing someone else was counting. What happened?</p>
+    <div class="btns" style="flex-direction:column;align-items:stretch"><button class="btn" data-h="add">They were helping: add the figures together</button><button class="btn" data-h="separate">It was a separate count: keep it as the next count</button><button class="btn danger" data-h="discard">Throw their figures away</button><button class="btn" data-x>Close</button></div>`);
+  d.querySelectorAll('[data-h]').forEach(x => x.onclick = () => run('sc_resolve_held', { p_round: round, p_device: dev, p_how: x.dataset.h }, 'Sorted'));
+}
+function reportDialog(id) {
+  const r = X.st.reports.find(x => x.id === id);
+  const d = dialog(`<h2>Wrong item in bay ${esc(bayName(X.bayById.get(r.bay_id)))}</h2><p>Listed as <b>${esc(r.from_key.startsWith('U:') ? 'unidentified item' : item(r.from_key).desc)}</b>.<br>${esc(r.people.join(', '))} say it is <b>${esc(item(r.to_key).desc)}</b>.</p>
+    <div class="btns"><button class="btn" id="no">Reject: recount both</button><button class="btn primary" id="yes">Accept: move the earlier counts</button><button class="btn" data-x>Close</button></div>`);
+  d.querySelector('#yes').onclick = () => run('sc_report_resolve', { p_report: id, p_accept: true }, 'Accepted');
+  d.querySelector('#no').onclick = () => run('sc_report_resolve', { p_report: id, p_accept: false }, 'Sent for recount');
+}
+
+// ---------------------------------------------------------------- paper
+function bindPaper() {
+  const ps = $('psite'); if (ps) ps.onchange = () => { X.paper.site = +ps.value; X.paper.bay = null; render(); };
+  const pb = $('pbay'); if (pb) pb.onchange = () => { X.paper.bay = +pb.value; render(); };
+  const view = $('view');
+  view.querySelectorAll('input[data-who]').forEach(i => i.onchange = saveWho);
+  const inputs = [...view.querySelectorAll('input.n')];
+  inputs.forEach((inp, k) => {
+    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const next = inputs[k + X.paper.cols.length]; (next || $('padd')).focus(); } };
+    inp.onchange = () => savePaper(inp);
+  });
+  const add = $('padd');
+  if (add) itemPicker(add, $('phits'), async id => {
+    const l = (X.linesByBay.get(X.paper.bay) || []).find(x => x.key === id);
+    if (l) { add.value = ''; $('phits').hidden = true; const t = view.querySelector(`input.n[data-line="${l.id}"]`); t && t.focus(); return; }
+    const q = prompt(item(id).desc + '\n\nCount 1 cases:');
+    if (q === null) return;
+    if (q.trim() === '' || isNaN(q)) return toast('Type a number', true);
+    add.blur();
+    await act(() => rpc('sc_paper_save', { p_bay: X.paper.bay, p_item: id, p_n: 1, p_qty: +q, p_who: whoFor(1) }), 'Added');
+    $('padd') && $('padd').focus();
+  });
+}
+function saveWho() { const o = {}; document.querySelectorAll('input[data-who]').forEach(i => { o[i.dataset.who] = i.value.trim(); }); try { localStorage.setItem('sc-who-' + X.paper.bay, JSON.stringify(o)); } catch (e) {} }
+const whoFor = n => { const i = document.querySelector(`input[data-who="${n}"]`); return i ? i.value.trim() : ''; };
+// Saves one box without redrawing the grid, so typing carries on; results refresh when focus leaves.
+async function savePaper(inp) {
+  const v = inp.value.trim().replace(/,/g, '');
+  if (v !== '' && (isNaN(v) || +v < 0)) { toast('Numbers only', true); inp.focus(); return; }
+  try {
+    await rpc('sc_paper_save', { p_bay: X.paper.bay, p_item: inp.dataset.key, p_n: +inp.dataset.n, p_qty: v === '' ? null : +v, p_who: whoFor(+inp.dataset.n) });
+    inp.classList.add('saved');
+  } catch (e) { toast(errMsg(e), true); inp.classList.remove('saved'); }
+}
+function printSheet(n) {
+  const site = X.siteById.get(X.paper.site), b = X.bayById.get(X.paper.bay);
+  let ids;
+  if (n === 1) ids = site.uses_bays ? [] : X.st.book.filter(([w, , q]) => w === site.code && Number(q) > 0).map(x => x[1]);
+  else ids = (X.linesByBay.get(b.id) || []).filter(l => l.item && (l.status === 'recount' || l.status === 'supervisor' || (site.counts_required > 1 && l.status === 'open'))).map(l => l.item);
+  ids.sort((a, c) => item(a).desc.localeCompare(item(c).desc));
+  const rows = ids.map(i => `<tr><td>${esc(i)}</td><td>${esc(item(i).desc)}</td><td></td><td></td></tr>`).join('') + '<tr><td></td><td></td><td></td><td></td></tr>'.repeat(site.uses_bays && n === 1 ? 26 : 20);
+  const w = window.open('', '_blank');
+  if (!w) return toast('Allow pop-ups to print', true);
+  w.document.write(`<!DOCTYPE html><title>Count sheet</title><style>body{font:12px Arial;margin:14px}h1{font-size:18px;margin:0 0 4px}table{width:100%;border-collapse:collapse}td,th{border:1px solid #555;padding:5px;height:18px}th{background:#eee;text-align:left}thead{display:table-header-group}.f{margin:6px 0 10px}@page{margin:12mm}</style>
+    <table><thead><tr><th colspan="4" style="background:#fff;border:0"><h1>${esc(site.name)}${b.hidden ? '' : ' · Bay ' + esc(b.name)} · ${n === 1 ? 'Count sheet' : 'Recount sheet'}</h1><div class="f">Count number: ____ &nbsp; Counted by: _______________________ &nbsp; Time: ________ &nbsp; Count in CASES. Write 0 if none.</div></th></tr>
+    <tr><th style="width:75px">ID</th><th>Item</th><th style="width:90px">Cases</th><th style="width:110px">Note</th></tr></thead><tbody>${rows}</tbody></table>`);
+  w.document.close(); w.focus(); w.print();
+}
+function pasteDialog() {
+  const d = dialog(`<h2>Paste from Excel</h2><p class="muted">Columns: Inventory ID, Count 1, Count 2 (Count 2 optional). One item per row.</p><textarea id="pt" rows="10"></textarea><div id="pp"></div><div class="btns"><button class="btn" id="pv">Preview</button><button class="btn primary" id="ps" disabled>Save</button><button class="btn" data-x>Close</button></div>`);
+  let rows = [];
+  d.querySelector('#pv').onclick = () => {
+    const bad = []; rows = [];
+    d.querySelector('#pt').value.split(/\r?\n/).filter(x => x.trim()).forEach(line => {
+      const c = line.split(/\t|;|,(?=\s*\d)/).map(x => x.trim());
+      const vals = [c[1], c[2]].map(x => x === undefined || x === '' ? null : +x);
+      if (!X.itemMap.has(c[0]) || vals.some(v => v !== null && (isNaN(v) || v < 0)) || vals.every(v => v === null)) bad.push(line); else rows.push([c[0], vals]);
+    });
+    d.querySelector('#pp').innerHTML = `<p>${rows.length} rows ready.</p>${bad.length ? `<div class="warnbox">These do not match and will be skipped:<br>${bad.map(esc).join('<br>')}</div>` : ''}`;
+    d.querySelector('#ps').disabled = !rows.length;
+  };
+  d.querySelector('#ps').onclick = async () => {
+    const who = [whoFor(1), whoFor(2)];
+    if (await act(async () => { for (const [id, vals] of rows) for (let k = 0; k < 2; k++) if (vals[k] !== null) await rpc('sc_paper_save', { p_bay: X.paper.bay, p_item: id, p_n: k + 1, p_qty: vals[k], p_who: who[k] }); }, 'Saved ' + rows.length + ' rows')) d.close();
+  };
+}
+
+// ---------------------------------------------------------------- import and export
+let excelLoading;
+function excel() {
+  if (window.ExcelJS) return Promise.resolve();
+  return excelLoading || (excelLoading = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'assets/exceljs.min.js'; s.onload = res; s.onerror = () => { excelLoading = null; rej(new Error("Couldn't load the Excel library")); }; document.head.appendChild(s); }));
+}
+async function importWorkbook(file) {
+  await excel();
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await file.arrayBuffer());
+  const skip = new Set(['data', 'maincount', 'dashboard', 'sheet1']);
+  const bays = [];
+  wb.eachSheet(ws => {
+    if (skip.has(ws.name.toLowerCase())) return;
+    const items = new Set();
+    ws.eachRow((row, i) => { if (i < 3) return; let v = row.getCell(1).value; if (v && typeof v === 'object') v = v.result; if (v != null && X.itemMap.has(String(v).trim())) items.add(String(v).trim()); });
+    bays.push({ name: ws.name, items: [...items] });
+  });
+  if (!bays.length) throw new Error('No bay tabs found in that workbook');
+  const site = X.st.sites.find(s => s.uses_bays);
+  if (!confirm(`Load ${bays.length} bays into ${site.name}?`)) return;
+  await act(() => rpc('sc_import_bays', { p_site: site.id, p: bays }), bays.length + ' bays loaded');
+}
+async function download(wb, name) {
+  const blob = new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+const stampName = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+const idCell = id => (/^\d+$/.test(id) ? Number(id) : id);
+function sheetOf(wb, name, head, rows, widths) {
+  const ws = wb.addWorksheet(name.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31));
+  ws.addRow(head).font = { bold: true }; rows.forEach(r => ws.addRow(r));
+  ws.views = [{ state: 'frozen', ySplit: 1 }];
+  head.forEach((h, i) => { ws.getColumn(i + 1).width = (widths && widths[i]) || Math.max(12, String(h).length + 2); });
+  return ws;
+}
+// One sheet per warehouse, built only from finals.
+async function exportUpload() {
+  await excel(); await refresh(true);
+  const wb = new ExcelJS.Workbook(), rows = rollup();
+  let draft = false;
+  X.st.sites.forEach(site => {
+    const out = []; let pending = 0;
+    rows.forEach(r => {
+      const c = r.sites.get(site.id); if (!c) return;
+      if (c.pending) { pending++; return; }
+      const counted = c.lines.length > 0 || c.zero;
+      const q = counted ? c.final : 0;
+      if (!counted && !(c.book > 0)) return;
+      if (q === 0 && (!X.zeros || !(c.book > 0))) return;
+      if (!counted && !site.closed_at) return;   // not counted yet: never send a zero from a draft
+      const it = item(r.id);
+      out.push([idCell(r.id), it.desc, it.status, q]);
+    });
+    if (!site.closed_at) draft = true;
+    sheetOf(wb, (site.closed_at ? '' : 'DRAFT ') + site.code, ['Inventory ID', 'Description', 'Item Status', 'Count'], out.sort((a, b) => a[1].localeCompare(b[1])), [14, 70, 12, 10]);
+    if (pending) toast(`${site.name}: ${pending} unsettled item(s) left out`, true);
+  });
+  await download(wb, `${draft ? 'DRAFT-' : ''}stock-count-upload-${stampName()}.xlsx`);
+}
+async function exportFull(quiet) {
+  await excel();
+  if (!quiet) await refresh(true);
+  const ex = await rpc('sc_export', { p_event: X.ev });
+  const wb = new ExcelJS.Workbook(), s = X.st, sites = s.sites;
+  const summary = rollup().sort((a, b) => item(a.id).desc.localeCompare(item(b.id).desc)).map(r => {
+    const it = item(r.id), cells = sites.map(x => r.sites.get(x.id));
+    return [idCell(r.id), it.desc, it.status, it.cls || '', it.cost, ...sites.map(x => X.bookBy.get(x.code + '|' + r.id) || 0), ...cells.map(c => c && c.known ? c.final : ''), r.counted ? r.var : '', r.counted ? Math.round(r.value * 100) / 100 : '', r.pending ? 'Unsettled' : ''];
+  });
+  sheetOf(wb, 'Summary', ['Inventory ID', 'Description', 'Item Status', 'Item Class', 'Avg Cost', ...sites.map(x => `On Hand (${x.code})`), ...sites.map(x => `Final (${x.code})`), 'Variance Qty', 'Variance $', 'Note'], summary, [14, 60]);
+  const maxN = Math.max(2, ...s.lines.flatMap(l => Object.keys(l.vals).map(Number)));
+  const ns = Array.from({ length: maxN }, (_, i) => i + 1);
+  const who = (l, n) => [...new Set(ex.entries.filter(e => e.line === l.id && e.n === n && !e.voided).flatMap(e => e.people))].join(', ');
+  sheetOf(wb, 'Lines', ['Site', 'Bay', 'Inventory ID', 'Description', ...ns.map(n => 'Count ' + n), 'Final', 'Status', 'Damaged', 'Override by', 'Reason', ...ns.map(n => 'Count ' + n + ' by')],
+    s.lines.map(l => { const b = X.bayById.get(l.bay); return [X.siteById.get(b.site_id).code, b.hidden ? '' : b.name, l.item ? idCell(l.item) : l.tag, lineName(l), ...ns.map(n => l.vals[n] == null ? '' : Number(l.vals[n])), l.final == null ? '' : Number(l.final), l.status, Number(l.damaged) || '', l.override_by || '', l.override_reason || '', ...ns.map(n => who(l, n))]; }), [8, 10, 14, 55]);
+  sheetOf(wb, 'Entries', ['Site', 'Bay', 'Item', 'Count', 'Cases', 'Damaged', 'Note', 'People', 'Device', 'Source', 'When', 'Held', 'Voided'],
+    ex.entries.map(e => { const l = X.lineById.get(e.line); const b = l && X.bayById.get(l.bay); return [b ? X.siteById.get(b.site_id).code : '', b && !b.hidden ? b.name : '', l ? lineName(l) : '(removed)', e.n, Number(e.qty), Number(e.damaged) || '', e.note || '', e.people.join(', '), e.device || '', e.source, new Date(e.at), e.held ? 'yes' : '', e.voided ? 'yes' : '']; }), [8, 10, 55]);
+  sheetOf(wb, 'Unknown items', ['Tag', 'Bay', 'Label', 'Status', 'Matched to', 'Reason', 'Found by'], s.unknowns.map(u => [u.tag, bayName(X.bayById.get(u.bay_id)), u.label_text, u.status, u.matched_id || '', u.reason || '', u.people.join(', ')]), [8, 12, 50]);
+  sheetOf(wb, 'Confirmed zero', ['Site', 'Inventory ID', 'Description', 'Reason', 'By'], s.zeros.map(z => [X.siteById.get(z.site_id).code, idCell(z.inventory_id), item(z.inventory_id).desc, z.reason, z.by_name]), [8, 14, 55, 40]);
+  sheetOf(wb, 'Log', ['When', 'Who', 'Action', 'Id', 'Note'], ex.log.map(x => [new Date(x.at), x.who, x.action, x.id, x.note]), [20, 28, 24, 10, 70]);
+  await download(wb, `stock-count-${quiet ? 'backup' : 'full'}-${s.event.kind}-${stampName()}.xlsx`);
+  X.lastBackup = Date.now();
+}
+
+async function snapshot() {
+  if (!confirm('Fetch fresh stock from Acumatica and take a new book snapshot?')) return;
+  X.busy = true;
+  try {
+    const t0 = await rpc('sc_stock_refresh');
+    toast('Fetching stock from Acumatica. This takes a minute or two.');
+    let ok = false;
+    for (let i = 0; i < 40 && !ok; i++) { await new Promise(r => setTimeout(r, 5000)); ok = new Date(await rpc('sc_stock_synced_at')) >= new Date(new Date(t0) - 5000); }
+    if (!ok && !confirm('Fresh stock did not arrive. Take the snapshot with the older stock figures anyway?')) { X.busy = false; return; }
+    const r = await rpc('sc_snapshot', { p_event: X.ev });
+    toast(`Snapshot taken: ${r.rows} rows`);
+  } catch (e) { toast(errMsg(e), true); }
+  X.busy = false; X.items = null; await refresh(true);
+}
+
+// ---------------------------------------------------------------- clicks
+document.addEventListener('click', async e => {
+  const t = e.target.closest('#main [data-a]'); if (!t) return;
+  const a = t.dataset.a, d = t.dataset;
+  if (t.tagName === 'A') e.preventDefault();
+  try {
+    if (a === 'tab') { X.tab = d.k; render(); window.scrollTo(0, 0); }
+    else if (a === 'refresh') await refresh(true);
+    else if (a === 'vonly') { X.vonly = d.k; render(); }
+    else if (a === 'bay') bayDialog(+d.id);
+    else if (a === 'line') await lineDialog(+d.id);
+    else if (a === 'device') deviceDialog(d.id);
+    else if (a === 'unknown') await unknownDialog(d.id);
+    else if (a === 'held') heldDialog(+d.round, d.dev);
+    else if (a === 'report') reportDialog(d.id);
+    else if (a === 'ack') await act(() => rpc('sc_ack', { p_what: d.w, p_event: X.ev }));
+    else if (a === 'recount') {
+      const ids = X.st.lines.filter(l => l.item === d.item && l.status === 'done' && l.override == null).map(l => l.id);
+      if (confirm(`Recount this item in ${ids.length} bay(s)?`)) await act(() => rpc('sc_recount', { p_lines: ids }), 'Recount requested');
+    }
+    else if (a === 'all') document.querySelectorAll('.zk').forEach(c => { c.checked = t.checked; });
+    else if (a === 'zero') {
+      const picked = [...document.querySelectorAll('.zk:checked')];
+      if (!picked.length) return toast('Tick some items first', true);
+      const reason = prompt(`Confirm ${picked.length} item(s) as zero. Reason:`); if (!reason) return;
+      const by = {}; picked.forEach(c => (by[c.dataset.site] = by[c.dataset.site] || []).push(c.dataset.item));
+      await act(async () => { for (const [s, items] of Object.entries(by)) await rpc('sc_zero', { p_site: +s, p_items: items, p_reason: reason }); }, 'Confirmed');
+    }
+    else if (a === 'unzero') await act(() => rpc('sc_zero', { p_site: +d.site, p_items: [d.item], p_reason: null, p_undo: true }), 'Undone');
+    else if (a === 'print') printSheet(+d.n);
+    else if (a === 'paste') pasteDialog();
+    else if (a === 'finishn') { saveWho(); await act(() => rpc('sc_submit_round', { p_bay: X.paper.bay, p_n: +d.n }), `Count ${d.n} finished`); }
+    else if (a === 'snapshot') await snapshot();
+    else if (a === 'addbay') {
+      const site = X.st.sites.find(s => s.uses_bays), name = prompt('New bay name (for example A08)');
+      if (name) await act(() => rpc('sc_bay_save', { p: { site: site.id, name } }), 'Bay added');
+    }
+    else if (a === 'newevent') {
+      const name = prompt('Name of the count'); if (!name) return;
+      const kind = confirm('OK = the real (live) count.\nCancel = a rehearsal.') ? 'live' : 'rehearsal';
+      await act(async () => { X.ev = await rpc('sc_event_create', { p_name: name, p_kind: kind }); X.st = null; X.items = null; const r = await rpc('sc_desk_events'); X.events = r.events; try { localStorage.setItem('sc-event', X.ev); } catch (x) {} }, 'Created');
+    }
+    else if (a === 'log') { const ex = await rpc('sc_export', { p_event: X.ev }); dialog(`<h2>Activity log</h2><table class="t">${ex.log.slice().reverse().slice(0, 300).map(x => `<tr><td>${stamp(x.at)}</td><td>${esc(x.who)}</td><td>${esc(x.action.replace('stockcount.', ''))}</td><td>${esc(x.note)}</td></tr>`).join('') || '<tr><td>Nothing yet.</td></tr>'}</table>${closeBtn}`); }
+    else if (a === 'close') { if (confirm('Close this site? Counting stops there.')) await act(() => rpc('sc_site_close', { p_site: +d.id, p_close: true }), 'Closed'); }
+    else if (a === 'reopen') { const r = prompt('Why reopen it?'); if (r) await act(() => rpc('sc_site_close', { p_site: +d.id, p_close: false, p_reason: r }), 'Reopened'); }
+    else if (a === 'upload') await exportUpload();
+    else if (a === 'full') await exportFull(false);
+    else if (a === 'zeros') X.zeros = t.checked;
+    else if (a === 'backup') X.backup = t.checked;
+  } catch (err) { toast(errMsg(err), true); }
+});
+document.addEventListener('change', async e => {
+  const t = e.target;
+  if (t.dataset.set) await act(() => rpc('sc_event_save', { p_event: X.ev, p: { [t.dataset.set]: t.value } }), 'Saved');
+  else if (t.dataset.site && t.dataset.f) await act(() => rpc('sc_site_save', { p_event: X.ev, p: { id: t.dataset.site, [t.dataset.f]: t.value } }), 'Saved');
+  else if (t.id === 'wb' && t.files[0]) { try { await importWorkbook(t.files[0]); } catch (x) { toast(errMsg(x), true); } t.value = ''; }
+});
+// Results on the paper grid catch up once typing stops and focus leaves it.
+document.addEventListener('focusout', () => setTimeout(() => { if (X.tab === 'paper' && !(document.activeElement && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) && !$('dlg').open) refresh(); }, 600));
+
+start();

@@ -23,7 +23,8 @@ const STALE_MIN = 15;
 const LIVE_ENABLED = true;
 
 const ROLE_NAMES = { batcher: 'Logistics Coordinator', clerk: 'Trucker Liaison', picker: 'Picker', checker: 'Checker',
-  supervisor: 'Supervisor', manager: 'Operations Manager', security: 'Security', admin: 'Admin', invoicer: 'Invoicing Clerk', projects: 'Projects', projects_team: 'Project team' };
+  supervisor: 'Supervisor', manager: 'Operations Manager', security: 'Security', admin: 'Admin', invoicer: 'Invoicing Clerk', projects: 'Projects', projects_team: 'Project team',
+  stockcount: 'Stock count', stockcount_admin: 'Stock count admin' };
 
 const D = { env: 'test', me: null, truckTypes: [], codes: [], acuStatus: null,
   lines: new Map(),       // shipment_nbr -> its line items (shipment_lines)
@@ -324,6 +325,7 @@ async function startPage({ page, role, title, onReady, onEnvChange }) {
                  ['contacts.html', 'Contacts', ['supervisor', 'manager'], 'contacts'],
                  ['invoicing.html', 'Invoicing', ['supervisor', 'invoicer'], 'supervisor'], ['dashboard.html', 'Dashboard', ['manager', 'supervisor'], 'dashboard'],
                  ['build.html', 'Build progress', ['projects', 'projects_team', 'admin'], 'build'],
+                 ['stockcount.html', 'Stock count', ['stockcount', 'stockcount_admin'], 'stockcount'],
                  ['admin.html', 'Admin', ['admin', 'supervisor']]]
     .filter(([, , r]) => [].concat(r).some(x => me.roles.includes(x)))
     .map(([href, label, r, key]) => [href, label, (key || r) === page]);
