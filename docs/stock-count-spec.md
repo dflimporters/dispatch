@@ -178,7 +178,7 @@ into a new `sc-upload` function with a private `sc-photos` bucket.
 | **Items & variance** | Per item: book, final, variance in units and J$, by site and in total, with counts and bays behind it. Sort by J$. **Recount** sends every bay holding that item. Show when a variance is offset at another site. |
 | **Not found yet** | Items with book stock at a site that no one has counted there. Clear by finding them or by **Confirm zero** (one or many) with a reason. |
 | **Paper entry** | Below |
-| **Setup** | Sites, bays, people, join QR/PIN, settings, imports, snapshot, activity log |
+| **Setup** | Sites, bays, people, join QR/PIN, settings, snapshot, activity log |
 | **Finish** | Section 8 |
 
 **Bay admin:** add, rename, reorder, merge, and close or reopen. Renaming keeps its counts. A bay with counts can be
@@ -202,8 +202,8 @@ event for **all** warehouses, and shows the sync time.
   cron token, so start it from a `security definer` function the way the existing cron job does.
 - Snapshots can be retaken. Keep every version, use the latest, and log it. Counts are never affected.
 
-**Imports:** last year's workbook is read in the browser to load bays and the "seen here last year" items. Skip the tabs
-`Data`, `MainCount`, `Dashboard` and `Sheet1`; every other tab is a bay, its item IDs in column A from row 3. Load no quantities.
+**Bays are built from scratch** (changed 2026-12: no import from last year's workbook). Setup → Bays adds one or many
+(`A08`, or `A01-A07, 1LO-4LO, MT`) and removes one or many. A bay with figures is closed, never deleted.
 
 ## 8. Finish
 
@@ -274,7 +274,7 @@ Each step ends working. If time runs short, stop at the cut line.
 1. Migration, settlement function and its tests
 2. Counter page: join, bays, search, Count 1, offline sync
 3. Count 2, recounts, helping and carrying on
-4. Desk: Board, Needs attention, Setup, workbook import, snapshot
+4. Desk: Board, Needs attention, Setup, bays, snapshot
 5. Paper entry and printed sheets (needed first, Monday morning)
 6. Unknown items with photos
 7. Variance, Not found yet, Finish and exports

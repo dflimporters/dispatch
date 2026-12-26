@@ -145,5 +145,16 @@ for fn in ('sc_desk_state(1)', 'sc_override(1,1,\'x\')', 'sc_paper_save(1,\'1001
     raises('anon blocked ' + fn, "do $d$ begin set local role anon; perform " + fn + "; end $d$")
 raises('anon reads no table', "do $d$ begin set local role anon; perform 1 from sc_items; end $d$")
 check('wrong code', q("select sc_join('nope', %s, %s)", str(uuid.uuid4()), ['x'])['ok'], False)
+# Bulk bays
+as_user(DESK)
+r = q("select sc_bays_add(%s, %s)", site71, ['X01', 'X02', 'X03', 'x01', '  ']); check('bulk add', (r['added'], r['skipped']), (3, 1))
+ids = [x[0] for x in db.execute("select id from sc_bays where site_id=%s and name like 'X%%' order by name", (site71,)).fetchall()]
+A.count(ids[0], 1, {'1001': 3}); B.send({'type': 'open', 'bay_id': ids[1], 'n': 1, 'mode': 'fresh'})
+r = q("select sc_bays_remove(%s)", ids); check('bulk remove: counted closed, untouched deleted', (r['deleted'], r['closed']), (2, 1))
+check('figures kept', q("select count(*) from sc_entries e join sc_rounds r on r.id=e.round_id where r.bay_id=%s", ids[0]), 1)
+r = q("select sc_bays_add(%s, %s)", site71, ['X01']); check('re-adding restores', r['reopened'], 1)
+raises('paper site takes no bays', "select sc_bays_add(%s, %s)", ash, ['Q1'])
+as_user(OTHER); raises('not desk', "select sc_bays_add(%s, %s)", site71, ['Q1'])
+raises('anon blocked bays', "do $d$ begin set local role anon; perform sc_bays_remove('{1}'); end $d$")
 print('FAILED: ' + str(len(fails)) if fails else 'ALL PASSED')
 raise SystemExit(1 if fails else 0)

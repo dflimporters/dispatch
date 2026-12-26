@@ -40,3 +40,18 @@ dialog::backdrop { background:rgba(15,32,68,.55); }
 .qr { display:inline-block; background:#fff; padding:8px; border-radius:8px; }
 .code { font:700 24px ui-monospace,Consolas,monospace; letter-spacing:2px; color:var(--navy); }
 .blockers span { display:inline-block; margin:0 6px 4px 0; }
+textarea.inline { min-width:240px; resize:vertical; }
+.baygroup { margin-top:10px; }
+.grp { display:flex; gap:6px; align-items:center; font-size:12px; font-weight:700; color:var(--text-muted); cursor:pointer; margin-bottom:5px; }
+.baychips { display:flex; flex-wrap:wrap; gap:6px; }
+.baychip { display:inline-flex; align-items:center; gap:4px; border:1px solid var(--border2); border-radius:8px; padding:2px 3px 2px 8px; background:var(--surface); }
+.baychip.on { border-color:var(--bad-text); background:var(--bad-bg); }
+.baychip button { border:0; background:none; font:inherit; color:var(--text); cursor:pointer; padding:4px 5px; }
+.baychip .nm { font-size:13px; font-weight:600; }
+.baychip .x { font-size:17px; line-height:1; color:var(--text-muted); } .baychip .x:hover { color:var(--bad-text); }
+.baychip i { font-style:normal; color:var(--accent); }
+.kinds { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:10px; margin-top:14px; }
+.btn.kind { white-space:normal; text-align:left; padding:14px; border-width:2px; border-color:#f59e0b; background:var(--warn-bg); color:var(--warn-text); }
+.btn.kind.live { border-color:var(--bad-text); background:var(--bad-bg); color:var(--bad-text); }
+.btn.kind:hover:not(:disabled) { background:var(--warn-bg); filter:brightness(.97); } .btn.kind.live:hover:not(:disabled) { background:var(--bad-bg); }
+.btn.kind b { display:block; font-size:15px; } .btn.kind span { display:block; font-weight:500; font-size:12px; margin-top:3px; }

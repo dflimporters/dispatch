@@ -1,6 +1,7 @@
 // Stock count control desk. See docs/stock-count-spec.md.
 'use strict';
 const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, tab: 'board', paper: { site: null, bay: null }, vq: '', vonly: 'var', bayFilter: '',
+  baySite: null, bayText: '', sel: new Set(),
   zeros: true, backup: true, lastBackup: 0, busy: false, photoUrls: {} };
 const TABS = [['board', 'Board'], ['attention', 'Needs attention'], ['unknown', 'Unknown items'], ['variance', 'Items & variance'], ['notfound', 'Not found yet'], ['paper', 'Paper entry'], ['setup', 'Setup'], ['finish', 'Finish']];
 const ST = { not_started: 'Not started', counting: 'Counting', ready: 'Ready for count 2', recount: 'Recount', supervisor: 'Supervisor', done: 'Done', closed: 'Closed' };
@@ -121,10 +122,12 @@ function attention() {
 }
 
 // ---------------------------------------------------------------- render
+const kindPill = k => k === 'live' ? '<span class="pill bad">LIVE COUNT</span>' : '<span class="pill warn">REHEARSAL</span>';
+const aisleName = a => !a || a === 'Other' ? 'Other' : a === 'LO' ? 'Lower racks' : a === 'UP' ? 'Upper racks' : 'Aisle ' + a;
 function render() {
   const m = $('main');
-  const picker = `<div class="bar2"><select class="inline" id="evsel">${X.events.map(e => `<option value="${e.id}" ${e.id === X.ev ? 'selected' : ''}>${e.kind === 'live' ? 'LIVE' : 'REHEARSAL'} · ${esc(e.name)}${e.closed ? ' (closed)' : ''}</option>`).join('')}</select>
-    ${X.admin ? '<button class="btn small" data-a="newevent">New count</button>' : ''}<span class="grow"></span><span class="muted">Updated ${new Date().toLocaleTimeString('en-GB')}</span><button class="btn small" data-a="refresh">Refresh</button></div>`;
+  const picker = `<div class="bar2"><select class="inline" id="evsel" ${X.events.length ? '' : 'hidden'}>${X.events.map(e => `<option value="${e.id}" ${e.id === X.ev ? 'selected' : ''}>${e.kind === 'live' ? 'LIVE' : 'REHEARSAL'} · ${esc(e.name)}${e.closed ? ' (closed)' : ''}</option>`).join('')}</select>
+    ${X.ev ? kindPill((X.events.find(e => e.id === X.ev) || {}).kind) : ''}${X.admin ? '<button class="btn small" data-a="newevent">New count</button>' : ''}<span class="grow"></span><span class="muted">Updated ${new Date().toLocaleTimeString('en-GB')}</span><button class="btn small" data-a="refresh">Refresh</button></div>`;
   if (!X.ev) { m.innerHTML = picker + emptyState('No count set up yet', 'Create one to start.'); bind(); return; }
   if (!X.st) return;
   const att = attention(), unk = X.st.unknowns.filter(u => u.status === 'open').length;
@@ -139,6 +142,11 @@ function bind() {
   if (sel) sel.onchange = async () => { X.ev = +sel.value; X.st = null; X.items = null; try { localStorage.setItem('sc-event', X.ev); } catch (e) {} await act(() => refresh(true)); };
   const vq = $('vq'); if (vq) vq.oninput = () => { X.vq = vq.value; $('vbody').innerHTML = varianceRows(); };
   if (X.tab === 'paper') bindPaper();
+  const bt = $('baytext');
+  if (bt) {
+    bt.oninput = () => { X.bayText = bt.value; const p = bayPreview(); $('baypreview').innerHTML = p.html; $('bayadd').disabled = !p.fresh.length; };
+    bt.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addBays(); } };
+  }
 }
 
 const VIEWS = {
@@ -157,11 +165,11 @@ const VIEWS = {
     const grids = s.sites.filter(x => x.uses_bays).map(site => {
       const groups = {};
       s.bays.filter(b => b.site_id === site.id).forEach(b => (groups[b.aisle || 'Other'] = groups[b.aisle || 'Other'] || []).push(b));
-      return Object.entries(groups).map(([a, list]) => `<div class="muted" style="margin:6px 0 4px"><b>${esc(site.name)} · ${esc(a === 'Other' ? a : a === 'LO' ? 'Lower racks' : a === 'UP' ? 'Upper racks' : 'Aisle ' + a)}</b></div><div class="grid">${list.map(b =>
+      return Object.entries(groups).map(([a, list]) => `<div class="muted" style="margin:6px 0 4px"><b>${esc(site.name)} · ${esc(aisleName(a))}</b></div><div class="grid">${list.map(b =>
         `<button class="bay st-${b.status}" data-a="bay" data-id="${b.id}"><b>${esc(b.name)}</b><span>${ST[b.status]}${b.status === 'counting' || b.status === 'recount' ? ' · count ' + b.n : ''}</span><span>${esc(b.active.join(', '))}</span></button>`).join('')}</div>`).join('');
     }).join('');
     return `${pend.length ? `<div class="warnbox">${pend.map(d => `New device: <b>${esc(d.people.join(', '))}</b> <button class="btn small primary" data-a="device" data-id="${d.id}">Approve</button>`).join(' &nbsp; ')}</div>` : ''}
-      <div class="tiles">${tiles}</div>${grids || '<p class="muted">No bays yet. Add them in Setup.</p>'}
+      <div class="tiles">${tiles}</div>${grids || '<p class="muted">No bays yet. Add them in Setup, under Bays.</p>'}
       <div class="card panel"><h3>Tablets and phones</h3><div class="scroll"><table class="t"><tr><th>Device</th><th>People</th><th>Last contact</th><th class="r">Not sent</th><th></th></tr>
       ${s.devices.map(d => `<tr><td>${esc(d.name || '(unnamed)')} ${d.revoked ? '<span class="pill bad">Removed</span>' : d.approved ? '' : '<span class="pill warn">Waiting</span>'}</td><td>${esc(d.people.join(', '))}</td><td>${ago(d.last_seen)}</td><td class="r">${d.unsent || ''}</td><td><button class="btn small" data-a="device" data-id="${d.id}">${d.approved ? 'Edit' : 'Approve'}</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No devices have joined yet.</td></tr>'}</table></div></div>`;
   },
@@ -224,6 +232,7 @@ const VIEWS = {
     let qr = ''; if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(url); q.make(); qr = `<span class="qr">${q.createSvgTag(4, 0)}</span>`; }
     const dis = X.admin ? '' : 'disabled';
     return `<div class="card panel"><h3>Join this count</h3><div class="bar2">${qr}<div><div>Code <span class="code">${esc(e.code)}</span></div><div>PIN <span class="code">${esc(e.pin)}</span></div><div class="muted">${esc(url)}</div></div></div></div>
+      ${bayManager()}
       <div class="card panel"><h3>Book stock snapshot</h3><p>Taken ${e.snapshot_at ? stamp(e.snapshot_at) : 'never'} · Acumatica stock synced ${e.stock_synced_at ? stamp(e.stock_synced_at) : 'unknown'}</p>
         <button class="btn primary" data-a="snapshot" ${dis}>Get fresh stock and take snapshot</button> <span class="muted">Do this once closeouts and transfers are posted. Counts are not affected.</span></div>
       <div class="card panel"><h3>Settings</h3><div class="bar2">
@@ -233,8 +242,6 @@ const VIEWS = {
         <label class="muted">"Are you sure?" above <input class="inline" style="width:90px" data-set="qty_confirm_over" value="${esc(e.qty_confirm_over)}" ${dis}> cases</label></div></div>
       <div class="card panel scroll"><h3>Sites</h3><table class="t"><tr><th>Warehouse</th><th>Name</th><th>How</th><th>Counts</th></tr>
         ${X.st.sites.map(s => `<tr><td>${esc(s.code)}</td><td>${esc(s.name)}</td><td><select class="inline" data-site="${s.id}" data-f="uses_bays" ${dis}><option value="true" ${s.uses_bays ? 'selected' : ''}>By bay</option><option value="false" ${s.uses_bays ? '' : 'selected'}>No bays</option></select></td><td><select class="inline" data-site="${s.id}" data-f="counts_required" ${dis}><option ${s.counts_required === 1 ? 'selected' : ''}>1</option><option ${s.counts_required === 2 ? 'selected' : ''}>2</option></select></td></tr>`).join('')}</table></div>
-      <div class="card panel"><h3>Bays</h3><div class="bar2"><button class="btn small primary" data-a="addbay">Add bay</button>
-        <label class="btn small">Load bays from last year's workbook<input type="file" id="wb" accept=".xlsx,.xlsm" hidden></label><span class="muted">Loads bay names and which items were there. No quantities. Click a bay on the Board to rename, close or merge it.</span></div></div>
       <div class="card panel"><h3>Activity log</h3><button class="btn small" data-a="log">Show</button></div>`;
   },
   finish() {
@@ -255,6 +262,80 @@ const VIEWS = {
         <p class="muted">Sites that are not closed are marked DRAFT.</p></div>`;
   },
 };
+
+// ---------------------------------------------------------------- bay manager
+// "A01-A07, 1LO-4LO, MT, Bay Yard" -> names. A range needs the same letters on both ends.
+function parseBays(text) {
+  const names = [], bad = [], seen = new Set();
+  const add = n => { const k = n.toLowerCase(); if (!seen.has(k)) { seen.add(k); names.push(n); } };
+  text.split(/[\n,;]+/).map(t => t.trim().replace(/\s+/g, ' ')).filter(Boolean).forEach(t => {
+    const m = t.match(/^(\D*?)(\d+)(\D*?)\s*(?:-|–|\bto\b)\s*(\D*?)(\d+)(\D*)$/i);
+    if (!m) return add(t);
+    const [, p1, d1, s1, p2, d2, s2] = m, same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+    if ((p2 && !same(p1, p2)) || (s1 && s2 && !same(s1, s2)) || +d2 < +d1 || +d2 - +d1 > 99) return bad.push(t);
+    const width = d1.startsWith('0') || d2.startsWith('0') ? Math.max(d1.length, d2.length) : 0;
+    for (let i = +d1; i <= +d2; i++) add(p1 + String(i).padStart(width, '0') + (s1 || s2));
+  });
+  return { names, bad };
+}
+const baySite = () => { const list = X.st.sites.filter(s => s.uses_bays); return list.find(s => s.id === X.baySite) || list[0]; };
+function bayPreview() {
+  const { names, bad } = parseBays(X.bayText), site = baySite();
+  const have = new Set(X.st.bays.filter(b => b.site_id === site.id && !b.closed_at && !b.hidden).map(b => b.name.toLowerCase()));
+  const fresh = names.filter(n => !have.has(n.toLowerCase()));
+  const shown = fresh.slice(0, 30).map(esc).join(', ') + (fresh.length > 30 ? ` … ${esc(fresh[fresh.length - 1])}` : '');
+  return { fresh, html: `${fresh.length ? `Will add <b>${fresh.length}</b>: ${shown}` : names.length ? 'Those bays are already there.' : ''}${names.length > fresh.length && fresh.length ? ` (${names.length - fresh.length} already there)` : ''}${bad.length ? `<div class="neg">Can't read: ${bad.map(esc).join(', ')}. A range needs the same letters on both ends, up to 100 bays.</div>` : ''}` };
+}
+function bayManager() {
+  const site = baySite();
+  if (!site) return '<div class="card panel"><h3>Bays</h3><p class="muted">No site is set to be counted by bay.</p></div>';
+  const all = X.st.bays.filter(b => b.site_id === site.id && !b.hidden);
+  const open = all.filter(b => !b.closed_at), closed = all.filter(b => b.closed_at);
+  X.sel = new Set([...X.sel].filter(id => open.some(b => b.id === id)));
+  const groups = {}; open.forEach(b => (groups[b.aisle || 'Other'] = groups[b.aisle || 'Other'] || []).push(b));
+  const sites = X.st.sites.filter(s => s.uses_bays), p = bayPreview();
+  return `<div class="card panel" id="baymgr"><h3>Bays · ${esc(site.name)} (${open.length})</h3>
+    ${sites.length > 1 ? `<div class="bar2">${sites.map(s => `<button class="chip ${s.id === site.id ? 'on' : ''}" data-a="baysite" data-id="${s.id}">${esc(s.name)}</button>`).join('')}</div>` : ''}
+    <label class="muted" for="baytext">Add one bay or many. Separate with commas; use a dash for a run.</label>
+    <div class="bar2"><textarea id="baytext" class="inline grow" rows="2" placeholder="A08   or   A01-A07, B01-B08, 1LO-4LO, MT, Bay Yard">${esc(X.bayText)}</textarea>
+      <button class="btn primary" data-a="baysadd" id="bayadd" ${p.fresh.length ? '' : 'disabled'}>Add bays</button></div>
+    <div class="muted" id="baypreview">${p.html}</div>
+    ${open.length ? `<div class="bar2" style="margin-top:14px"><button class="btn small" data-a="selall">Tick all</button><button class="btn small" data-a="selnone">Clear ticks</button>
+      <button class="btn small danger" data-a="baysremove" id="bayrm" ${X.sel.size ? '' : 'disabled'}>Remove ticked (${X.sel.size})</button></div>` : '<p class="muted">No bays yet.</p>'}
+    ${Object.entries(groups).map(([a, list]) => `<div class="baygroup"><label class="grp"><input type="checkbox" data-grp="${esc(a)}" ${list.every(b => X.sel.has(b.id)) ? 'checked' : ''}> ${esc(aisleName(a))} (${list.length})</label>
+      <div class="baychips">${list.map(b => `<span class="baychip ${X.sel.has(b.id) ? 'on' : ''}"><input type="checkbox" data-bay="${b.id}" ${X.sel.has(b.id) ? 'checked' : ''} aria-label="Tick ${esc(b.name)}"><button class="nm" data-a="bay" data-id="${b.id}" title="Rename, merge">${esc(b.name)}</button>${b.status === 'not_started' ? '' : `<i title="${ST[b.status]}">•</i>`}<button class="x" data-a="bayone" data-id="${b.id}" title="Remove ${esc(b.name)}">×</button></span>`).join('')}</div></div>`).join('')}
+    ${closed.length ? `<details style="margin-top:12px"><summary class="muted">Removed bays that had counts (${closed.length})</summary>${closed.map(b => `<div class="att"><div class="grow">${esc(b.name)} <span class="muted">${esc(b.closed_reason || '')}</span></div><button class="btn small" data-a="bayrestore" data-id="${b.id}">Restore</button></div>`).join('')}</details>` : ''}</div>`;
+}
+async function addBays() {
+  const { fresh } = bayPreview();
+  if (!fresh.length) return;
+  const site = baySite();
+  $('baytext').blur();
+  if (await act(() => rpc('sc_bays_add', { p_site: site.id, p_names: fresh }), `Added ${fresh.length} bay${fresh.length > 1 ? 's' : ''}`)) {
+    X.bayText = ''; render(); $('baytext').focus();
+  }
+}
+async function removeBays(ids) {
+  const bays = ids.map(id => X.bayById.get(id));
+  const counted = bays.filter(b => b.rounds.length);
+  const what = bays.length === 1 ? `bay ${bays[0].name}` : `${bays.length} bays`;
+  if (!confirm(`Remove ${what}?` + (counted.length ? `\n\n${counted.length} of them already had counting. Any figures are kept but left out of the totals, and you can restore the bay.` : ''))) return;
+  await act(() => rpc('sc_bays_remove', { p_ids: ids, p_reason: null }), 'Removed');
+}
+
+function newEventDialog() {
+  const d = dialog(`<h2>New count</h2><label for="evn">Name</label><input id="evn" placeholder="For example: Year-end December" maxlength="60">
+    <div class="kinds"><button class="btn kind" data-kind="rehearsal"><b>Create REHEARSAL count</b><span>For practice. Kept apart from the real figures.</span></button>
+      <button class="btn kind live" data-kind="live"><b>Create LIVE count</b><span>The real count. These figures go to Acumatica.</span></button></div>
+    <div class="btns"><button class="btn" data-x>Cancel</button></div>`);
+  d.querySelectorAll('[data-kind]').forEach(b => b.onclick = async () => {
+    const name = d.querySelector('#evn').value.trim();
+    if (!name) { toast('Give the count a name', true); return d.querySelector('#evn').focus(); }
+    d.querySelectorAll('button').forEach(x => { x.disabled = true; });
+    d.close();
+    await act(async () => { X.ev = await rpc('sc_event_create', { p_name: name, p_kind: b.dataset.kind }); X.st = null; X.items = null; X.sel = new Set(); const r = await rpc('sc_desk_events'); X.events = r.events; try { localStorage.setItem('sc-event', X.ev); } catch (x) {} }, 'Created');
+  });
+}
 
 function varianceRows() {
   const q = X.vq.trim().toLowerCase();
@@ -435,28 +516,11 @@ function pasteDialog() {
   };
 }
 
-// ---------------------------------------------------------------- import and export
+// ---------------------------------------------------------------- export
 let excelLoading;
 function excel() {
   if (window.ExcelJS) return Promise.resolve();
   return excelLoading || (excelLoading = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'assets/exceljs.min.js'; s.onload = res; s.onerror = () => { excelLoading = null; rej(new Error("Couldn't load the Excel library")); }; document.head.appendChild(s); }));
-}
-async function importWorkbook(file) {
-  await excel();
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(await file.arrayBuffer());
-  const skip = new Set(['data', 'maincount', 'dashboard', 'sheet1']);
-  const bays = [];
-  wb.eachSheet(ws => {
-    if (skip.has(ws.name.toLowerCase())) return;
-    const items = new Set();
-    ws.eachRow((row, i) => { if (i < 3) return; let v = row.getCell(1).value; if (v && typeof v === 'object') v = v.result; if (v != null && X.itemMap.has(String(v).trim())) items.add(String(v).trim()); });
-    bays.push({ name: ws.name, items: [...items] });
-  });
-  if (!bays.length) throw new Error('No bay tabs found in that workbook');
-  const site = X.st.sites.find(s => s.uses_bays);
-  if (!confirm(`Load ${bays.length} bays into ${site.name}?`)) return;
-  await act(() => rpc('sc_import_bays', { p_site: site.id, p: bays }), bays.length + ' bays loaded');
 }
 async function download(wb, name) {
   const blob = new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -568,15 +632,14 @@ document.addEventListener('click', async e => {
     else if (a === 'paste') pasteDialog();
     else if (a === 'finishn') { saveWho(); await act(() => rpc('sc_submit_round', { p_bay: X.paper.bay, p_n: +d.n }), `Count ${d.n} finished`); }
     else if (a === 'snapshot') await snapshot();
-    else if (a === 'addbay') {
-      const site = X.st.sites.find(s => s.uses_bays), name = prompt('New bay name (for example A08)');
-      if (name) await act(() => rpc('sc_bay_save', { p: { site: site.id, name } }), 'Bay added');
-    }
-    else if (a === 'newevent') {
-      const name = prompt('Name of the count'); if (!name) return;
-      const kind = confirm('OK = the real (live) count.\nCancel = a rehearsal.') ? 'live' : 'rehearsal';
-      await act(async () => { X.ev = await rpc('sc_event_create', { p_name: name, p_kind: kind }); X.st = null; X.items = null; const r = await rpc('sc_desk_events'); X.events = r.events; try { localStorage.setItem('sc-event', X.ev); } catch (x) {} }, 'Created');
-    }
+    else if (a === 'baysadd') await addBays();
+    else if (a === 'baysremove') await removeBays([...X.sel]);
+    else if (a === 'bayone') await removeBays([+d.id]);
+    else if (a === 'bayrestore') { const b = X.bayById.get(+d.id); await act(() => rpc('sc_bay_save', { p: { id: b.id, closed: false } }), 'Restored'); }
+    else if (a === 'baysite') { X.baySite = +d.id; X.sel = new Set(); render(); }
+    else if (a === 'selall') { X.st.bays.filter(b => b.site_id === baySite().id && !b.closed_at && !b.hidden).forEach(b => X.sel.add(b.id)); render(); }
+    else if (a === 'selnone') { X.sel = new Set(); render(); }
+    else if (a === 'newevent') newEventDialog();
     else if (a === 'log') { const ex = await rpc('sc_export', { p_event: X.ev }); dialog(`<h2>Activity log</h2><table class="t">${ex.log.slice().reverse().slice(0, 300).map(x => `<tr><td>${stamp(x.at)}</td><td>${esc(x.who)}</td><td>${esc(x.action.replace('stockcount.', ''))}</td><td>${esc(x.note)}</td></tr>`).join('') || '<tr><td>Nothing yet.</td></tr>'}</table>${closeBtn}`); }
     else if (a === 'close') { if (confirm('Close this site? Counting stops there.')) await act(() => rpc('sc_site_close', { p_site: +d.id, p_close: true }), 'Closed'); }
     else if (a === 'reopen') { const r = prompt('Why reopen it?'); if (r) await act(() => rpc('sc_site_close', { p_site: +d.id, p_close: false, p_reason: r }), 'Reopened'); }
@@ -590,7 +653,8 @@ document.addEventListener('change', async e => {
   const t = e.target;
   if (t.dataset.set) await act(() => rpc('sc_event_save', { p_event: X.ev, p: { [t.dataset.set]: t.value } }), 'Saved');
   else if (t.dataset.site && t.dataset.f) await act(() => rpc('sc_site_save', { p_event: X.ev, p: { id: t.dataset.site, [t.dataset.f]: t.value } }), 'Saved');
-  else if (t.id === 'wb' && t.files[0]) { try { await importWorkbook(t.files[0]); } catch (x) { toast(errMsg(x), true); } t.value = ''; }
+  else if (t.dataset.bay) { t.checked ? X.sel.add(+t.dataset.bay) : X.sel.delete(+t.dataset.bay); t.blur(); render(); }
+  else if (t.dataset.grp) { X.st.bays.filter(b => b.site_id === baySite().id && !b.closed_at && !b.hidden && (b.aisle || 'Other') === t.dataset.grp).forEach(b => t.checked ? X.sel.add(b.id) : X.sel.delete(b.id)); t.blur(); render(); }
 });
 // Results on the paper grid catch up once typing stops and focus leaves it.
 document.addEventListener('focusout', () => setTimeout(() => { if (X.tab === 'paper' && !(document.activeElement && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) && !$('dlg').open) refresh(); }, 600));
