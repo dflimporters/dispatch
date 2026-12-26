@@ -42,7 +42,9 @@ Offsites start Monday morning. 71 starts about midday Monday and runs to Wednesd
 
 There is no team table. A **device** has a list of **people on it right now**.
 
-- Join: scan the event QR (or type the PIN), then tap one or more names. "Add my name" is allowed.
+- Join: scan the event QR (or type the PIN), then enter **who is on this tablet**. This step can't be skipped.
+  Type a name and press Add, once per person; matching names already used in this count are offered as they type, so
+  "Kevin" isn't entered three ways. No setup by the desk is needed. The desk can correct or merge names later.
 - A "Who's counting?" chip is always at the top. Changing it takes two taps and applies to entries from then on.
 - Every entry stores the people and the device at that moment.
 - About 10 devices, one per group, but don't enforce a limit.
