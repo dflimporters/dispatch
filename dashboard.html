@@ -35,13 +35,34 @@
   table.ops { width:100%; border-collapse:collapse; font-size:13px; }
   table.ops th { text-align:left; font-size:11px; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.3px; padding:8px 10px; border-bottom:1px solid var(--border); white-space:nowrap; }
   table.ops td { padding:8px 10px; border-top:1px solid #f1f5f9; vertical-align:middle; }
-  .stage { min-width:110px; }
+  .stage { min-width:74px; }
   .stage .bar { height:7px; background:#eef2f7; border-radius:4px; overflow:hidden; margin-bottom:3px; }
   .stage .bar i { display:block; height:100%; background:var(--accent); }
   .stage.ok .bar i { background:var(--ok); }
   .stage.warn .bar i { background:var(--warn); }
   .stage .t { font-size:12px; color:var(--text-muted); }
   .scroll { overflow-x:auto; }
+  .box { min-width:0; }
+  @media (max-width:1179px) { table.ops th { white-space:normal; padding-left:6px; padding-right:6px; } table.ops td { padding-left:6px; padding-right:6px; } }
+  .box .evs { max-height:none; }
+  .box .evs li { overflow-wrap:anywhere; }
+  #monthSeg { flex-wrap:wrap; }
+  .srow .bar { min-width:0; }
+  @media (max-width:640px) {
+    .box .kpis { grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+    .box .kpi { padding:10px 8px; }
+    #daySeg button { padding-left:16px; padding-right:16px; }
+    #monthSeg { display:flex; width:100%; }
+    #monthSeg button { flex:1 1 30%; }
+    .srow .nm { width:92px; }
+  }
+  table.ops td .pill { white-space:normal; }
+  @media (max-width:360px) { table.ops.stack tr { grid-template-columns:repeat(auto-fill,minmax(105px,1fr)); } }
+  @media (max-width:640px) { .box .evs li span[style] { float:none !important; display:block; } }
+  table.ops .lnbr { white-space:nowrap; }
+  table.ops.stack tr > td:first-child { grid-column:1 / -1; }
+  :root[data-theme=dark] .srow .bar, :root[data-theme=dark] .stage .bar { background:#26334b; }
+  :root[data-theme=dark] table.ops td { border-color:var(--border); }
 </style>
 </head>
 <body>
@@ -81,10 +102,10 @@
   }
 
   // Where a load is in the day, in order.
-  const STAGES = ['Draft', 'With liaison', 'Booking trucker', 'Ready to pick', 'Picking', 'Picked', 'Checking', 'Confirmed', 'Invoiced'];
+  const STAGES = ['Draft', 'Needs trucker', 'Booking trucker', 'Ready to pick', 'Picking', 'Picked', 'Checking', 'Confirmed', 'Invoiced'];
   function stageOf(l) {
     if (l.status === 'draft') return 'Draft';
-    if (l.status === 'ready') return 'With liaison';
+    if (l.status === 'ready') return 'Needs trucker';
     if (!['done', 'partial'].includes(l.status)) return 'Booking trucker';   // confirmed / writing
     if (l.shipments > 0 && l.invoiced >= l.shipments) return 'Invoiced';
     if (l.check_status === 'confirmed') return 'Confirmed';

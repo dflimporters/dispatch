@@ -13,7 +13,7 @@ portal's pull-request flow. Both use the same Supabase project (`hzagwndglwhceps
 | `index.html` | Landing page: signs in and links to the pages your roles allow (straight through if only one). | any dispatch role |
 | `batcher.html` | **Internal Logistics Coordinator** (was "batcher"): builds loads from open shipments, suggested per zone and wave; move/merge/split, truck type, send to the liaison. | Microsoft, `batcher` role |
 | `transfers.html` | **Transfer lists** (coordinator): numbered, time-bound lists (TR-DDMM-NN) of items bumped off shipments, Ashenheim → 71. Draft → Sent; print / CSV. | Microsoft, `batcher` role |
-| `clerk.html` | **Trucker Liaison** (was "clerk"): logs trucker calls, locks in a trucker per load (writes ShipVia + LOADNBR). | Microsoft, `clerk` role |
+| `clerk.html` | **Trucker Liaison** (was "clerk"; hidden from the menu, use the Trucker tab in `batcher.html`): logs trucker calls, locks in a trucker per load (writes ShipVia + LOADNBR). | Microsoft, `clerk` role |
 | `picking.html` | **Picking** by load, split by area 1–4, phone/tablet first. Records picked qty per item. | Microsoft, `picker` role |
 | `checker.html` | **Checker**: picked vs shipped per shipment line, lowers/zeroes lines, then Confirm Shipment in Acumatica. | Microsoft, `checker` role |
 
@@ -217,3 +217,11 @@ Nothing is readable anonymously: the old load board and its anon policies were r
 
 Serve the folder locally (`npx http-server . -p 3000 -c-1`, or the `dispatch` entry in
 `.claude/launch.json`) and open it; don't use `file://`. Test with the switch on **Test**.
+
+The menu is one list (`MENU` in `common.js`): add a new page there. It is a side column on screens 1280px and wider
+and slides out on tablets and phones.
+The top bar's **Tools** button (`TOOLS` in `common.js`) opens a small job in a panel over the current screen. It is off
+on the live site until `SKU_CAPTURE_READY` is switched on, when `measure.html` is merged.
+
+`node preview/build.js` writes `preview/out/preview.html`: the Home, Coordinator, Sales Orders, Picking and Checker screens with made-up data
+(`preview/fake.js`, no database or sign-in), switchable by screen size, role, light / dark, and new vs `origin/main`.

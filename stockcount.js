@@ -25,7 +25,7 @@ async function start() {
     gate(`<h2>No stock count access</h2><p>You're signed in as <b>${esc(session.user.email)}</b>. Ask an administrator for the Stock count role.</p><button class="btn" onclick="signOut()">Sign out</button>`); return;
   }
   D.me = me;
-  drawChrome({ title: 'Stock count', nav: [], name: me.name || session.user.email, roles: me.roles });
+  drawChrome({ title: 'Stock count', page: 'stockcount', name: me.name || session.user.email, roles: me.roles });
   $('app').innerHTML = '<div id="main">' + skeleton(3) + '</div>';
   try { await loadEvents(); await refresh(true); } catch (e) { $('main').innerHTML = errBox(e, "Couldn't load the count"); return; }
   setInterval(() => { if (!document.hidden) refresh(); }, 5000);

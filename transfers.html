@@ -57,6 +57,28 @@
   .listhead { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:12px 14px; margin-bottom:10px; }
   .listhead .lnbr { font-size:17px; }
   .print-head { display:none; }
+  .tctl label { max-width:100%; flex-wrap:wrap; }
+  .tctl select { max-width:100%; min-width:0; }
+  .listhead .lactions { flex-wrap:wrap; }
+  @media (pointer:coarse) { table.tlist input.q, .perc, .tctl input[type=number], .addbox input[type=search], .tctl select { min-height:44px; font-size:16px; } }
+  @media screen and (max-width:640px) {
+    /* Stacked item rows: tick box down the left; item, description and stock across. */
+    table.tlist.stack tr[data-item] { grid-template-columns:28px repeat(3,minmax(0,1fr)); }
+    table.tlist.stack tr[data-item] > td:first-child { grid-column:1; grid-row:1 / span 5; }
+    table.tlist.stack tr[data-item] > td:nth-child(2), table.tlist.stack tr[data-item] > td:nth-child(3), table.tlist.stack tr[data-item] > td:nth-child(7) { grid-column:2 / -1; }
+    table.tlist.stack input.q { width:100%; max-width:110px; }
+    table.tlist.stack tr.skip td { opacity:.65; }
+  }
+  table.tlist.stack tr.part, table.tlist.stack tr.oth { background:var(--warn-bg); }
+  table.tlist.stack tr.na { background:var(--bad-bg); }
+  table.tlist.stack tr.part > td, table.tlist.stack tr.oth > td, table.tlist.stack tr.na > td { background:none; }
+  :root[data-theme=dark] table.tlist th { background:var(--surface); }
+  :root[data-theme=dark] table.tlist td { border-color:var(--border); }
+  :root[data-theme=dark] table.tlist:not(.stack) tr.oth td { background:var(--warn-bg); }
+  :root[data-theme=dark] table.tlist:not(.stack) tr.na td { background:var(--bad-bg); }
+  :root[data-theme=dark] .tag.short { color:var(--warn-text); }
+  :root[data-theme=dark] .tag.na { background:#b91c1c; color:#fff; }
+  :root[data-theme=dark] .tag.oth { background:#fde68a; color:#78350f; }
   @media print {
     body { background:#fff; }
     .hdr, #envbar, .lists, .tctl, .kpis, .noprint, .toast, .listhead .lactions { display:none !important; }
@@ -368,7 +390,7 @@
   }
   async function rpc(name, args) { const { data, error } = await sb.rpc(name, args); if (error) throw error; return data; }
   async function act(fn) {
-    if (T.busy) return;
+    if (T.busy) { toast('Still working on the last one. Try again in a moment.', true); return; }
     T.busy = true;
     try { await fn(); }
     catch (e) { console.error('[transfers]', e); toast(errMsg(e), true); }
@@ -389,7 +411,7 @@
     T.find.searching = false; paintFind();
   }
 
-  document.getElementById('app').addEventListener('click', e => {
+  document.getElementById('app').addEventListener('click', async e => {
     const v = e.target.closest('[data-view]');
     if (v) { T.view = v.dataset.view === 'next' ? 'next' : Number(v.dataset.view); refresh(); return; }
     const b = e.target.closest('[data-act]');
@@ -432,13 +454,14 @@
         .concat(manualRows().map(m => ({ inventory_id: m.inventory_id, send_qty: m.qty, included: true, manual: true })));
       const t = totals(previewSend());
       const m = staleMins();
-      if (!confirm((m != null && m > 15 ? `WARNING: orders and stock are ${m} minutes old, so recent orders may be missing.\n\n` : '') + `Build a transfer list with ${plural(t.items, 'item')} (${fmt(t.cases)} cases, about ${r1(t.pallets)} pallets / ${r1(t.containers)} containers)?\n\n`
+      // What the question describes: a refresh still loading behind the box must not change what gets built.
+      const args = { p_env: D.env, p_extra_pct: T.extra, p_cutoff_to: T.win.to, p_lines: lines, p_hours: pHours(), p_include_far: T.includeFar, p_horizon_hours: HORIZON };
+      if (!await askConfirm((m != null && m > 15 ? `WARNING: orders and stock are ${m} minutes old, so recent orders may be missing.\n\n` : '') + `Build a transfer list with ${plural(t.items, 'item')} (${fmt(t.cases)} cases, about ${r1(t.pallets)} pallets / ${r1(t.containers)} containers)?\n\n`
         + `It covers ${plural((T.win.orders || 0) - (T.includeFar ? 0 : (T.win.far_orders || 0)), 'order')} created up to ${fmtTime(T.win.to)}. Orders that come in after that belong to the next cycle.`
         + (T.win.late_orders ? `\n\nIt includes ${plural(T.win.late_orders, 'late order')} (created before the last cut-off, synced after it).` : '')
         + (T.includeFar && T.win.far_orders ? `\n\nIt INCLUDES ${plural(T.win.far_orders, 'order')} shipping more than ${HORIZON} hours out.` : ''))) return;
       act(async () => {
-        const id = await rpc('dispatch_transfer_build', { p_env: D.env, p_extra_pct: T.extra, p_cutoff_to: T.win.to, p_lines: lines,
-          p_hours: pHours(), p_include_far: T.includeFar, p_horizon_hours: HORIZON });
+        const id = await rpc('dispatch_transfer_build', args);
         T.edits.clear(); T.skip.clear(); T.tick.clear(); T.manual.clear();
         T.view = id;
         toast('Transfer list built');
@@ -446,12 +469,12 @@
       return;
     }
     if (a === 'send') {
-      if (!confirm(`Mark ${l.list_nbr} as sent to Ashenheim? It can't be changed after that.`)) return;
+      if (!await askConfirm(`Mark ${l.list_nbr} as sent to Ashenheim? It can't be changed after that.`, { ok: 'Mark sent' })) return;
       act(() => rpc('dispatch_transfer_action', { p_list_id: l.id, p_action: 'send' }));
       return;
     }
     if (a === 'acutr') {
-      if (!confirm(`Create a TR sales order in Acumatica for ${l.list_nbr}?\n\nIt is created Open as the request to Ashenheim: Ashenheim to 71, with the items and quantities on this list. You can add or change lines in Acumatica afterwards. It can only be created once.`)) return;
+      if (!await askConfirm(`Create a TR sales order in Acumatica for ${l.list_nbr}?\n\nIt is created Open as the request to Ashenheim: Ashenheim to 71, with the items and quantities on this list. You can add or change lines in Acumatica afterwards. It can only be created once.`)) return;
       act(async () => {
         const { data: { session } } = await sb.auth.getSession();
         if (!session) throw new Error('Signed out; reload and sign in again');
@@ -465,12 +488,12 @@
       return;
     }
     if (a === 'receive') {
-      if (!confirm(`Confirm ${l.list_nbr} is up at 71 and released in Acumatica?\n\nThe late-night batcher can start batching after this.`)) return;
+      if (!await askConfirm(`Confirm ${l.list_nbr} is up at 71 and released in Acumatica?\n\nThe late-night batcher can start batching after this.`)) return;
       act(() => rpc('dispatch_transfer_action', { p_list_id: l.id, p_action: 'receive' }));
       return;
     }
     if (a === 'delete') {
-      if (!confirm(`Delete draft ${l.list_nbr}? Its items go back into the next list.`)) return;
+      if (!await askConfirm(`Delete draft ${l.list_nbr}? Its items go back into the next list.`, { ok: 'Delete draft', danger: true })) return;
       act(async () => { await rpc('dispatch_transfer_action', { p_list_id: l.id, p_action: 'delete' }); T.view = 'next'; });
     }
   });
@@ -523,7 +546,7 @@
     onEnvChange: () => { T.view = 'next'; T.edits.clear(); T.skip.clear(); T.tick.clear(); T.manual.clear(); refresh(); },
     onReady: () => {
       refresh();
-      setInterval(() => { if (!editing() && !T.busy && T.view === 'next' && !T.edits.size && !T.manual.size && !T.find.pick) refresh(); }, 5 * 60 * 1000);
+      setInterval(() => { if (!editing() && !asking() && !T.busy && T.view === 'next' && !T.edits.size && !T.manual.size && !T.find.pick) refresh(); }, 5 * 60 * 1000);
     },
   });
 </script>

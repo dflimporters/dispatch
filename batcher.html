@@ -66,10 +66,11 @@
   .lcard.lc { padding:0; }
   .lcard.lc .lbody { padding:4px 14px 14px 14px; }
   .lcard.lc .lsum .row2 { padding-left:0; }
-  .ltabs { display:flex; gap:2px; border-bottom:1px solid var(--border); margin:10px 0 8px; }
-  .ltabs button { background:none; border:0; border-bottom:2px solid transparent; padding:7px 12px; font:inherit; font-size:13px; font-weight:600; color:var(--text-muted); cursor:pointer; display:flex; gap:6px; align-items:center; margin-bottom:-1px; }
-  .ltabs button:hover { color:var(--text); }
-  .ltabs button.on { color:var(--navy); border-bottom-color:var(--accent); }
+  .ltabs { display:flex; gap:8px; margin:10px 0 8px; }
+  .ltabs button { flex:1 1 0; justify-content:center; flex-wrap:wrap; min-height:40px; background:var(--surface); border:1px solid var(--border2); border-radius:10px; padding:6px 10px; font:inherit; font-size:13px; font-weight:600; color:var(--text); cursor:pointer; display:flex; gap:6px; align-items:center; }
+  .ltabs button:hover:not(.on) { border-color:var(--navy); }
+  .ltabs button.on { background:var(--navy); border-color:var(--navy); color:#fff; }
+  :root[data-theme=dark] .ltabs button.on { background:#2f5fc4; border-color:#2f5fc4; }
   .ltabs .tb { font-style:normal; font-size:11px; font-weight:600; padding:1px 7px; border-radius:999px; background:#e2e8f0; color:#475569; }
   .ltabs .tb.warn { background:#fef3c7; color:#92400e; }
   .ltabs .tb.ok { background:#d1fae5; color:#065f46; }
@@ -82,13 +83,62 @@
   .pkchips { display:flex; gap:6px; align-self:center; }
   .pkchip { font:inherit; font-size:12px; font-weight:500; border:1px solid var(--border2); background:var(--surface); color:var(--text); border-radius:999px; padding:3px 10px; cursor:pointer; }
   .pkchip.on { border-color:var(--navy); background:var(--navy); color:#fff; }
+  :root[data-theme=dark] .pkchip.on { background:#2f5fc4; border-color:#2f5fc4; }
   .shead { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.3px; color:var(--navy); margin:12px 2px 6px; display:flex; gap:8px; align-items:center; }
   .shead .n { color:var(--text-muted); font-weight:500; text-transform:none; letter-spacing:0; }
   .kpi.clk { cursor:pointer; }
   .kpi.clk:hover { border-color:var(--accent); }
   @media (max-width:1100px) { .cols.one .lgrid { grid-template-columns:1fr; } }
 
-  @media (max-width:900px) { .cols { grid-template-columns:1fr; } }
+
+  /* Below a wide screen, the two columns become two switchable lists. */
+  .panes { display:none; }
+  @media (max-width:1399px) {
+    .panes { display:flex; margin-bottom:12px; }
+    .panes button { flex:1; min-height:44px; font-size:14px; font-weight:600; }
+    .cols { grid-template-columns:minmax(0,1fr); }
+    .cols[data-pane=free] > .lcol, .cols[data-pane=loads] > .fcol { display:none; }
+    .cols h2 { display:none; }
+  }
+  .lpick { display:none; }
+  @media (max-width:760px) { .lpick { display:block; margin-bottom:10px; } #loadsList .lcard:not(.cur) { display:none; } }
+  .dates .chips { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; white-space:nowrap; max-width:100%; }
+  .dates .chip { flex:none; }
+  @media (max-width:640px) {
+    .bar1 #datePick { flex:1; }
+    .bar1 .spacer { display:none; }
+    .bar1 [data-act=suggest] { flex:1; }
+    .bar1 .sync { order:1; flex:1; }
+    .bar1 [data-act=sync_live], .bar1 [data-act=sync_test] { order:1; }
+    .kpis { display:none; }
+    .warnbox.info { font-size:12px; }
+    /* Each shipment becomes a small card: number and value, customer, then quantity and volume. */
+    .cols table.ships, .cols table.ships tbody { display:block; }
+    .cols table.ships thead { display:none; }
+    .cols table.ships tr:not(.lines-row) { display:grid; grid-template-columns:34px auto auto minmax(0,1fr) auto; column-gap:8px; align-items:center; border-top:1px solid var(--border); padding:8px 10px; }
+    .cols table.ships tr.sel { background:var(--accent-bg); }
+    .cols table.ships tr:not(.lines-row) td { border:0; padding:0; background:none; text-align:left; }
+    .cols table.ships td.cb { grid-column:1; grid-row:1 / span 3; width:auto; align-self:start; }
+    .cols table.ships td.c-nbr { grid-column:2 / 5; grid-row:1; font-weight:600; }
+    .cols table.ships td.c-val { grid-column:5; grid-row:1; text-align:right; font-weight:600; }
+    .cols table.ships td.c-cust { grid-column:2 / -1; grid-row:2; max-width:none; white-space:normal; font-size:13.5px; padding:2px 0; }
+    .cols table.ships td.c-qty { grid-column:2; grid-row:3; }
+    .cols table.ships td.c-vol { grid-column:3; grid-row:3; }
+    .cols table.ships td.c-qty::after { content:' qty'; color:var(--text-muted); }
+    .cols table.ships td.c-vol::after { content:' vol'; color:var(--text-muted); }
+    .cols table.ships td.c-qty, .cols table.ships td.c-vol { color:var(--text-muted); }
+    .cols table.ships td.c-extra { grid-column:2 / -1; }
+    .cols table.ships tr.lines-row, .cols table.ships tr.lines-row > td { display:block; width:100%; overflow-x:auto; }
+    .zhead { flex-wrap:wrap; }
+    .selbar { gap:6px 8px; padding:8px 10px; }
+    .selbar .spacer { display:none; }
+    .selbar > span { font-size:12px; }
+    .selbar select { flex:1 1 130px; }
+    .lctl .field, .lctl .txt { flex:1 1 130px; }
+    .lctl select { flex:1; }
+  }
+  :root[data-theme=dark] .lsum:hover { background:#1b2740; }
+  :root[data-theme=dark] .pkbox { border-color:var(--border2); }
 </style>
 </head>
 <body>
@@ -99,7 +149,7 @@
 <script src="common.js"></script>
 <script src="audit-tag.js"></script>
 <script>
-  const B = { date: jmDate(0), free: [], hasSv: [], loads: [], dates: [], sel: new Set(), sync: null, busy: false, wave: loadWaveFilter('batcher'), tab: loadKindTab(),
+  const B = { date: jmDate(0), free: [], hasSv: [], loads: [], dates: [], sel: new Set(), sync: null, busy: false, wave: loadWaveFilter('batcher'), tab: loadKindTab(), pane: 'free', cur: null,
     ltab: new Map(), pk: new Map(),   // pk: pickup day/time typed but not saved, per load id
     drafts: new Map(), returning: new Set(), changing: new Set(), was: new Map(), poll: null, open: new Set(), seen: new Set(),
     cycle: null, cycMap: new Map(), cycleOnly: false, ordAt: new Map(), focusOnly: false,
@@ -174,12 +224,17 @@
     const all = visLoads(), loads = shownLoads();
     if (!all.length) return `<div class="card"><div class="empty">No ${B.wave !== 'all' ? B.wave + ' ' : ''}loads yet. Use <b>Suggest loads</b>, or tick shipments and add them to a new load.</div></div>`;
     if (!loads.length) return `<div class="card"><div class="empty">No loads match the filter. <button class="btn small" data-act="clear_filter">Clear filter</button></div></div>`;
-    return loads.map(loadCard).join('');
+    const cur = loads.find(l => l.id === B.cur) || loads[0];
+    B.cur = cur.id;
+    // Phones show one load at a time, chosen from a drop-down; wider screens show them all.
+    const inner = l => `<span class="dot ${l.status === 'done' ? 'ok' : l.status === 'partial' ? 'bad' : l.status === 'draft' ? '' : 'part'}"></span><span class="rb"><span class="lnbr">${esc(l.load_nbr)}</span>${loadKindTags(l)}${zoneLine(l)}<span class="sub">${esc(l.ship_via || l.truck_type || 'No truck yet')} · ${plural(l.count, 'shipment')}</span><span class="pkt">${statusPill(l.status)}</span></span>`;
+    return `<div class="lpick">${loadListHtml(inner(cur), loads.map(l => `<button class="rl ${l.id === cur.id ? 'on' : ''}" data-open="${l.id}">${inner(l)}</button>`).join(''), loads.length)}</div>`
+      + loads.map(loadCard).join('');
   }
   function loadFilterHtml() {
     return `<div class="controls" id="loadFilter">
       <input class="txt" type="search" id="loadQ" value="${esc(B.q)}" placeholder="Filter: load no., shipment no., ship via, zone, customer…" aria-label="Filter loads" style="flex:1;min-width:180px">
-      <select id="loadStatus" aria-label="Status">${[['all', 'All statuses'], ['draft', 'Draft'], ['ready', 'With liaison'], ['written', 'Trucker confirmed / written']].map(([v, n]) => `<option value="${v}" ${B.status === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <select id="loadStatus" aria-label="Status">${[['all', 'All statuses'], ['draft', 'Draft'], ['ready', 'Needs trucker'], ['written', 'Trucker confirmed / written']].map(([v, n]) => `<option value="${v}" ${B.status === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <select id="loadSort" aria-label="Sort loads">${Object.entries(LOAD_SORTS).map(([k, [n]]) => `<option value="${k}" ${B.sortBy === k ? 'selected' : ''}>Sort: ${n}</option>`).join('')}</select>
     </div>`;
   }
@@ -287,14 +342,14 @@
     const written = loads.filter(l => ['confirmed', 'writing', 'done', 'partial'].includes(l.status));
     const fs_ = loadStats(free);
 
-    const chips = B.dates.length
+    const chips = B.dates.some(([d]) => d !== B.date)   // no row when the only date is the one already shown
       ? `<span class="chips">Unloaded on: ${B.dates.map(([d, n]) => `<button class="chip ${d === B.date ? 'on' : ''}" data-date="${d}">${esc(niceDate(d))} · ${n}</button>`).join('')}</span>` : '';
 
     const kc = { special: B.free.filter(r => kindOf(r)).length + B.loads.filter(isSpecialLoad).length };
     kc.delivery = B.free.length + B.loads.length - kc.special;
     document.getElementById('main').innerHTML = `
       ${kindTabsHtml(B.tab, kc)}
-      <div class="controls">
+      <div class="controls bar1">
         <div class="seg" id="daySeg">
           <button data-day="0" class="${B.date === jmDate(0) ? 'on' : ''}">Today</button>
           <button data-day="1" class="${B.date === jmDate(1) ? 'on' : ''}">Tomorrow</button>
@@ -308,7 +363,7 @@
         ${waveFilterHtml(B.wave)}
         <button class="btn primary" data-act="suggest" ${free.length ? '' : 'disabled'}>Suggest loads${B.sel.size && [...B.sel].every(freeByNbr) ? ' for selected' : B.wave !== 'all' ? ' (' + B.wave + ')' : ''}</button>
       </div>
-      ${chips ? `<div class="controls">${chips}</div>` : ''}
+      ${chips ? `<div class="controls dates">${chips}</div>` : ''}
       ${focusBanner()}
       ${cycleBanner()}
       <div class="kpis">
@@ -318,8 +373,12 @@
         <div class="kpi"><div class="l">Trucker confirmed</div><div class="v">${written.length}</div><div class="s">${written.filter(l => l.status === 'done').length} written to Acumatica</div></div>
       </div>
       ${resendPanel()}
-      <div class="cols">
-        <div>
+      <div class="seg panes" role="group" aria-label="Show">
+        <button data-pane="free" class="${B.pane === 'free' ? 'on' : ''}" aria-pressed="${B.pane === 'free'}">Not on a load · ${free.length}</button>
+        <button data-pane="loads" class="${B.pane === 'loads' ? 'on' : ''}" aria-pressed="${B.pane === 'loads'}">Loads · ${loads.length}</button>
+      </div>
+      <div class="cols" data-pane="${B.pane}">
+        <div class="fcol">
           <h2>Not on a load <span class="muted">${esc(niceDate(B.date))}${free.some(r => r.shipment_date < B.date) ? ' and earlier' : ''}${B.wave !== 'all' ? ' · ' + B.wave + ' only' : ''}</span></h2>
           <div class="card">${renderPool(free)}</div>
           ${B.hasSv.length ? `<details class="has-sv" ${keep('has-sv')}><summary>${plural(B.hasSv.length, 'shipment')} on this date already have a Ship Via in Acumatica (not loadable here)</summary>
@@ -346,7 +405,7 @@
     if (B.rsTo && !B.rsTo.startsWith('new:') && !loads.some(l => String(l.id) === B.rsTo)) B.rsTo = '';
     const n = B.rsSel.size;
     return `<div class="card" style="padding:12px 14px;margin-bottom:14px"><h2 style="margin:0 0 8px">Invoices to resend <span class="muted">${q.length} waiting</span></h2>
-      <table class="ships"><thead><tr><th class="cb"><input type="checkbox" data-rs-all ${n === q.length ? 'checked' : ''} aria-label="Select all resends"></th><th>Invoice</th><th>Customer</th><th>Reason</th><th>Zone</th><th class="r">Qty</th><th class="r">Vol</th><th class="r">Value</th></tr></thead>
+      <table class="ships resend"><thead><tr><th class="cb"><input type="checkbox" data-rs-all ${n === q.length ? 'checked' : ''} aria-label="Select all resends"></th><th>Invoice</th><th>Customer</th><th>Reason</th><th>Zone</th><th class="r">Qty</th><th class="r">Vol</th><th class="r">Value</th></tr></thead>
       <tbody>${q.map(r => `<tr data-resend="${r.id}" class="${B.rsSel.has(r.id) ? 'sel' : ''}"><td class="cb"><input type="checkbox" data-rs-pick="${r.id}" ${B.rsSel.has(r.id) ? 'checked' : ''} aria-label="Select ${esc(r.invoice_ref)}"></td>
         <td class="num"><b>${esc(r.invoice_ref)}</b>${r.orig_load_nbr ? `<div class="muted">was ${esc(r.orig_load_nbr)}</div>` : ''}</td>
         <td>${esc(r.customer_name || r.customer_id || '')}${addrHtml(r.customer_id)}</td><td class="muted">${esc(r.reason)}</td>
@@ -393,14 +452,14 @@
         const w = !r.missing && suggestWave(r, B.date);
         return `<tr class="${sel ? 'sel' : ''}">
           ${cb ? `<td class="cb">${pickable(n) ? `<input type="checkbox" data-pick="${esc(n)}" ${sel ? 'checked' : ''} aria-label="Select ${esc(n)}">` : ''}</td>` : ''}
-          <td class="num">${shipToggle(n)} ${w ? waveTag(w, 'Suggested run') : ''}</td>
-          <td class="cust" title="${esc(r.customer_name || '')}">${kindTag(kindOf(r))}${esc(r.customer_name || r.customer_id || '—')} ${tags.join(' ')}${addrHtml(r.customer_id)}</td>
+          <td class="num c-nbr">${shipToggle(n)} ${w ? waveTag(w, 'Suggested run') : ''}</td>
+          <td class="cust c-cust" title="${esc(r.customer_name || '')}">${kindTag(kindOf(r))}${esc(r.customer_name || r.customer_id || '—')} ${tags.join(' ')}${addrHtml(r.customer_id)}</td>
           ${zone ? `<td class="hide-m">${esc(r.shipping_zone || '—')}</td>` : ''}
-          <td class="r num">${fmt(qty(r))}</td>
-          <td class="r num">${fmt(vol(r))}</td>
-          <td class="r num">${r.shipment_value == null ? '<span class="muted">—</span>' : money(val(r))}</td>
-          ${sv ? `<td>${esc(r.ship_via || '')}</td>` : ''}
-          ${results ? `<td>${res ? resultPill(res) + (res.result_detail ? `<div class="muted">${esc(res.result_detail)}</div>` : '') : ''}</td>` : ''}
+          <td class="r num c-qty">${fmt(qty(r))}</td>
+          <td class="r num c-vol">${fmt(vol(r))}</td>
+          <td class="r num c-val">${r.shipment_value == null ? '<span class="muted">—</span>' : money(val(r))}</td>
+          ${sv ? `<td class="c-extra">${esc(r.ship_via || '')}</td>` : ''}
+          ${results ? `<td class="c-extra">${res ? resultPill(res) + (res.result_detail ? `<div class="muted">${esc(res.result_detail)}</div>` : '') : ''}</td>` : ''}
         </tr>${linesRow(n, cols)}`;
       }).join('')}</tbody></table>`;
   }
@@ -449,13 +508,13 @@
     const others = B.loads.filter(x => x.status === 'draft' && x.id !== l.id);
     const fit = bestFit(l.vol, l.drops);
     const tab = curTab(l);
-    return `<div class="lcard st-${l.status}" data-load="${l.id}">
+    return `<div class="lcard st-${l.status} ${l.id === B.cur ? 'cur' : ''}" data-load="${l.id}">
       <div class="lhead"><div><span class="lnbr" data-aud="${l.id}">${esc(l.load_nbr)}</span>${AuditTag.html(l.id)}${l.confirm_requested_at || ['confirming', 'confirmed', 'partial'].includes(l.check_status) ? '' : ` <button class="btn small" data-act="renumber" title="Set the real load number">Edit #</button>`} ${loadKindTags(l)}<span class="muted">${esc(l.zones.join(', '))}</span></div>${statusPill(l.status)}</div>
-      ${l.returned_note && draft ? `<div class="warnbox bad">Sent back by the liaison: ${esc(l.returned_note)}</div>` : ''}
+      ${l.returned_note && draft ? `<div class="warnbox bad">Sent back: ${esc(l.returned_note)}</div>` : ''}
       ${draft ? `<div class="lctl">
           <label class="field">Wave <select data-f="wave">${['AM', 'PM'].map(w => `<option ${w === l.wave ? 'selected' : ''}>${w}</option>`).join('')}</select></label>
           <label class="field">Truck <select data-f="truck_type"><option value="">Pick…</option>${D.truckTypes.map(t => `<option ${t.name === l.truck_type ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
-          <input class="txt" data-f="notes" value="${esc(l.notes || '')}" placeholder="Note for the liaison" style="flex:1;min-width:140px">
+          <input class="txt" data-f="notes" value="${esc(l.notes || '')}" placeholder="Note for booking the trucker" style="flex:1;min-width:140px">
         </div>` : `<div class="lstats">${esc(l.truck_type || 'no truck')}${l.ship_via ? ` · <span class="target">${esc(l.ship_via)}</span> ${esc(l.contractor || '')}` : ''}${l.notes ? ` · ${esc(l.notes)}` : ''}</div>`}
       <div class="lstats">${waveTag(l.wave)}${pickupTag(l)}<span>${plural(l.count, 'shipment')}</span><span>${l.drops} / ${MAX_DROPS} drops</span>${capBar(l)}<span>${fmt(l.qty)} qty</span><span><b>${money(l.value)}</b></span>
         ${draft && fit && fitLabel(fit) !== l.truck_type ? `<span>best fit: ${esc(fitLabel(fit))}</span>` : ''}</div>
@@ -464,7 +523,7 @@
       ${tab === 'trucker' ? truckerPane(l) : `${rows.length ? shipTable_(rows, { zone: l.zones.length > 1, results, cb: draft || written, pickable: n => canPick(l, l.ships.find(s => s.shipment_nbr === n)) }) : '<div class="muted">No shipments on this load. Tick some and add them here.</div>'}
       ${resendsOnLoad(l)}
       <div class="lactions">
-        ${draft ? `<button class="btn primary small" data-act="send">Send to liaison</button>
+        ${draft ? `<button class="btn primary small" data-act="send">Ready for trucker</button>
           ${others.length ? `<select data-merge aria-label="Merge into"><option value="">Merge into…</option>${others.map(o => `<option value="${o.id}">${esc(o.load_nbr)} (${fmt(o.vol)} vol)</option>`).join('')}</select>` : ''}
           <button class="btn small danger" data-act="delete">Delete</button>` : ''}
         ${l.status === 'ready' ? '<button class="btn small" data-act="pull_back">Pull back to edit</button>' : ''}
@@ -479,7 +538,7 @@
   function canTruck() { return !!(D.me && D.me.roles.some(r => r === 'clerk' || r === 'admin')); }
   function tabsBar(l) {
     const t = curTab(l);
-    const badge = l.status === 'draft' ? '<i class="tb mute">not sent</i>'
+    const badge = l.status === 'draft' ? '<i class="tb mute">draft</i>'
       : l.status === 'ready' ? '<i class="tb warn">needs trucker</i>'
       : l.ship_via ? `<i class="tb ok">${esc(l.ship_via)}</i>` : '';
     const pk = l.pickup_at ? `<i class="tb ok" title="Pickup time">${esc(pickupLabel(l.pickup_at, true))}</i>` : '<i class="tb warn">needs pickup time</i>';
@@ -514,11 +573,11 @@
   }
   function truckerPane(l) {
     let body;
-    if (l.status === 'draft') body = `<div class="muted" style="padding:6px 2px">Not sent to the liaison yet. Use <b>Send to liaison</b> on the Details tab.</div>`;
+    if (l.status === 'draft') body = `<div class="muted" style="padding:6px 2px">Not marked ready yet. Use <b>Ready for trucker</b> on the Details tab.</div>`;
     else if (l.status === 'ready') body = readyBody(l);
     else body = writtenBody(l);
     const ro = !canTruck() && l.status !== 'draft';
-    return pickupBox(l) + (ro ?'<div class="warnbox info">View only: this needs the Trucker Liaison role.</div><fieldset disabled style="border:0;padding:0;margin:0;min-width:0">' + body + '</fieldset>' : body)
+    return pickupBox(l) + (ro ?'<div class="warnbox info">View only: your account can’t book truckers.</div><fieldset disabled style="border:0;padding:0;margin:0;min-width:0">' + body + '</fieldset>' : body)
       + eventList(l.events, 'hist-' + l.id);
   }
 
@@ -659,7 +718,7 @@
     const rows = onlySel ? B.free.filter(r => B.sel.has(r.shipment_nbr)) : visFree();
     const plan = suggestLoads(rows, B.date);
     const am = plan.filter(p => p.wave === 'AM').length;
-    if (!confirm(`Create ${plural(plan.length, 'draft load')} from ${plural(rows.length, 'shipment')}?\n\n${am} AM · ${plan.length - am} PM, split by zone. You can change anything afterwards.`)) return;
+    if (!await askConfirm(`Create ${plural(plan.length, 'draft load')} from ${plural(rows.length, 'shipment')}?\n\n${am} AM · ${plan.length - am} PM, split by zone. You can change anything afterwards.`, { ok: 'Create loads' })) return;
     await act(async () => {
       for (const p of plan) {
         await rpc('dispatch_create_load', { p_env: D.env, p_date: B.date, p_wave: p.wave, p_truck_type: p.truck_type, p_shipments: p.nbrs });
@@ -684,7 +743,7 @@
   function fillShipVias() {
     document.getElementById('shipViaList').innerHTML = shipViaChoices().map(c => '<option value="' + esc(c.ship_via) + '">' + esc(c.description || '') + (c.ships ? ' · ' + c.ships + ' orders in the last year' : '') + '</option>').join('');
   }
-  function liaisonAction(a, id) {
+  async function liaisonAction(a, id) {
     const l = B.loads.find(x => x.id === id), d = draftOf(l);
     if (a === 'return_open') { B.returning.add(id); render(); return; }
     if (a === 'return_cancel') { B.returning.delete(id); render(); return; }
@@ -697,7 +756,7 @@
       const sv = d.ship_via.trim();
       if (!sv) { cardErr(id, "Pick the trucker's Ship Via."); return; }
       if (!shipViaChoices().some(c => c.ship_via === sv)) { cardErr(id, sv + " isn't a Ship Via code in Acumatica. Pick one from the list."); return; }
-      if (!confirm('Lock in ' + sv + ' for ' + l.load_nbr + '?')) return;
+      if (!await askConfirm('Lock in ' + sv + ' for ' + l.load_nbr + '?', { ok: 'Lock in' })) return;
       lact(id, async () => { await rpc('dispatch_confirm_load', { p_id: id, p_ship_via: sv, p_contractor: d.contractor, p_notes: d.notes.trim() || l.notes || '' }); B.drafts.delete(id); if (l.ships.length) await apply(id); }); return;   // a resend-only load has nothing to write to Acumatica
     }
     if (a === 'chg_open') { B.changing.add(id); B.open.add(id); render(); return; }
@@ -709,7 +768,7 @@
       if (!shipViaChoices().some(c => c.ship_via === sv)) { cardErr(id, sv + " isn't a Ship Via code" + (D.env === 'test' ? ' that exists in TEST' : ' in Acumatica') + '. Pick one from the list.'); return; }
       if (sv === l.ship_via) { cardErr(id, l.load_nbr + ' is already on ' + sv + '.'); return; }
       if (!why) { cardErr(id, 'Say why the trucker is changing.'); return; }
-      if (!confirm(`Change ${l.load_nbr} from ${l.ship_via} to ${sv}?\n\nThis rewrites Ship Via on ${plural(l.count, 'shipment')} in ${D.env === 'test' ? 'Acumatica TEST' : 'Acumatica'}. Picks and checks are kept. Reprint the load sheet afterwards.`)) return;
+      if (!await askConfirm(`Change ${l.load_nbr} from ${l.ship_via} to ${sv}?\n\nThis rewrites Ship Via on ${plural(l.count, 'shipment')} in ${D.env === 'test' ? 'Acumatica TEST' : 'Acumatica'}. Picks and checks are kept. Reprint the load sheet afterwards.`, { ok: 'Change trucker' })) return;
       lact(id, async () => {
         await rpc('dispatch_change_trucker', { p_id: id, p_ship_via: sv, p_contractor: (codeInfo(sv) || {}).description || '', p_reason: why });
         B.changing.delete(id); delete d.chg_via; delete d.chg_why;
@@ -723,13 +782,17 @@
     if (a === 'unstick') { lact(id, () => rpc('dispatch_load_action', { p_id: id, p_action: 'unstick' })); }
   }
 
-  document.getElementById('app').addEventListener('click', e => {
+  document.getElementById('app').addEventListener('click', async e => {
+    const pick = e.target.closest('.rail [data-open]');
+    if (pick) { B.cur = Number(pick.dataset.open); render(); return; }
     const lt = e.target.closest('[data-ltab]');
     if (lt) { B.ltab.set(Number(lt.closest('[data-load]').dataset.load), lt.dataset.ltab); render(); return; }
     const pc = e.target.closest('[data-pkday]');
     if (pc) { const l = B.loads.find(x => x.id === Number(pc.closest('[data-load]').dataset.load)); if (l) { pkDraft(l).day = pc.dataset.pkday; render(); } return; }
     const kp = e.target.closest('.kpi[data-status]');
-    if (kp) { B.status = B.status === kp.dataset.status ? 'all' : kp.dataset.status; render(); return; }
+    if (kp) { B.status = B.status === kp.dataset.status ? 'all' : kp.dataset.status; B.pane = 'loads'; render(); return; }
+    const pane = e.target.closest('.panes [data-pane]');
+    if (pane) { B.pane = pane.dataset.pane; render(); return; }
     const chip = e.target.closest('[data-date]');
     if (chip) { setDate(chip.dataset.date); return; }
     const day = e.target.closest('#daySeg button');
@@ -747,7 +810,7 @@
       const ids = [...B.rsSel], to = B.rsTo;
       if (!ids.length || !to) return;
       const nm = to.startsWith('new:') ? 'a new ' + to.slice(4) + ' load' : (B.loads.find(x => String(x.id) === to) || {}).load_nbr;
-      if (!confirm('Add ' + plural(ids.length, 'resend invoice') + ' to ' + nm + '?')) return;
+      if (!await askConfirm('Add ' + plural(ids.length, 'resend invoice') + ' to ' + nm + '?', { ok: 'Add to load' })) return;
       act(async () => {
         const target = to.startsWith('new:') ? await newLoad(to.slice(4), []) : Number(to);
         await rpc('dispatch_resend_assign', { p_ids: ids, p_load: target });
@@ -791,7 +854,7 @@
     }
     if (a === 'renumber') {
       const l = B.loads.find(x => x.id === id);
-      const v = prompt(`Load number for ${l.load_nbr}. Type just the number (e.g. 5, 05ADD for an addition, 05ADD2 for a second one) and the load's L-DDMM- is added:`, '');
+      const v = await askText(`Load number for ${l.load_nbr}. Type just the number (e.g. 5, 05ADD for an addition, 05ADD2 for a second one) and the load's L-DDMM- is added:`, '');
       if (v === null || !v.trim() || v.trim().toUpperCase() === l.load_nbr) return;
       act(() => rpc('dispatch_set_load_nbr', { p_id: id, p_nbr: v }));
       return;
@@ -805,7 +868,7 @@
         if (!d.day || !d.time) { toast('Enter the day and the time the trucker is coming.', true); return; }
         const t = new Date(`${d.day}T${d.time}:00-05:00`);
         if (isNaN(t)) { toast('That day or time is not valid.', true); return; }
-        if (t.getTime() < Date.now() - 60e3 && !confirm(`${pickupLabel(t.toISOString())} has already passed. Save it anyway?`)) return;
+        if (t.getTime() < Date.now() - 60e3 && !await askConfirm(`${pickupLabel(t.toISOString())} has already passed. Save it anyway?`, { ok: 'Save anyway' })) return;
         iso = t.toISOString();
       }
       act(async () => { await rpc('dispatch_set_pickup', { p_id: id, p_at: iso }); B.pk.delete(id); toast(iso ? `${l.load_nbr}: pickup ${pickupLabel(iso)}` : `${l.load_nbr}: pickup time cleared`); });
@@ -813,13 +876,13 @@
     }
     if (a === 'send') {
       const l = B.loads.find(x => x.id === id);
-      if (l && !l.pickup_at && !confirm(`${l.load_nbr} has no pickup time yet.\n\nAsk the trucker what time they are coming and enter it on the Trucker tab. Send to the liaison anyway?`)) { B.ltab.set(id, 'trucker'); render(); return; }
+      if (l && !l.pickup_at && !await askConfirm(`${l.load_nbr} has no pickup time yet.\n\nAsk the trucker what time they are coming and enter it on the Trucker tab. Mark it ready for a trucker anyway?`, { ok: 'Mark ready anyway', cancel: 'Enter a time' })) { B.ltab.set(id, 'trucker'); render(); return; }
       act(() => rpc('dispatch_load_action', { p_id: id, p_action: 'send' })); return;
     }
     if (a === 'pull_back') { act(() => rpc('dispatch_load_action', { p_id: id, p_action: 'pull_back' })); return; }
     if (a === 'delete') {
       const l = B.loads.find(x => x.id === id);
-      if (l.count && !confirm(`Delete ${l.load_nbr}? Its ${plural(l.count, 'shipment')} go back to "Not on a load".`)) return;
+      if (l.count && !await askConfirm(`Delete ${l.load_nbr}? Its ${plural(l.count, 'shipment')} go back to "Not on a load".`, { ok: 'Delete load', danger: true })) return;
       act(() => rpc('dispatch_delete_load', { p_id: id }));
     }
   });
@@ -834,7 +897,7 @@
     document.getElementById('loadsList').innerHTML = loadsListHtml();
   });
 
-  document.getElementById('app').addEventListener('change', e => {
+  document.getElementById('app').addEventListener('change', async e => {
     const t = e.target;
     if (t.id === 'loadStatus') { B.status = t.value; render(); return; }
     if (t.id === 'loadSort') { B.sortBy = t.value; render(); return; }
@@ -859,7 +922,7 @@
     const id = Number(card.dataset.load);
     if (t.dataset.merge !== undefined && t.value) {
       const l = B.loads.find(x => x.id === id), into = B.loads.find(x => x.id === Number(t.value));
-      if (!confirm(`Move all of ${l.load_nbr} into ${into.load_nbr} and delete ${l.load_nbr}?`)) { t.value = ''; return; }
+      if (!await askConfirm(`Move all of ${l.load_nbr} into ${into.load_nbr} and delete ${l.load_nbr}?`, { ok: 'Merge', danger: true })) { t.value = ''; return; }
       act(async () => {
         if (l.ships.length) await rpc('dispatch_move_shipments', { p_env: D.env, p_shipments: l.ships.map(s => s.shipment_nbr), p_to: into.id });
         await rpc('dispatch_delete_load', { p_id: id });
@@ -896,7 +959,7 @@
       fillShipVias();
       refresh();
       keepFresh(refresh, () => B.busy || editing() || B.sel.size > 0, ['loads', 'load_shipments', 'load_events']);
-      setInterval(() => { if (!B.busy && !editing() && !B.sel.size) refresh(); }, 60 * 1000);
+      setInterval(() => { if (!B.busy && !asking() && !editing() && !B.sel.size) refresh(); }, 60 * 1000);
       AuditTag.start();
     },
   });

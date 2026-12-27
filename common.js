@@ -119,6 +119,40 @@ function errMsg(e) {
 }
 
 // ------------------------------------------------------------------
+// In-app boxes in place of the browser's own pop-ups: big buttons, readable, and they match the app.
+//   if (!await askConfirm('Delete it?', { ok: 'Delete', danger: true })) return;
+//   const why = await askText('Why?');          // null if cancelled
+// opts: ok / cancel = button labels, danger = red button (and Cancel gets the focus).
+// ------------------------------------------------------------------
+function askBox(msg, opts, input) {
+  opts = opts || {};
+  return new Promise(resolve => {
+    const d = document.createElement('dialog');
+    d.className = 'ask';
+    const [head, ...rest] = String(msg).split('\n\n');
+    d.innerHTML = `<form method="dialog"><div class="ask-h">${esc(head)}</div>
+      ${rest.length ? `<div class="ask-b">${esc(rest.join('\n\n'))}</div>` : ''}
+      ${input ? `<input class="ask-in" type="text" value="${esc(input.value || '')}" autocomplete="off" enterkeyhint="done" aria-label="${esc(head)}">` : ''}
+      <div class="ask-btns">${opts.cancel === false ? '' : `<button type="button" class="btn" value="no">${esc(opts.cancel || 'Cancel')}</button>`}
+        <button type="submit" class="btn primary${opts.danger ? ' red' : ''}" value="yes">${esc(opts.ok || 'OK')}</button></div></form>`;
+    document.body.appendChild(d);
+    const field = d.querySelector('.ask-in');
+    let answer = input ? null : false;
+    d.querySelector('form').addEventListener('submit', e => { e.preventDefault(); answer = input ? field.value : true; d.close(); });
+    const no = d.querySelector('[value=no]');
+    if (no) no.onclick = () => d.close();
+    d.addEventListener('close', () => { d.remove(); resolve(answer); });
+    d.showModal();
+    (field || (opts.danger && no) || d.querySelector('[value=yes]')).focus();
+    if (field) field.select();
+  });
+}
+const asking = () => !!document.querySelector('dialog.ask[open]');
+function askConfirm(msg, opts) { return askBox(msg, opts); }
+function askText(msg, value, opts) { return askBox(msg, opts, { value }); }
+function tell(msg) { return askBox(msg, { cancel: false }); }
+
+// ------------------------------------------------------------------
 // States: skeleton loaders, empty states, errors with retry, "updated" and "saved" chips
 // ------------------------------------------------------------------
 function skeleton(n) {
@@ -237,6 +271,7 @@ const MS_LOGO = '<svg class="ms-logo" viewBox="0 0 21 21" aria-hidden="true"><pa
 // Full-screen card: DFL logo above the system name, then the message.
 function gate(html) {
   document.body.classList.add('is-gate');
+  document.body.classList.remove('has-side', 'menu-open');
   const old = document.getElementById('chrome'); if (old) old.remove();
   document.getElementById('app').innerHTML = `<div class="gate-wrap"><div class="gate">
     <div class="gbrand"><img src="assets/dfl-logo-color.png" alt="DFL Importers"><span>${LMS_NAME}</span></div>
@@ -248,33 +283,144 @@ function initials(name) {
   return ((p[0] || '?')[0] + (p.length > 1 ? p[1][0] : '')).toUpperCase();
 }
 
-// Top bar (logo over system name), tab strip, page title. Drawn into #chrome,
-// a sibling above .page, so it spans the full width. `nav` is [[href, label, on]].
-function drawChrome({ title, nav, name, roles, crumb: showCrumb }) {
+// Every page in the menu, grouped by where it sits in the day: [href, label, role(s), page key].
+// The menu shows only what the signed-in person's roles allow.
+const MENU = [
+  ['Plan', [['batcher.html', 'Coordinator', 'batcher', 'batcher'], ['salesorders.html', 'Sales Orders', 'batcher', 'salesorders'], ['transfers.html', 'Transfers', 'batcher', 'transfers']]],
+  // Trucker Liaison (clerk.html) is hidden: the same work is on each load's Trucker tab in Coordinator.
+  ['Dispatch', [['tower.html', 'Control Tower', ['supervisor', 'manager'], 'tower'],
+    ['loadsheet.html', 'Load sheets', ['supervisor', 'manager', 'invoicer', 'checker'], 'loadsheet'],
+    ['security.html', 'Security check', ['security', 'supervisor', 'manager'], 'security'],
+    ['contacts.html', 'Contacts', ['supervisor', 'manager'], 'contacts'],
+    ['returns.html', 'Returns', ['supervisor', 'manager'], 'returns']]],
+  ['Warehouse', [['picking.html', 'Picking', 'picker', 'picker'], ['checker.html', 'Checker', 'checker', 'checker'],
+    ['stockcount.html', 'Stock count', ['stockcount', 'stockcount_admin'], 'stockcount']]],
+  ['Projects', [['build.html', 'Build progress', ['projects', 'projects_team', 'admin'], 'build']]],
+  ['Finish and monitor', [['invoicing.html', 'Invoicing', ['supervisor', 'invoicer'], 'supervisor'],
+    ['dashboard.html', 'Dashboard', ['manager', 'supervisor'], 'dashboard'],
+    ['exceptions.html', 'Exceptions', ['supervisor', 'manager', 'admin', 'batcher'], 'exceptions'],
+    ['admin.html', 'Admin', ['admin', 'supervisor'], 'admin']]],
+];
+// Tools: small jobs that open in a panel over whatever screen you are on, so closing it puts you straight back.
+// Add the next one to TOOLS. SKU capture (measure.html) stays off until that page is released.
+const SKU_CAPTURE_READY = false;
+const TOOLS = SKU_CAPTURE_READY || (window.PREVIEW && window.PREVIEW.tools) ? [
+  { href: 'measure.html', label: 'SKU capture', key: 'measure', hint: 'Scan case barcodes and record case sizes',
+    roles: ['batcher', 'clerk', 'picker', 'checker', 'supervisor', 'manager', 'security', 'admin', 'invoicer'] },
+] : [];
+const toolsFor = roles => TOOLS.filter(t => t.roles.some(r => (roles || []).includes(r)));
+// Inside a tool panel the page shows without its own top bar and menu.
+const EMBED = !!(window.PREVIEW && window.PREVIEW.embed) || /[?&]embed=1\b/.test(location.search);
+
+function openTool(tool) {
+  const d = document.createElement('dialog');
+  d.className = 'toolpanel';
+  d.innerHTML = `<div class="tool-h"><b>${esc(tool.label)}</b><button class="btn" type="button">Close</button></div><iframe title="${esc(tool.label)}" allow="camera"></iframe>`;
+  document.body.appendChild(d);
+  const f = d.querySelector('iframe');
+  // Removing the panel doesn't warn by itself, so check for typed but unsaved measurements first.
+  const close = async () => {
+    let typed = false;
+    try { typed = [...f.contentDocument.querySelectorAll('[data-dim]')].some(i => i.value.trim()); } catch (e) {}
+    if (typed && !await askConfirm('Close without saving these measurements?', { ok: 'Close', cancel: 'Keep measuring', danger: true })) return;
+    d.close();
+  };
+  d.querySelector('.tool-h button').onclick = close;
+  d.addEventListener('cancel', e => { e.preventDefault(); close(); });
+  d.addEventListener('close', () => d.remove());
+  f.addEventListener('load', () => { try { f.contentWindow.focus(); } catch (e) {} });   // so a Bluetooth scanner types into it
+  if (window.PREVIEW && window.PREVIEW.toolHtml) f.srcdoc = window.PREVIEW.toolHtml(tool.href);
+  else f.src = tool.href + '?embed=1';
+  d.showModal();
+}
+
+function menuFor(roles) {
+  const tools = toolsFor(roles);
+  // A tool's full page is in the menu too, for long sessions.
+  const all = tools.length ? MENU.map(([g, items]) => [g, g === 'Warehouse' ? items.concat(tools.map(t => [t.href, t.label, t.roles, t.key])) : items]) : MENU;
+  return all.map(([g, items]) => [g, items.filter(([, , r]) => [].concat(r).some(x => (roles || []).includes(x)))]).filter(([, items]) => items.length);
+}
+const SEARCH_ICON = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>';
+const TOOL_ICON = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0 5 5L11 20a2.1 2.1 0 0 1-3-3l8.5-8.5M14.5 6.5L17 4a4 4 0 0 0-5.5 4.5"/></svg>';
+const MENU_ICON = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+
+// Top bar, menu and page title. Drawn into #chrome, a sibling above .page, so it spans the full width.
+// The menu is a side column on wide screens (side !== false) and slides out on tablets and phones.
+// `page` marks the current menu entry; `nav` is an optional tab strip within a page, [[href, label, on]].
+function drawChrome({ title, nav, name, roles, page, side }) {
   let el = document.getElementById('chrome');
   if (!el) { el = document.createElement('div'); el.id = 'chrome'; el.className = 'hdr'; document.body.insertBefore(el, document.body.firstChild); }
   document.body.classList.remove('is-gate');
-  const tabs = nav && nav.length ? `<div class="lms-tabs"><nav class="lms-tabs-in" aria-label="Pages">${
+  document.body.classList.toggle('embed', EMBED);
+  if (EMBED) side = false;
+  const tools = EMBED ? [] : toolsFor(roles);
+  const groups = menuFor(roles);
+  const count = groups.reduce((n, [, items]) => n + items.length, 0);
+  const hasSide = side !== false && count > 1;
+  document.body.classList.toggle('has-side', hasSide);
+  const tabs = nav && nav.length ? `<div class="lms-tabs"><nav class="lms-tabs-in" aria-label="Sections">${
     nav.map(([href, label, on]) => `<a href="${href}" class="${on ? 'on' : ''}"${on ? ' aria-current="page"' : ''}>${esc(label)}</a>`).join('')}</nav></div>` : '';
-  const crumb = title && showCrumb !== false ? `<div class="crumb"><a href="index.html">${LMS_NAME}</a> / ${esc(title)}</div>` : '';
+  const dark = () => document.documentElement.getAttribute('data-theme') === 'dark';
+  // Search reads dispatch loads, which the project roles can't see.
+  const canSearch = (roles || []).some(r => !['projects', 'projects_team'].includes(r));
   el.innerHTML = `
     <div class="lms-pin"><div class="lms-top"><div class="lms-top-in">
+      <button class="hbtn menubtn" id="menubtn" aria-label="Menu" aria-expanded="false" aria-controls="lmsMenu">${MENU_ICON}</button>
       <a class="lms-brand" href="index.html" title="${LMS_NAME}"><img src="assets/dfl-logo-white.png" alt="DFL Importers"><span>${LMS_NAME}</span></a>
-      <div class="lms-who"><a class="home" href="index.html?all=1" title="All my pages" aria-label="All my pages">${ICON.grid}</a><button class="thm" id="thmbtn" title="Dark mode" aria-label="Toggle dark mode">${ICON.moon2}</button><button class="snd${FB.sound ? ' on' : ''}" id="sndbtn" title="Sound on pick and check" aria-label="Sound feedback" aria-pressed="${FB.sound}">${ICON.speaker}</button><div class="av">${esc(initials(name))}</div><div class="nm"><b>${esc(name)}</b>${roles && roles.length ? `<span>${esc(roles.map(r => ROLE_NAMES[r] || r).join(' · '))}</span>` : ''}</div><button class="btn small" id="signout">Sign out</button></div>
+      <div class="lms-who">${tools.length ? `<div class="toolwrap"><button class="hbtn toolbtn" id="toolbtn" aria-haspopup="true" aria-expanded="false">${TOOL_ICON}<span>Tools</span></button>
+        <div class="toolmenu" id="toolmenu" hidden>${tools.map((t, i) => `<button type="button" data-tool="${i}"><b>${esc(t.label)}</b><span>${esc(t.hint)}</span></button>`).join('')}</div></div>` : ''}${canSearch ? `<button class="hbtn" id="searchbtn" title="Search loads" aria-label="Search loads">${SEARCH_ICON}</button>` : ''}<button class="hbtn thm" id="thmbtn" title="Dark mode" aria-label="Toggle dark mode">${ICON.moon2}</button><button class="hbtn snd${FB.sound ? ' on' : ''}" id="sndbtn" title="Sound on pick and check" aria-label="Sound feedback" aria-pressed="${FB.sound}">${ICON.speaker}</button><div class="av" title="${esc(name)}">${esc(initials(name))}</div><div class="nm"><b>${esc(name)}</b></div><button class="btn small" id="signout">Sign out</button></div>
     </div></div>
     ${tabs}</div>
-    ${title ? `<div class="lms-title"><div>${crumb}<h1>${esc(title)}</h1></div><div class="chips-r"><span class="saved" id="savedchip" aria-live="polite">✓ Saved</span><span class="fresh" id="freshchip"></span></div></div>` : ''}`;
+    <div class="lms-shade" id="lmsShade"></div>
+    <aside class="lms-menu" id="lmsMenu" aria-label="Pages">
+      <div class="lms-menu-who"><div class="av">${esc(initials(name))}</div><b>${esc(name)}</b></div>
+      <nav>
+        <a class="mi" href="index.html?all=1"${title ? '' : ' aria-current="page"'}>Home</a>
+        ${groups.map(([g, items]) => `<div class="mg">${esc(g)}</div>${items.map(([href, label, , key]) => `<a class="mi" href="${href}"${key === page ? ' aria-current="page"' : ''}>${esc(label)}</a>`).join('')}`).join('')}
+      </nav>
+      <div class="lms-menu-foot"><button class="btn" data-menu="thm">Light / dark</button><button class="btn" data-menu="snd">Sound on / off</button><button class="btn" data-menu="out">Sign out</button></div>
+    </aside>
+    ${title ? `<div class="lms-title"><h1>${esc(title)}</h1><div class="chips-r"><span class="saved" id="savedchip" aria-live="polite">✓ Saved</span><span class="fresh" id="freshchip"></span></div></div>` : ''}`;
   if (title) document.title = title + ' — ' + LMS_NAME;
   paintFresh();
-  // Pin the top bar and tab strip; pages that stick things below it read --pin-h.
+  // Pin the top bar; the side menu and pages that stick things below it read --pin-h.
   const pin = el.querySelector('.lms-pin');
   const setPin = () => document.documentElement.style.setProperty('--pin-h', (pin ? pin.offsetHeight : 0) + 'px');
   setPin(); window.addEventListener('resize', setPin);
-  document.getElementById('thmbtn').onclick = () => { const t = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; applyTheme(t); try { localStorage.setItem('dispatch-theme', t); } catch (e) {} };
+
+  const menubtn = document.getElementById('menubtn');
+  const openMenu = open => {
+    document.body.classList.toggle('menu-open', open);
+    menubtn.setAttribute('aria-expanded', open);
+    if (open) el.querySelector('.lms-menu a').focus({ preventScroll: true });
+  };
+  menubtn.onclick = () => openMenu(!document.body.classList.contains('menu-open'));
+  document.getElementById('lmsShade').onclick = () => openMenu(false);
+  el.onkeydown = e => { if (e.key === 'Escape' && document.body.classList.contains('menu-open')) { openMenu(false); menubtn.focus(); } };
+  openMenu(false);
+
   const snd = document.getElementById('sndbtn');
-  snd.onclick = () => { setSound(!FB.sound); snd.classList.toggle('on', FB.sound); snd.setAttribute('aria-pressed', FB.sound); toast(FB.sound ? 'Sound on' : 'Sound off'); if (FB.sound) feedback('ok'); };
+  const flipTheme = () => { const t = dark() ? 'light' : 'dark'; applyTheme(t); try { localStorage.setItem('dispatch-theme', t); } catch (e) {} };
+  const flipSound = () => { setSound(!FB.sound); snd.classList.toggle('on', FB.sound); snd.setAttribute('aria-pressed', FB.sound); toast(FB.sound ? 'Sound on' : 'Sound off'); if (FB.sound) feedback('ok'); };
+  document.getElementById('thmbtn').onclick = flipTheme;
+  const toolbtn = document.getElementById('toolbtn');
+  if (toolbtn) {
+    const list = document.getElementById('toolmenu');
+    const show = open => { list.hidden = !open; toolbtn.setAttribute('aria-expanded', open); };
+    toolbtn.onclick = e => { e.stopPropagation(); show(list.hidden); };
+    list.onclick = e => { const b = e.target.closest('[data-tool]'); if (b) { show(false); openTool(tools[Number(b.dataset.tool)]); } };
+    document.addEventListener('click', e => { if (!list.contains(e.target)) show(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') show(false); });
+  }
+  const searchbtn = document.getElementById('searchbtn');
+  if (searchbtn) searchbtn.onclick = () => openSearch(roles);
+  snd.onclick = flipSound;
   document.getElementById('signout').onclick = signOut;
-  // On a phone the strip scrolls sideways; keep the current page's tab in view.
+  el.querySelector('.lms-menu-foot').onclick = e => {
+    const b = e.target.closest('[data-menu]');
+    if (b) ({ thm: flipTheme, snd: flipSound, out: signOut })[b.dataset.menu]();
+  };
+  // A tab strip scrolls sideways on a phone; keep the current tab in view.
   const on = el.querySelector('.lms-tabs a.on'), strip = el.querySelector('.lms-tabs-in');
   if (on && strip) strip.scrollLeft = on.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2;
 }
@@ -314,22 +460,7 @@ async function startPage({ page, role, title, onReady, onEnvChange }) {
     return;
   }
 
-  // index.html is just a landing page that links to these, so it isn't in the nav.
-  const links = [['batcher.html', 'Coordinator', 'batcher'], ['salesorders.html', 'Sales Orders', 'batcher', 'salesorders'], ['transfers.html', 'Transfers', 'batcher', 'transfers'],
-                 ['clerk.html', 'Trucker Liaison', 'clerk'], ['picking.html', 'Picking', 'picker'], ['checker.html', 'Checker', 'checker'],
-                 ['tower.html', 'Control Tower', ['supervisor', 'manager'], 'tower'],
-                 ['loadsheet.html', 'Load sheets', ['supervisor', 'manager', 'invoicer', 'checker'], 'loadsheet'],
-                 ['returns.html', 'Returns', ['supervisor', 'manager'], 'returns'],
-                 ['exceptions.html', 'Exceptions', ['supervisor', 'manager', 'admin', 'batcher'], 'exceptions'],
-                 ['security.html', 'Security check', ['security', 'supervisor', 'manager'], 'security'],
-                 ['contacts.html', 'Contacts', ['supervisor', 'manager'], 'contacts'],
-                 ['invoicing.html', 'Invoicing', ['supervisor', 'invoicer'], 'supervisor'], ['dashboard.html', 'Dashboard', ['manager', 'supervisor'], 'dashboard'],
-                 ['build.html', 'Build progress', ['projects', 'projects_team', 'admin'], 'build'],
-                 ['stockcount.html', 'Stock count', ['stockcount', 'stockcount_admin'], 'stockcount'],
-                 ['admin.html', 'Admin', ['admin', 'supervisor']]]
-    .filter(([, , r]) => [].concat(r).some(x => me.roles.includes(x)))
-    .map(([href, label, r, key]) => [href, label, (key || r) === page]);
-  drawChrome({ title, nav: links, name: me.name || session.user.email, roles: me.roles });
+  drawChrome({ title, page, name: me.name || session.user.email, roles: me.roles });
   document.getElementById('app').innerHTML = `
     <div id="envbar"></div>
     <div id="main">${skeleton(3)}</div>`;
@@ -604,7 +735,7 @@ const isSpecialLoad = l => loadKinds_(l).length > 0;
 function kindTabsHtml(cur, counts) {
   return `<div class="seg kindtabs" role="tablist" aria-label="Order type">
     <button role="tab" data-ktab="delivery" class="${cur === 'delivery' ? 'on' : ''}">Delivery · ${counts.delivery}</button>
-    <button role="tab" data-ktab="special" class="${cur === 'special' ? 'on' : ''}">Pickup / Donation / Promotion · ${counts.special}</button></div>`;
+    <button role="tab" data-ktab="special" class="${cur === 'special' ? 'on' : ''}" aria-label="Pickup, donation and promotion: ${counts.special}"><span class="lg">Pickup / Donation / Promotion</span><span class="sm">Pickup &amp; other</span> · ${counts.special}</button></div>`;
 }
 // Sales Orders tab switch: Delivery plus one tab per kind. counts = {delivery, pickup, donation, promotion, office}.
 const SO_TABS = ['all', ...Object.keys(KINDS)];
@@ -687,7 +818,7 @@ async function goneAckClick(target, then) {
   const b = target.closest && target.closest('[data-gone-ack]');
   if (!b) return false;
   const [loadId, nbr] = b.dataset.goneAck.split('|');
-  const why = prompt(`Shipment ${nbr} was deleted in Acumatica.\n\nWhat happened to the goods (returned to stock, taken off the truck, re-shipped...)? This takes the shipment off the load.`);
+  const why = await askText(`Shipment ${nbr} was deleted in Acumatica.\n\nWhat happened to the goods (returned to stock, taken off the truck, re-shipped...)? This takes the shipment off the load.`);
   if (why == null) return true;
   if (why.trim().length < 3) { toast('Say what happened to the goods', true); return true; }
   try {
@@ -754,7 +885,7 @@ function keepFresh(refresh, skip, tables) {
   const run = async () => {
     timer = null;
     if (document.hidden) return;
-    if (skip()) { held = true; return; }
+    if (skip() || asking()) { held = true; return; }
     held = false; last = Date.now();
     await refresh(); markFresh();
   };
@@ -986,8 +1117,8 @@ function loadWarnings(l) {
 }
 function statusPill(s) {
   return {
-    draft:     '<span class="pill done">Draft · with coordinator</span>',
-    ready:     '<span class="pill info">With liaison · needs trucker</span>',
+    draft:     '<span class="pill done">Draft</span>',
+    ready:     '<span class="pill info">Needs trucker</span>',
     confirmed: '<span class="pill warn">Trucker confirmed · not written</span>',
     writing:   '<span class="pill warn">Writing to Acumatica…</span>',
     done:      '<span class="pill ok">Trucker locked in</span>',
@@ -1024,7 +1155,7 @@ function resultPill(s) {
 }
 function eventList(evs, key) {
   if (!evs.length) return '';
-  const label = e => ({ create:'Created', edit:'Edited', move:'Shipments', send:'Sent to liaison', pull_back:'Pulled back', return:'Sent back to coordinator',
+  const label = e => ({ create:'Created', edit:'Edited', move:'Shipments', send:'Ready for trucker', pull_back:'Pulled back', return:'Sent back to draft',
     call: e.outcome || 'Call', confirm:'Trucker confirmed', unconfirm:'Confirmation undone', writeback:'Acumatica', unstick:'Marked stuck', delete:'Deleted',
     pick_done:'Picked', pick_reopen:'Pick reopened', check_save:'Split saved', check_done:'Check finished', check_reopen:'Check reopened', check_confirm:'Confirmed in Acumatica',
     sub_flag:'Substitute needed', sub_unflag:'Substitute flag removed', sub_resolve:'Substitution complete', sub_reopen:'Substitution reopened', sub_override:'Printed past substitution warning',
@@ -1033,6 +1164,62 @@ function eventList(evs, key) {
   return `<details ${key ? keep(key) : ''}><summary>History (${evs.length})</summary><ul class="evs">${evs.map(e => `<li><b>${esc(label(e))}</b>${pk(e)}${e.ship_via ? ' · ' + esc(e.ship_via) : ''}${e.contractor ? ' · ' + esc(e.contractor) : ''}${e.note ? ' — ' + esc(e.note) : ''}
     <span style="float:right">${esc(e.actor_name || '')}, ${esc(stamp(e.created_at))}</span></li>`).join('')}</ul></details>`;
 }
+
+// The load list on Picking and Checker. A side column on tablets and desktops; on phones it sits behind a
+// drop-down button that shows the load you are on. `current` is that load's row content, `rows` the whole list.
+function loadListHtml(current, rows, count) {
+  return `<div class="railbox ${D.railOpen ? 'open' : ''}">
+    <button class="rl railtog" aria-expanded="${!!D.railOpen}" aria-label="Choose a load">${current}<span class="more">${plural(count, 'load')}${ICON.chev}</span></button>
+    <nav class="rail" aria-label="Loads">${rows}</nav></div>`;
+}
+// Capture phase, so the page's own click handler redraws with the list already closed.
+document.addEventListener('click', e => {
+  const box = document.querySelector('.railbox');
+  if (!box || !e.target.closest) return;
+  D.railOpen = e.target.closest('.railtog') ? !D.railOpen : !!D.railOpen && !e.target.closest('.rail [data-open]') && !!e.target.closest('.railbox');
+  box.classList.toggle('open', D.railOpen);
+  box.querySelector('.railtog').setAttribute('aria-expanded', D.railOpen);
+}, true);
+// Shipping zones of a load, for its row in the list.
+function zoneLine(l) { return `<span class="zn">${l.zones.length ? esc(l.zones.join(', ')) : 'No zone'}</span>`; }
+
+// ------------------------------------------------------------------
+// No sideways scrolling: a table too wide for its space is re-drawn as stacked blocks, each value labelled
+// with its column heading (CSS: table.stack). Pages just draw ordinary tables. Coordinator, Sales Orders and
+// the item lists have their own layouts and are left alone; so is anything marked class="nostack".
+// ------------------------------------------------------------------
+function stackTables() {
+  document.querySelectorAll('table:not(.ships):not(.items):not(.so):not(.nostack), table.resend').forEach(t => {
+    t.classList.remove('stack');
+    const box = t.parentElement;
+    if (!box || !t.offsetParent) return;
+    const cs = getComputedStyle(box);
+    const room = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    if (t.offsetWidth <= room + 1 && !(window.innerWidth <= 640 && t.rows[0] && t.rows[0].cells.length > 3)) return;
+    const head = t.tHead ? t.tHead.rows[0] : (t.rows[0] && t.rows[0].querySelector('th') ? t.rows[0] : null);
+    if (head) {
+      const names = [];
+      [...head.cells].forEach(th => { for (let i = 0; i < th.colSpan; i++) names.push(th.textContent.trim()); });
+      // Headings with a tick box, button or sorting stay on screen; plain ones become the labels below.
+      head.classList.add('stack-head');
+      [...head.cells].forEach(th => th.classList.toggle('keep', !!th.querySelector('input,button,select') || th.matches('[data-sort],[data-k],.sortable')));
+      [...t.rows].forEach(tr => {
+        if (tr === head) return;
+        let col = 0;
+        [...tr.cells].forEach(td => { if (td.tagName === 'TD' && td.colSpan === 1 && names[col]) td.dataset.label = names[col]; col += td.colSpan; });
+      });
+    }
+    t.classList.add('stack');
+  });
+}
+(() => {
+  let queued = false;
+  const later = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; stackTables(); }); };
+  new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });
+  window.addEventListener('resize', later);
+  document.addEventListener('toggle', later, true);   // a table inside a <details> has no size until it opens
+  document.addEventListener('click', later);
+})();
 
 // Item sort shared by Picking and Checker: by item ID or A-Z by description. One button flips it, and the choice is kept per tablet.
 function sortMode() { try { return localStorage.getItem('dispatch-sort') === 'name' ? 'name' : 'id'; } catch (e) { return 'id'; } }
@@ -1057,12 +1244,33 @@ function mountSearch(opts) {
   box.id = 'gsearch';
   box.className = 'card';
   box.style.cssText = 'padding:12px 14px;margin-bottom:14px';
-  box.innerHTML = `<style>#gsearch .mono{font-family:ui-monospace,Consolas,monospace}#gsearch table{border-collapse:collapse}#gsearch th{text-align:left;font-size:12px;padding:4px 8px}#gsearch td{padding:5px 8px;border-top:1px solid rgba(128,128,128,.25);vertical-align:top}#gsearch .r{text-align:right;white-space:nowrap}</style><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <b>Search</b><input class="txt" id="gsq" type="search" autocomplete="off" style="flex:1;min-width:240px"
-        placeholder="Load, shipment or order number, customer, invoice number or item">
-      <span class="muted">Loads from the last 48 hours</span></div><div id="gsres"></div>`;
   main.parentNode.insertBefore(box, main);
-  const input = box.querySelector('#gsq'), out = box.querySelector('#gsres');
+  searchPanel(box, 'gs', opts);
+}
+// The search dialog opened from the magnifier in the top bar.
+function openSearch(roles) {
+  let d = document.getElementById('topsearch');
+  if (!d) {
+    d = document.createElement('dialog');
+    d.id = 'topsearch';
+    d.className = 'ask wide';
+    d.innerHTML = '<div id="topsearch-box"></div><div class="ask-btns"><button type="button" class="btn">Close</button></div>';
+    document.body.appendChild(d);
+    d.querySelector('.ask-btns button').onclick = () => d.close();
+    searchPanel(d.querySelector('#topsearch-box'), 'ts', { tower: (roles || []).some(r => r === 'supervisor' || r === 'manager') });
+  }
+  d.showModal();
+  d.querySelector('input').select();
+}
+// Draws the search box and results into `box`. `id` keeps two on one page apart.
+function searchPanel(box, id, opts) {
+  const tower = !opts || opts.tower !== false;
+  box.classList.add('gsearch');
+  box.innerHTML = `<style>.gsearch .mono{font-family:ui-monospace,Consolas,monospace}.gsearch table{border-collapse:collapse}.gsearch th{text-align:left;font-size:12px;padding:4px 8px}.gsearch td{padding:5px 8px;border-top:1px solid rgba(128,128,128,.25);vertical-align:top}.gsearch .r{text-align:right;white-space:nowrap}</style><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <b>Search</b><input class="txt" id="${id}q" type="search" autocomplete="off" style="flex:1 1 240px;min-width:0"
+        placeholder="Load, shipment or order number, customer, invoice number or item">
+      <span class="muted">Loads from the last 48 hours</span></div><div class="gsres"></div>`;
+  const input = box.querySelector('input'), out = box.querySelector('.gsres');
   let timer = null, seq = 0, rows = [];
   const KIND = { load: 'Load', shipment: 'Shipment', order: 'Order', customer: 'Customer', invoice: 'Invoice', item: 'Item' };
   const draw = (q, state) => {
@@ -1076,7 +1284,7 @@ function mountSearch(opts) {
         <td class="mono">${esc(r.shipment_nbr || '—')}</td><td>${esc(r.customer_name || r.customer_id || '')}</td><td class="mono">${esc(r.order_nbr || '')}</td>
         <td class="mono">${esc((r.invoices || []).join(', '))}</td>
         <td>${(r.matched || []).map(k => `<span class="pill info">${esc(KIND[k] || k)}</span>`).join(' ')}${r.item ? `<div class="muted" style="font-size:12px">${esc(r.item)}</div>` : ''}</td>
-        <td class="r"><button class="btn small" data-gs="${i}">Show</button> <a class="btn small" href="tower.html#load=${r.load_id}">Tower</a></td></tr>`).join('')}</tbody></table></div>`;
+        <td class="r">${opts && opts.onPick ? `<button class="btn small" data-gs="${i}">Show</button> ` : ''}${tower ? `<a class="btn small" href="tower.html#load=${r.load_id}">Tower</a>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
   };
   const run = async () => {
     const q = input.value.trim(), my = ++seq;

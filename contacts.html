@@ -33,6 +33,21 @@
   .sect .muted { margin-bottom:8px; font-size:12.5px; }
   .addrow { display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end; margin-top:10px; }
   .addrow .field { flex:1 1 140px; }
+
+  /* Phones and tablets */
+  table.ct input { background:var(--surface); color:var(--text); }
+  table.ct td { overflow-wrap:anywhere; }
+  .addrow .field { min-width:0; }
+  .addrow input, .addrow select { width:100%; min-width:0; font:inherit; font-size:14px; padding:6px 8px; border:1px solid var(--border2); border-radius:8px; background:var(--surface); color:var(--text); }
+  :root[data-theme=dark] table.ct td { border-color:var(--border); }
+  @media (pointer:coarse) { table.ct input, .addrow input, .addrow select { min-height:44px; font-size:16px; } }
+  /* When the tables stack: who it is on top, name and phone side by side, buttons underneath */
+  table.ct.stack tr:not(.stack-head) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  table.ct.stack input { min-width:0; }
+  table.ct.stack td:first-child:nth-last-child(4), table.ct.stack td:last-child { grid-column:1 / -1; }
+  table.ct.stack td:last-child { white-space:normal !important; }
+  @media (max-width:640px) { .sect { padding:12px; } .addrow .btn { flex:1 1 100%; } }
+  @media (max-width:360px) { table.ct.stack tr:not(.stack-head) { padding:10px 0; gap:6px 8px; } table.ct.stack input { padding-left:5px; padding-right:5px; letter-spacing:-.2px; } }
 </style>
 </head>
 <body>
@@ -104,7 +119,7 @@
   }
   const save = (kind, scope, key, name, phone) => sb.rpc('lm_contact_save', { p_kind: kind, p_scope: scope, p_key: key, p_name: name, p_phone: phone }).then(r => { if (r.error) throw r.error; });
 
-  document.getElementById('app').addEventListener('click', e => {
+  document.getElementById('app').addEventListener('click', async e => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
     const tr = b.closest('tr');
@@ -113,7 +128,7 @@
         await save(tr.dataset.kind, tr.dataset.scope, tr.dataset.key, tr.querySelector('.cn').value, tr.querySelector('.cp').value);
         toast('Saved');
       }); break;
-      case 'del': if (confirm('Remove this contact?')) act(async () => {
+      case 'del': if (await askConfirm('Remove this contact?', { ok: 'Remove', danger: true })) act(async () => {
         const r = await sb.rpc('lm_contact_delete', { p_id: Number(b.dataset.id) });
         if (r.error) throw r.error;
         toast('Removed');

@@ -76,6 +76,46 @@
   .hit .row { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; color:var(--text-muted); margin:4px 0; }
   .hit .row b { color:var(--text); }
   a.map { color:var(--accent); font-weight:600; text-decoration:none; }
+
+  /* Phones and tablets */
+  .tgrid { grid-template-columns:repeat(auto-fill, minmax(min(330px,100%), 1fr)); }
+  .arow b { white-space:nowrap; }
+  .arow span { min-width:0; overflow-wrap:anywhere; }
+  .lstats > span, .hit .row > span { min-width:0; overflow-wrap:anywhere; }
+  .evs .who { float:right; margin-left:8px; }
+  :root[data-theme=dark] .btn.back.link { background:none; }
+  table.stops td.num, table.stops a.map { white-space:nowrap; }
+  .hit .row { align-items:center; }
+  @media (pointer:coarse) {
+    .arow { min-height:44px; }
+    a.map { display:inline-flex; align-items:center; min-height:40px; }
+  }
+  @media (max-width:640px) {
+    .dctl input.txt { flex:1 1 180px; min-width:0; }
+    .arow { flex-wrap:wrap; row-gap:2px; }
+    .arow span:nth-of-type(1) { flex:1 1 0; }
+    .arow span:nth-of-type(2) { order:3; flex-basis:100%; }
+    .evs .who { float:none; display:block; margin:0; font-size:11.5px; }
+    /* Stops as one block per stop, so nothing scrolls sideways */
+    table.ships.stops, table.stops tbody { display:block; }
+    table.stops thead { display:none; }
+    table.stops tr { display:grid; grid-template-columns:24px repeat(4,minmax(0,1fr)); gap:4px 8px; padding:10px 12px; border-top:1px solid var(--border); }
+    table.stops tr:first-child { border-top:0; }
+    table.ships.stops td { display:block; padding:0; border:0; min-width:0; overflow-wrap:anywhere; }
+    table.ships.stops td:empty { display:none; }
+    table.stops td:nth-child(1) { grid-column:1; grid-row:1 / span 4; font-weight:700; }
+    table.ships.stops td:nth-child(3) { order:-1; }
+    table.stops td:nth-child(2), table.stops td:nth-child(3), table.stops td:nth-child(8) { grid-column:2 / -1; }
+    table.stops td:nth-child(n+4):nth-child(-n+7)::before { display:block; font-size:10.5px; font-weight:700; text-transform:uppercase; color:var(--text-muted); }
+    table.stops td:nth-child(4)::before { content:'On way'; }
+    table.stops td:nth-child(5)::before { content:'Arrived'; }
+    table.stops td:nth-child(6)::before { content:'Done'; }
+    table.stops td:nth-child(7)::before { content:'At stop'; }
+  }
+  :root[data-theme=dark] .arow.bad { border-color:#5c2329; }
+  :root[data-theme=dark] .arow.warn { border-color:#5c4615; }
+  :root[data-theme=dark] .arow.info { border-color:#26406e; }
+  :root[data-theme=dark] .seg3 { background:var(--border); }
 </style>
 </head>
 <body>
@@ -292,7 +332,7 @@
     delivered: '<span class="pill ok">Delivered</span>', partial: '<span class="pill warn">Partial</span>', failed: '<span class="pill bad">Failed</span>' };
   const EV_LABEL = { ready: 'Sheet issued', claim: 'Claimed', rescan: 'Rescanned', shortage: 'Driver says something is missing', unassign: 'Unassigned', close: 'Closed',
     seq_edit: 'Changed the stop order', on_the_way: 'On the way', cancel_on_the_way: 'Cancelled On the way', arrived: 'Arrived', complete: 'Finished the stop',
-    file: 'Photo added', abort_stop: "Couldn't deliver", abort_load: 'Stopped the load', office_complete: 'Office completed the load' };
+    file: 'Photo added', abort_stop: "Couldn't deliver", abort_load: 'Stopped the load', office_complete: 'Office completed the load', security_check: 'Security check' };
   const OUTCOME = { delivered: 'delivered in full', partial: 'partly delivered', failed: 'nothing delivered' };
   const FLAG = { no_photo: 'no photo', no_receiver: 'no receiver name' };
 
@@ -374,11 +414,11 @@
         ${retLines ? `<div class="warnbox info">${plural(retLines, 'item')} to hand back across ${plural(row.return_sheets, 'stop')}. <a href="returns.html?date=${esc(l.load_date)}">Open the return sheet</a>.</div>` : ''}
       </div>
       <div class="sec-h">Stops <span class="muted">${done} of ${d.stops.length} done${changed ? ' · the driver changed the order' : ''}</span></div>
-      <div class="card">${d.stops.length ? `<table class="ships"><thead><tr><th>#</th><th>Customer</th><th>Status</th><th>On the way</th><th>Arrived</th><th>Done</th><th>At stop</th><th></th></tr></thead>
+      <div class="card">${d.stops.length ? `<table class="ships stops"><thead><tr><th>#</th><th>Customer</th><th>Status</th><th>On the way</th><th>Arrived</th><th>Done</th><th>At stop</th><th></th></tr></thead>
         <tbody>${d.stops.map(x => stopRow(d, x)).join('')}</tbody></table>` : '<div class="empty">No stops yet. They appear when the driver takes the load.</div>'}</div>
       <div class="sec-h" style="margin-top:14px">History <span class="muted">${evs.length} events</span></div>
       <div class="card" style="padding:4px 14px 10px">${evs.length ? `<ul class="evs" style="max-height:none">${evs.map(e =>
-        `<li><b>${esc(EV_LABEL[e.kind] || e.kind)}</b>${evDetail(d, e) ? ' — ' + evDetail(d, e) : ''}<span style="float:right">${esc(e.actor_name || '')}${e.actor_name ? ', ' : ''}${esc(stamp(e.server_at))}</span></li>`).join('')}</ul>` : '<div class="empty">Nothing yet.</div>'}</div>`;
+        `<li><b>${esc(EV_LABEL[e.kind] || e.kind)}</b>${evDetail(d, e) ? ' — ' + evDetail(d, e) : ''}<span class="who">${esc(e.actor_name || '')}${e.actor_name ? ', ' : ''}${esc(stamp(e.server_at))}</span></li>`).join('')}</ul>` : '<div class="empty">Nothing yet.</div>'}</div>`;
   }
 
   // ------------------------------------------------------------------
@@ -415,7 +455,7 @@
     window.open(data.signedUrl, '_blank', 'noopener');
   }
 
-  document.getElementById('app').addEventListener('click', e => {
+  document.getElementById('app').addEventListener('click', async e => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
     const id = b.dataset.load ? Number(b.dataset.load) : T.detailId;
@@ -431,7 +471,7 @@
       case 'printsheet': window.open('loadsheet.html?print=' + id, '_blank'); break;
       case 'release': {
         const l = T.detail.load;
-        const why = prompt(`Release ${l.load_nbr} without pick / check?\n\nUse this only when the goods already left and the invoices are already done. It leaves Picking, Checker and Invoicing, and appears here ready for a load sheet. Nothing is written to Acumatica.\n\nWhy is it being released?`);
+        const why = await askText(`Release ${l.load_nbr} without pick / check?\n\nUse this only when the goods already left and the invoices are already done. It leaves Picking, Checker and Invoicing, and appears here ready for a load sheet. Nothing is written to Acumatica.\n\nWhy is it being released?`);
         if (why == null) break;
         if (!why.trim()) { toast('Say why the load is being released', true); break; }
         act(async () => { const { error } = await sb.rpc('dispatch_release_unchecked', { p_load_id: id, p_reason: why.trim() }); if (error) throw error; toast(`${l.load_nbr} released`); });
@@ -439,12 +479,12 @@
       }
       case 'closeload': {
         const l = T.detail.load;
-        if (!confirm(`Close ${l.load_nbr}?\n\nThe driver's phone is released and no more photos are accepted for this load.`)) break;
+        if (!await askConfirm(`Close ${l.load_nbr}?\n\nThe driver's phone is released and no more photos are accepted for this load.`)) break;
         act(async () => {
           let r = await sb.rpc('lm_close_load', { p_load_id: id });
           if (r.error && r.error.code === 'LM412') throw r.error;
           if (r.error && r.error.code === 'LM409') {
-            if (!confirm(`${r.error.message}\n\nClose it anyway?`)) return;
+            if (!await askConfirm(`${r.error.message}\n\nClose it anyway?`)) return;
             r = await sb.rpc('lm_close_load', { p_load_id: id, p_force: true });
           }
           if (r.error) throw r.error;
@@ -454,7 +494,7 @@
       }
       case 'completeload': {
         const l = T.detail.load, open = (T.detail.stops || []).filter(s => ['pending', 'on_the_way', 'arrived'].includes(s.status)).length;
-        const why = prompt(`Complete ${l.load_nbr} from the office?\n\n${plural(open, 'open stop')} will be marked not delivered (or partly delivered if some items were already handed over), and return sheets are made for whatever did not go out. The driver's phone shows the load as finished. You can then close it once security has cleared the truck.\n\nWhy is it being completed from the office?`);
+        const why = await askText(`Complete ${l.load_nbr} from the office?\n\n${plural(open, 'open stop')} will be marked not delivered (or partly delivered if some items were already handed over), and return sheets are made for whatever did not go out. The driver's phone shows the load as finished. You can then close it once security has cleared the truck.\n\nWhy is it being completed from the office?`);
         if (why == null) break;
         if (!why.trim()) { toast('Say why the load is being completed', true); break; }
         act(async () => { const { error } = await sb.rpc('lm_complete_load', { p_load_id: id, p_note: why.trim() }); if (error) throw error; toast('Load completed'); });
@@ -462,7 +502,7 @@
       }
       case 'unassign': {
         const l = T.detail.load, m = T.detail.lm;
-        const why = prompt(`Unassign ${l.load_nbr} from ${m && m.claimed_name ? m.claimed_name : 'the driver'}?\n\nThe driver's phone goes back to the scan screen so they can scan the right load.\nWhy is it being unassigned?`);
+        const why = await askText(`Unassign ${l.load_nbr} from ${m && m.claimed_name ? m.claimed_name : 'the driver'}?\n\nThe driver's phone goes back to the scan screen so they can scan the right load.\nWhy is it being unassigned?`);
         if (why == null) break;
         if (!why.trim()) { toast('Say why it is being unassigned', true); break; }
         act(async () => { const { error } = await sb.rpc('lm_unassign', { p_load_id: id, p_reason: why.trim() }); if (error) throw error; toast('Unassigned'); });
@@ -495,7 +535,7 @@
           if (el) el.outerHTML = liveBadge();
         });
     } catch (e) { T.rt = 'poll'; }
-    setInterval(() => { if (document.visibilityState === 'visible' && !T.busy) refreshAll(); }, POLL_MS);
+    setInterval(() => { if (document.visibilityState === 'visible' && !T.busy && !asking()) refreshAll(); }, POLL_MS);
   }
 
   startPage({
