@@ -1,6 +1,6 @@
 {
   "name": "DFL Stock Count",
-  "short_name": "Stock count",
+  "short_name": "Stock Count",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -17,7 +17,7 @@
 body { background:var(--bg); color:var(--text); font-family:'Inter',sans-serif; min-height:100vh; font-size:14px; }
 [hidden] { display:none !important; }
 
-.page { max-width:1680px; margin:0 auto; padding:20px 20px 60px; }
+.page { margin:0 auto; padding:20px 20px 60px; }
 
 /* Chrome: top bar, tab strip, page title. Same look as the DFLHQ portal and
    scoreboard: navy bar, gold rule, Montserrat headings. */
@@ -35,7 +35,7 @@ body { background:var(--bg); color:var(--text); font-family:'Inter',sans-serif; 
 .lms-who .btn { background:rgba(255,255,255,.12); border-color:rgba(255,255,255,.25); color:#fff; }
 .lms-who .btn:hover:not(:disabled) { background:rgba(255,255,255,.22); }
 .lms-tabs { background:var(--surface); border-bottom:1px solid var(--border); }
-.lms-tabs-in { max-width:1680px; margin:0 auto; padding:0 12px; display:flex; overflow-x:auto; scrollbar-width:none; }
+.lms-tabs-in { padding:0 12px; display:flex; overflow-x:auto; scrollbar-width:none; }
 .lms-tabs-in::-webkit-scrollbar { display:none; }
 .lms-tabs a { flex:none; padding:13px 16px; font-size:13px; font-weight:500; color:var(--text-muted); text-decoration:none; border-bottom:2px solid transparent; margin-bottom:-1px; transition:color .15s; }
 .lms-tabs a:hover { color:var(--text); }
@@ -50,21 +50,22 @@ body.menu-open { overflow:hidden; }
 .lms-menu-who { display:flex; align-items:center; gap:10px; padding:4px 10px 12px; border-bottom:1px solid var(--border); margin-bottom:8px; }
 .lms-menu-who .av { background:#0f2044; }
 .lms-menu-who b { font-size:14px; }
-.lms-menu .mg { font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:1px; color:var(--text-muted); padding:14px 10px 4px; }
+.lms-menu .mg { font-size:12.5px; font-weight:800; text-transform:uppercase; letter-spacing:1px; color:#2c68d2; border-top:1px solid var(--border); margin-top:10px; padding:12px 10px 4px; }
+:root[data-theme=dark] .lms-menu .mg { color:#7ea8f5; }
 .lms-menu .mi { display:flex; align-items:center; min-height:38px; padding:6px 10px; border-radius:8px; color:var(--text); text-decoration:none; font-size:13.5px; font-weight:500; }
 .lms-menu .mi:hover { background:var(--bg); }
 .lms-menu .mi[aria-current=page] { background:var(--accent-bg); color:var(--accent); font-weight:700; box-shadow:inset 3px 0 0 var(--gold); }
 .lms-menu-foot { display:flex; flex-wrap:wrap; gap:6px; border-top:1px solid var(--border); margin-top:14px; padding-top:12px; }
 .lms-menu-foot .btn { flex:1 1 110px; }
 
-.lms-title { max-width:1680px; margin:0 auto; padding:16px 20px 0; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.lms-title { padding:16px 20px 0; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
 .lms-title h1 { font-family:'Montserrat','Inter',sans-serif; font-size:21px; font-weight:800; color:var(--navy); letter-spacing:-0.3px; }
 @media (max-width:899px) { .lms-brand span, .lms-who .nm { display:none; } }
 @media (min-width:1280px) {
   body.has-side .menubtn, body.has-side .lms-shade { display:none; }
   body.has-side .lms-menu { top:var(--pin-h,58px); width:212px; z-index:20; transform:none; visibility:visible; box-shadow:none; transition:none; }
   body.has-side .lms-menu-who, body.has-side .lms-menu-foot { display:none; }
-  body.has-side .page, body.has-side .lms-title { margin-left:max(212px, calc((100% - 1680px) / 2)); margin-right:auto; }
+  body.has-side .page, body.has-side .lms-title { margin-left:212px; margin-right:0; }
   body.has-side.menu-open { overflow:auto; }
 }
 .lms-foot { text-align:center; padding:18px 16px 28px; font-size:11.5px; color:var(--text-dim); }

@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0f2044">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="robots" content="noindex, nofollow">
-<title>Security check — Logistics Management System</title>
+<title>Security Check — Logistics Management System</title>
 <!--
   Security check (OMS last mile). When a truck is back, security scans the QR code on the
   driver's phone (the same code the driver scanned to collect the load) or types the code,
@@ -27,7 +27,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="common.css">
 <style>
-  .secwrap { max-width:640px; margin:0 auto; }
+  .secwrap { }
   .viewfinder { position:relative; width:100%; aspect-ratio:1 / 1; max-height:60vh; background:#0b1220; border-radius:14px; overflow:hidden; margin-bottom:12px; }
   .viewfinder video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
   .viewfinder::after { content:''; position:absolute; inset:14%; border:3px solid rgba(255,255,255,.85); border-radius:16px; box-shadow:0 0 0 999px rgba(0,0,0,.35); pointer-events:none; }
@@ -287,7 +287,7 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopScan(); });
 
   startPage({
-    page: 'security', role: ['security', 'supervisor', 'manager'], title: 'Security check',
+    page: 'security', role: ['security', 'supervisor', 'manager'], title: 'Security Check',
     onEnvChange: () => {},
     onReady: () => {
       const envbar = document.getElementById('envbar'); if (envbar) envbar.style.display = 'none';   // loads are found by code, in either system

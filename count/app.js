@@ -173,7 +173,7 @@ function paintTop() {
   s.textContent = n ? `${n} not sent yet` : (S.offline ? 'No signal' : 'All sent');
   s.className = 'pill' + (n || S.offline ? ' warn' : '');
   w.textContent = S.people.join(', ') || "Who's counting?";
-  $('title').textContent = (S.event ? (S.event.kind === 'rehearsal' ? 'REHEARSAL · ' : '') + S.event.name : 'Stock count');
+  $('title').textContent = (S.event ? (S.event.kind === 'rehearsal' ? 'REHEARSAL · ' : '') + S.event.name : 'Stock Count');
 }
 
 function sheet(html) { const el = $('sheet'); el.innerHTML = `<div class="in">${html}</div>`; el.hidden = false; el.scrollTop = 0; return el; }

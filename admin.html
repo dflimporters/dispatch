@@ -147,7 +147,7 @@
   // Shell
   // ------------------------------------------------------------------
   // Supervisors get the read-only Load query; everything else is admin only (also enforced in the RPCs).
-  const ALL_TABS = [['overview', 'Overview'], ['spot', 'Spot checks'], ['users', 'Users'], ['audit', 'Audit log'], ['load', 'Load query'], ['bay', 'Loading bay'], ['sync', 'Sync health']];
+  const ALL_TABS = [['overview', 'Overview'], ['spot', 'Spot Checks'], ['users', 'Users'], ['audit', 'Audit Log'], ['load', 'Load Query'], ['bay', 'Loading Bay'], ['sync', 'Sync Health']];
   const isAdmin = () => D.me.roles.includes('admin');
   const tabList = () => isAdmin() ? ALL_TABS : ALL_TABS.filter(([k]) => k === 'load');
   function tabsHtml() {

@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0f2044">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="robots" content="noindex, nofollow">
-<title>SKU capture — Logistics Management System</title>
+<title>SKU Capture — Logistics Management System</title>
 <!--
   SKU capture: each item's case barcode and case dimensions (inches), shown as cubic feet. Phone / tablet first.
 
@@ -24,7 +24,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="common.css">
 <style>
-  .sc { max-width:760px; margin:0 auto; }
+  @media (min-width:1100px) { .sc .panels { display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:start; } }
   .panel { background:var(--surface); border:1px solid var(--border); border-radius:14px; box-shadow:var(--shadow); padding:16px; margin-bottom:12px; }
   .panel h3 { font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.6px; color:var(--text-muted); margin-bottom:8px; }
   .scanrow { display:flex; gap:8px; margin-bottom:12px; }
@@ -213,7 +213,7 @@
     return `<button class="btn small" data-act="back">← List</button>
       <div class="iname">${esc(it.desc)}</div>
       <div class="muted" style="margin-bottom:12px">${esc(it.id)} ${it.key ? '<span class="pill warn">Key</span>' : ''}${it.ash > 0 ? ' · ' + fmt(it.ash) + ' at Ashenheim' : ''}</div>
-      <div class="panel"><h3>Case barcode</h3>${codes}
+      <div class="panels"><div class="panel"><h3>Case barcode</h3>${codes}
         ${hasCase(it) ? '' : add('case', 'Case barcode', S.scanned) + '<button class="btn" data-act="sameid">Barcode is the product code</button>'}
         ${it.codes.some(c => c.kind === 'unit') ? '' : `<details ${keep('unit')} style="margin-top:10px"><summary class="muted">Add the single-unit barcode (optional)</summary><div style="margin-top:8px">${add('unit', 'Unit barcode', '')}</div></details>`}</div>
       <div class="panel"><h3>Case size</h3>
@@ -223,7 +223,7 @@
           <button class="btn primary big" data-act="save">${it.m ? 'Save new measurement' : 'Save measurement'}</button>`
           : '<div class="muted">A supervisor, manager or admin records the measurements.</div>'}
         ${it.m ? `<button class="btn small" data-act="history" style="margin-top:10px">Earlier measurements</button>` : ''}
-        ${S.hist ? `<div class="hist">${S.hist.map(h => `${inches(h.l)} × ${inches(h.w)} × ${inches(h.h)} in · ${ft3(h.cube)} · ${esc(h.by || '')} · ${esc(enteredAt(h.at))}`).join('<br>') || 'None sent yet.'}</div>` : ''}</div>`;
+        ${S.hist ? `<div class="hist">${S.hist.map(h => `${inches(h.l)} × ${inches(h.w)} × ${inches(h.h)} in · ${ft3(h.cube)} · ${esc(h.by || '')} · ${esc(enteredAt(h.at))}`).join('<br>') || 'None sent yet.'}</div>` : ''}</div></div>`;
   }
   function paintCube() {
     const el = document.getElementById('cube'); if (!el) return;
@@ -378,7 +378,7 @@
   window.addEventListener('beforeunload', e => { if (unsaved()) e.preventDefault(); });
 
   startPage({
-    page: 'measure', role: ROLES, title: 'SKU capture',
+    page: 'measure', role: ROLES, title: 'SKU Capture',
     onEnvChange: () => { document.getElementById('envbar').innerHTML = ''; },
     onReady: async () => {
       document.getElementById('envbar').innerHTML = '';

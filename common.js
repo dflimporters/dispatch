@@ -24,7 +24,7 @@ const LIVE_ENABLED = true;
 
 const ROLE_NAMES = { batcher: 'Logistics Coordinator', clerk: 'Trucker Liaison', picker: 'Picker', checker: 'Checker',
   supervisor: 'Supervisor', manager: 'Operations Manager', security: 'Security', admin: 'Admin', invoicer: 'Invoicing Clerk', projects: 'Projects', projects_team: 'Project team',
-  stockcount: 'Stock count', stockcount_admin: 'Stock count admin' };
+  stockcount: 'Stock Count', stockcount_admin: 'Stock count admin' };
 
 const D = { env: 'test', me: null, truckTypes: [], codes: [], acuStatus: null,
   lines: new Map(),       // shipment_nbr -> its line items (shipment_lines)
@@ -289,14 +289,14 @@ const MENU = [
   ['Plan', [['batcher.html', 'Coordinator', 'batcher', 'batcher'], ['salesorders.html', 'Sales Orders', 'batcher', 'salesorders'], ['transfers.html', 'Transfers', 'batcher', 'transfers']]],
   // Trucker Liaison (clerk.html) is hidden: the same work is on each load's Trucker tab in Coordinator.
   ['Dispatch', [['tower.html', 'Control Tower', ['supervisor', 'manager'], 'tower'],
-    ['loadsheet.html', 'Load sheets', ['supervisor', 'manager', 'invoicer', 'checker'], 'loadsheet'],
-    ['security.html', 'Security check', ['security', 'supervisor', 'manager'], 'security'],
+    ['loadsheet.html', 'Load Sheets', ['supervisor', 'manager', 'invoicer', 'checker'], 'loadsheet'],
+    ['security.html', 'Security Check', ['security', 'supervisor', 'manager'], 'security'],
     ['contacts.html', 'Contacts', ['supervisor', 'manager'], 'contacts'],
     ['returns.html', 'Returns', ['supervisor', 'manager'], 'returns']]],
-  ['Warehouse', [['picking.html', 'Picking', 'picker', 'picker'], ['checker.html', 'Checker', 'checker', 'checker'],
-    ['stockcount.html', 'Stock count', ['stockcount', 'stockcount_admin'], 'stockcount']]],
-  ['Projects', [['build.html', 'Build progress', ['projects', 'projects_team', 'admin'], 'build']]],
-  ['Finish and monitor', [['invoicing.html', 'Invoicing', ['supervisor', 'invoicer'], 'supervisor'],
+  ['Warehouse', [['picking.html', 'Picking', 'picker', 'picker'], ['checker.html', 'Checking', 'checker', 'checker'],
+    ['stockcount.html', 'Stock Count', ['stockcount', 'stockcount_admin'], 'stockcount']]],
+  ['Projects', [['build.html', 'Build Progress', ['projects', 'projects_team', 'admin'], 'build']]],
+  ['Finish and Monitor', [['invoicing.html', 'Invoicing', ['supervisor', 'invoicer'], 'supervisor'],
     ['dashboard.html', 'Dashboard', ['manager', 'supervisor'], 'dashboard'],
     ['exceptions.html', 'Exceptions', ['supervisor', 'manager', 'admin', 'batcher'], 'exceptions'],
     ['admin.html', 'Admin', ['admin', 'supervisor'], 'admin']]],
@@ -304,7 +304,7 @@ const MENU = [
 // Tools: small jobs that open in a panel over whatever screen you are on, so closing it puts you straight back.
 // Add the next one to TOOLS. SKU capture (measure.html) is the first.
 const TOOLS = [
-  { href: 'measure.html', label: 'SKU capture', key: 'measure', hint: 'Scan case barcodes and record case sizes',
+  { href: 'measure.html', label: 'SKU Capture', key: 'measure', hint: 'Scan case barcodes and record case sizes',
     roles: ['batcher', 'clerk', 'picker', 'checker', 'supervisor', 'manager', 'security', 'admin', 'invoicer'] },
 ];
 const toolsFor = roles => TOOLS.filter(t => t.roles.some(r => (roles || []).includes(r)));
