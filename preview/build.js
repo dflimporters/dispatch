@@ -22,7 +22,7 @@ function page(ver, name) {
   const swap = (from, to) => { h = h.split(from).join(to); };
   h = h.replace(/<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/@supabase[^>]*><\/script>/, fakes);
   h = h.replace('<link rel="stylesheet" href="common.css">', () => `<style>\n${text(ver, 'common.css')}\n</style>`);
-  h = h.replace(/<link rel="(manifest|icon)"[^>]*>\n/g, '');
+  h = h.replace(/<link rel="(manifest|icon|apple-touch-icon|apple-touch-startup-image)"[^>]*>\n/g, '');
   h = h.replace('<script src="common.js"></script>', () => inline(text(ver, 'common.js')));
   h = h.replace(/<script src="([\w\/.-]+\.js)"><\/script>/g, (m, f) => inline(text(ver, f)));   // audit-tag, print helpers
   // Inside the preview there are no addresses to go to: the shell switches screens.

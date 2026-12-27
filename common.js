@@ -1302,3 +1302,13 @@ function searchPanel(box, id, opts) {
     if (b && opts && opts.onPick) opts.onPick(rows[Number(b.dataset.gs)]);
   });
 }
+
+// iPhone and iPad splash screens (assets/splash), for a home-screen shortcut made from any page. index.html has its own.
+if (!document.querySelector('link[rel="apple-touch-startup-image"]')) {
+  const meta = document.createElement('meta'); meta.name = 'apple-mobile-web-app-capable'; meta.content = 'yes'; document.head.appendChild(meta);
+  [[375,667,2,"p","750x1334.png"],[414,896,2,"p","828x1792.png"],[375,812,3,"p","1125x2436.png"],[390,844,3,"p","1170x2532.png"],[393,852,3,"p","1179x2556.png"],[402,874,3,"p","1206x2622.png"],[414,896,3,"p","1242x2688.png"],[428,926,3,"p","1284x2778.png"],[430,932,3,"p","1290x2796.png"],[440,956,3,"p","1320x2868.png"],[744,1133,2,"p","1488x2266.png"],[744,1133,2,"l","2266x1488.png"],[768,1024,2,"p","1536x2048.png"],[768,1024,2,"l","2048x1536.png"],[810,1080,2,"p","1620x2160.png"],[810,1080,2,"l","2160x1620.png"],[820,1180,2,"p","1640x2360.png"],[820,1180,2,"l","2360x1640.png"],[834,1194,2,"p","1668x2388.png"],[834,1194,2,"l","2388x1668.png"],[1024,1366,2,"p","2048x2732.png"],[1024,1366,2,"l","2732x2048.png"]].forEach(([w, h, r, o, file]) => {
+    const l = document.createElement('link'); l.rel = 'apple-touch-startup-image'; l.href = 'assets/splash/' + file;
+    l.media = `(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${r}) and (orientation: ${o === 'p' ? 'portrait' : 'landscape'})`;
+    document.head.appendChild(l);
+  });
+}
