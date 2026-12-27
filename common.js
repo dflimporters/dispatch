@@ -1077,6 +1077,24 @@ function eventList(evs, key) {
     <span style="float:right">${esc(e.actor_name || '')}, ${esc(stamp(e.created_at))}</span></li>`).join('')}</ul></details>`;
 }
 
+// The load list on Picking and Checker. A side column on tablets and desktops; on phones it sits behind a
+// drop-down button that shows the load you are on. `current` is that load's row content, `rows` the whole list.
+function loadListHtml(current, rows, count) {
+  return `<div class="railbox ${D.railOpen ? 'open' : ''}">
+    <button class="rl railtog" aria-expanded="${!!D.railOpen}" aria-label="Choose a load">${current}<span class="more">${plural(count, 'load')}${ICON.chev}</span></button>
+    <nav class="rail" aria-label="Loads">${rows}</nav></div>`;
+}
+// Capture phase, so the page's own click handler redraws with the list already closed.
+document.addEventListener('click', e => {
+  const box = document.querySelector('.railbox');
+  if (!box || !e.target.closest) return;
+  D.railOpen = e.target.closest('.railtog') ? !D.railOpen : !!D.railOpen && !e.target.closest('.rail [data-open]') && !!e.target.closest('.railbox');
+  box.classList.toggle('open', D.railOpen);
+  box.querySelector('.railtog').setAttribute('aria-expanded', D.railOpen);
+}, true);
+// Shipping zones of a load, for its row in the list.
+function zoneLine(l) { return `<span class="zn">${l.zones.length ? esc(l.zones.join(', ')) : 'No zone'}</span>`; }
+
 // Item sort shared by Picking and Checker: by item ID or A-Z by description. One button flips it, and the choice is kept per tablet.
 function sortMode() { try { return localStorage.getItem('dispatch-sort') === 'name' ? 'name' : 'id'; } catch (e) { return 'id'; } }
 function toggleSort() { const m = sortMode() === 'id' ? 'name' : 'id'; try { localStorage.setItem('dispatch-sort', m); } catch (e) {} return m; }

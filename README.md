@@ -221,5 +221,5 @@ Serve the folder locally (`npx http-server . -p 3000 -c-1`, or the `dispatch` en
 The menu is one list (`MENU` in `common.js`): add a new page there. It is a side column on screens 1280px and wider
 and slides out on tablets and phones.
 
-`node preview/build.js` writes `preview/out/preview.html`: the Home, Coordinator and Picking screens with made-up data
+`node preview/build.js` writes `preview/out/preview.html`: the Home, Coordinator, Picking and Checker screens with made-up data
 (`preview/fake.js`, no database or sign-in), switchable by screen size, role, light / dark, and new vs `origin/main`.

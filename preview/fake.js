@@ -65,7 +65,7 @@
   load(5, 'PM', 'partial', 'DEMO TRK C', [2, 4], { pickup_at: at(260) });
   [0, 1, 3, 4, 6, 7, 8, 9, 10, 11, 5, 2].forEach((c, i) => ship(200 + i, c, i % 5 === 4 ? { created_on: today + 'T11:00:00-05:00' } : {}));
 
-  const pickLines = [], pickDone = [], staged = [];
+  const pickLines = [], pickDone = [], staged = [], checks = [];
   function pickRows(id) {
     const m = new Map();
     loadShips.filter(x => x.load_id === id).forEach(x => lines.filter(l => l.shipment_nbr === x.shipment_nbr).forEach(l => {
@@ -116,12 +116,16 @@
     dispatch_audit_active: () => [],
     dispatch_pick_bundle: a => ({
       picks: pickLines.filter(x => a.p_load_ids.includes(x.load_id)).map(({ ships, cust, ...r }) => ({ ...r })),
-      done: pickDone, staged, gone: [],
+      done: pickDone, staged, gone: [], items: checks.filter(x => a.p_load_ids.includes(x.load_id)).map(x => ({ ...x })),
       customers: pickLines.filter(x => a.p_load_ids.includes(x.load_id)).map(x => ({ load_id: x.load_id, inventory_id: x.inventory_id, list: [...x.cust].map(([name, qty]) => ({ name, qty })) })),
     }),
     dispatch_pick_set: a => { const r = pickLines.find(x => x.load_id === a.p_load_id && x.inventory_id === a.p_inventory_id); if (r) { r.picked_qty = a.p_picked; r.picker_name = 'Sam Sample'; r.picked_at = nowIso(); } },
     dispatch_pick_area_done: a => { const i = pickDone.findIndex(d => d.load_id === a.p_load_id && d.area === a.p_area); if (i >= 0) pickDone.splice(i, 1); if (a.p_done) pickDone.push({ load_id: a.p_load_id, area: a.p_area }); },
     dispatch_stage_area: a => { const i = staged.findIndex(d => d.load_id === a.p_load_id && d.area === a.p_area); if (i >= 0) staged.splice(i, 1); if (a.p_staged) staged.push({ load_id: a.p_load_id, area: a.p_area }); },
+    dispatch_check_item: a => { const i = checks.findIndex(x => x.load_id === a.p_load_id && x.inventory_id === a.p_inventory_id); const was = i >= 0 ? checks.splice(i, 1)[0] : {}; if (a.p_qty != null) checks.push({ ...was, load_id: a.p_load_id, inventory_id: a.p_inventory_id, checked_qty: a.p_qty, confirmed: a.p_confirmed, checker_name: a.p_checker || 'Sam Sample', checked_at: nowIso() }); },
+    dispatch_check_sub: a => { const c = checks.find(x => x.load_id === a.p_load_id && x.inventory_id === a.p_inventory_id); if (c) Object.assign(c, { sub_needed: a.p_needed, sub_note: a.p_note }); },
+    dispatch_check_finish: a => { byId(a.p_load_id).checker_done_at = nowIso(); },
+    dispatch_check_reopen: a => { byId(a.p_load_id).checker_done_at = null; },
     dispatch_create_load: a => { const id = Math.max(...loads.map(l => l.id)) + 1; loads.push({ id, env: 'live', load_nbr: `L-${ddmm}-${a.p_wave}-${pad(nextSeq)}`, load_date: a.p_date, wave: a.p_wave, seq: nextSeq++, status: 'draft', truck_type: a.p_truck_type, created_at: nowIso(), updated_at: nowIso() }); a.p_shipments.forEach(n => loadShips.push({ load_id: id, shipment_nbr: n, env: 'live' })); return id; },
     dispatch_move_shipments: a => { a.p_shipments.forEach(n => { const i = loadShips.findIndex(x => x.shipment_nbr === n); if (i >= 0) loadShips.splice(i, 1); if (a.p_to) loadShips.push({ load_id: a.p_to, shipment_nbr: n, env: 'live' }); }); },
     dispatch_delete_load: a => { for (let i = loadShips.length - 1; i >= 0; i--) if (loadShips[i].load_id === a.p_id) loadShips.splice(i, 1); loads.splice(loads.findIndex(l => l.id === a.p_id), 1); },

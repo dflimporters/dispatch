@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>LMS screen preview</title>
-<meta name="claude:search" content="Clickable preview of restyled logistics screens: menu, coordinator and picking, filled with made-up data. Switch screen size, role, light or dark, and compare the new look with the old one.">
+<meta name="claude:search" content="Clickable preview of restyled logistics screens: menu, coordinator, picking and checker, filled with made-up data. Switch screen size, role, light or dark, and compare the new look with the old one.">
 <style>
   * { box-sizing:border-box; margin:0; padding:0; }
   html, body { height:100%; }
@@ -22,16 +22,16 @@
 <body>
 <header>
   <label><span>Look</span><select id="ver"><option value="new">New look</option><option value="old">Today's look</option></select></label>
-  <label><span>Screen</span><select id="page"><option value="batcher.html">Coordinator</option><option value="picking.html">Picking</option><option value="index.html">Home</option></select></label>
+  <label><span>Screen</span><select id="page"><option value="batcher.html">Coordinator</option><option value="picking.html">Picking</option><option value="checker.html">Checker</option><option value="index.html">Home</option></select></label>
   <label><span>Size</span><select id="size"><option value="">This device</option><option value="390x844">Phone</option><option value="820x1180">Tablet upright</option><option value="1180x820">Tablet sideways</option><option value="1440x900">Desktop</option></select></label>
-  <label><span>Signed in as</span><select id="role"><option value="all">All roles</option><option value="batcher">Coordinator</option><option value="picker">Picker</option><option value="supervisor">Supervisor</option></select></label>
+  <label><span>Signed in as</span><select id="role"><option value="all">All roles</option><option value="batcher">Coordinator</option><option value="picker">Picker</option><option value="checker">Checker</option><option value="supervisor">Supervisor</option></select></label>
   <label><span>Theme</span><select id="theme"><option value="light">Light</option><option value="dark">Dark</option></select></label>
   <span class="note">Made-up data. Nothing is saved.</span>
 </header>
 <main id="main"><div class="stage" id="stage"><iframe id="frame" title="Screen preview"></iframe></div></main>
 <script>
 const PAGES = /*PAGES*/null;
-const ROLES = { all: ['batcher', 'clerk', 'picker', 'checker', 'supervisor'], batcher: ['batcher'], picker: ['picker'], supervisor: ['supervisor'] };
+const ROLES = { all: ['batcher', 'clerk', 'picker', 'checker', 'supervisor'], batcher: ['batcher'], picker: ['picker'], checker: ['checker'], supervisor: ['supervisor'] };
 const $ = id => document.getElementById(id);
 
 function fit() {
@@ -69,8 +69,8 @@ addEventListener('message', e => {
   else $('frame').contentWindow.toast && $('frame').contentWindow.toast("That screen isn't in this preview yet");
 });
 $('ver').onchange = show;
-$('page').onchange = () => { const r = $('page').value === 'picking.html' ? 'picker' : $('page').value === 'batcher.html' ? 'batcher' : null; if (r && !ROLES[$('role').value].includes(r)) $('role').value = r; show(); };
-$('role').onchange = () => { const r = $('role').value; if (r === 'picker') $('page').value = 'picking.html'; else if (r === 'batcher') $('page').value = 'batcher.html'; else if (r === 'supervisor') $('page').value = 'index.html'; show(); };
+$('page').onchange = () => { const r = { 'picking.html': 'picker', 'checker.html': 'checker', 'batcher.html': 'batcher' }[$('page').value]; if (r && !ROLES[$('role').value].includes(r)) $('role').value = r; show(); };
+$('role').onchange = () => { const r = $('role').value; if (r === 'picker') $('page').value = 'picking.html'; else if (r === 'checker') $('page').value = 'checker.html'; else if (r === 'batcher') $('page').value = 'batcher.html'; else if (r === 'supervisor') $('page').value = 'index.html'; show(); };
 $('theme').onchange = show;
 $('size').onchange = fit;
 addEventListener('resize', fit);
