@@ -508,5 +508,5 @@ window.addEventListener('beforeunload', e => { if (S.queue.length || S.photos.le
   if (new URLSearchParams(location.search).get('code') && !S.queue.length) S.token = null;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   render(); sync();
-  setInterval(() => { if (!document.hidden) sync(); }, 15000);
+  setInterval(() => { if (!document.hidden) sync(); }, 5000);
 })();

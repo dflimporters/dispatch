@@ -28,7 +28,7 @@ async function start() {
   drawChrome({ title: 'Stock count', nav: [], name: me.name || session.user.email, roles: me.roles });
   $('app').innerHTML = '<div id="main">' + skeleton(3) + '</div>';
   try { await loadEvents(); await refresh(true); } catch (e) { $('main').innerHTML = errBox(e, "Couldn't load the count"); return; }
-  setInterval(() => { if (!document.hidden) refresh(); }, 15000);
+  setInterval(() => { if (!document.hidden) refresh(); }, 5000);
   setInterval(() => { if (X.backup && X.st && Date.now() - X.lastBackup > 3600e3) exportFull(true).catch(() => {}); }, 60000);
   X.lastBackup = Date.now();
 }
@@ -41,6 +41,8 @@ async function loadEvents() {
 async function refresh(force) {
   if (!X.ev) { render(); return; }
   if (!force && (X.busy || $('dlg').open || (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)))) return;
+  if (!force && X.loading) return;
+  X.loading = true;
   try {
     const st = await rpc('sc_desk_state', { p_event: X.ev });
     if (!X.items || X.itemsFor !== X.ev + '|' + st.event.snapshot_at) {
@@ -49,8 +51,13 @@ async function refresh(force) {
       X.itemsFor = X.ev + '|' + st.event.snapshot_at;
     }
     const checked = await rpc('sc_checked_items', { p_event: X.ev });
-    X.checked = new Set(checked); X.st = st; prepare(); render();
+    X.checked = new Set(checked); X.st = st; prepare();
+    // A tablet's "last seen" moves on every check-in; compare it to the minute.
+    const sig = JSON.stringify([X.ev, { ...st, devices: st.devices.map(d => ({ ...d, last_seen: String(d.last_seen).slice(0, 16) })) }, checked]);
+    if (force || sig !== X.sig) { X.sig = sig; render(); }
+    else { const u = $('updated'); if (u) u.textContent = updatedText(); }
   } catch (e) { if (force) throw e; toast(errMsg(e), true); }
+  finally { X.loading = false; }
 }
 // Indexes used by every tab.
 function prepare() {
@@ -146,12 +153,13 @@ function attention() {
 }
 
 // ---------------------------------------------------------------- render
+const updatedText = () => 'Updated ' + new Date().toLocaleTimeString('en-GB');
 const kindPill = k => k === 'live' ? '<span class="pill bad">LIVE COUNT</span>' : '<span class="pill warn">REHEARSAL</span>';
 const aisleName = a => !a || a === 'Other' ? 'Other' : a === 'LO' ? 'Lower racks' : a === 'UP' ? 'Upper racks' : 'Aisle ' + a;
 function render() {
   const m = $('main');
   const picker = `<div class="bar2"><select class="inline" id="evsel" ${X.events.length ? '' : 'hidden'}>${X.events.map(e => `<option value="${e.id}" ${e.id === X.ev ? 'selected' : ''}>${e.kind === 'live' ? 'LIVE' : 'REHEARSAL'} · ${esc(e.name)}${e.closed ? ' (closed)' : ''}</option>`).join('')}</select>
-    ${X.ev ? kindPill((X.events.find(e => e.id === X.ev) || {}).kind) : ''}${X.admin ? '<button class="btn small" data-a="newevent">New count</button>' : ''}<span class="grow"></span><span class="muted">Updated ${new Date().toLocaleTimeString('en-GB')}</span><button class="btn small" data-a="refresh">Refresh</button></div>`;
+    ${X.ev ? kindPill((X.events.find(e => e.id === X.ev) || {}).kind) : ''}${X.admin ? '<button class="btn small" data-a="newevent">New count</button>' : ''}<span class="grow"></span><span class="muted" id="updated">${updatedText()}</span><button class="btn small" data-a="refresh">Refresh</button></div>`;
   if (!X.ev) { m.innerHTML = picker + emptyState('No count set up yet', 'Create one to start.'); bind(); return; }
   if (!X.st) return;
   const att = attention(), unk = X.st.unknowns.filter(u => u.status === 'open').length;
