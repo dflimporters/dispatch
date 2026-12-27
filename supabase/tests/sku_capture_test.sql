@@ -18,7 +18,7 @@ do $$ declare c jsonb := sku_catalog(); i jsonb; begin
   select x into i from jsonb_array_elements(c) x where x->>'id' = '1001';
   assert jsonb_array_length(c) = 2, 'inactive item with no stock is left out';
   assert (i->'m'->>'cube')::numeric = 2, 'newest measurement wins';
-  assert (i->>'old')::numeric = 2 and (i->>'ash')::numeric = 4 and (i->>'key')::boolean, 'item details';
+  assert (i->>'ash')::numeric = 4 and (i->>'key')::boolean, 'item details';
   assert jsonb_array_length(i->'codes') = 1, 'one barcode';
   assert jsonb_array_length(sku_history('1001')) = 2, 'history kept, resend not doubled';
   perform sku_remove_barcode(((i->'codes'->0)->>'id')::bigint);

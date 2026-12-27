@@ -1,7 +1,7 @@
 -- SKU capture (measure.html): case barcodes and case dimensions in inches.
 --
 -- Additive only: two new tables and five new functions. Nothing existing changes, nothing is written
--- to Acumatica, and the item volume used by load building is NOT replaced.
+-- to Acumatica. The old item volume (tissue-case "pieces") is not read or changed.
 --   Barcodes: anyone with a dispatch role. Removing one, and measurements: supervisor / manager / admin.
 --   Every measurement is kept; the newest (by measured_at) is the current one.
 --
@@ -57,10 +57,6 @@ begin
         from stock_items_raw s
        where s.inventory_id is not null
        group by s.inventory_id
-    ), vols as (
-      select distinct on (inventory_id) inventory_id, volume
-        from so_ordered_items where volume > 0
-       order by inventory_id, order_date desc nulls last
     ), m as (
       select distinct on (inventory_id) inventory_id, length_in, width_in, height_in, cube_ft3, measured_name, measured_at
         from sku_measurements
@@ -71,13 +67,12 @@ begin
     )
     select coalesce(jsonb_agg(jsonb_build_object(
              'id', i.inventory_id, 'desc', coalesce(i.description, ''), 'key', coalesce(i.key_item, false),
-             'ash', i.on_hand_ash, 'old', v.volume,
+             'ash', i.on_hand_ash,
              'm', case when m.inventory_id is null then null else jsonb_build_object(
                     'l', m.length_in, 'w', m.width_in, 'h', m.height_in, 'cube', m.cube_ft3,
                     'by', m.measured_name, 'at', m.measured_at) end,
              'codes', coalesce(b.codes, '[]'::jsonb))), '[]'::jsonb)
       from items i
-      left join vols v on v.inventory_id = i.inventory_id
       left join m on m.inventory_id = i.inventory_id
       left join b on b.inventory_id = i.inventory_id
      where i.active or i.on_hand > 0 or m.inventory_id is not null or b.inventory_id is not null

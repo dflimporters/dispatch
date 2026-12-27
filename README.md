@@ -19,7 +19,7 @@ portal's pull-request flow. Both use the same Supabase project (`hzagwndglwhceps
 
 | `admin.html` | **Admin**: users and roles (invite, edit, remove), audit log, load lookup, sync health with run-now. Backed by `admin_*` functions that check the caller has the `admin` role (migration `20261027130000_admin_core.sql`); changes are written to `audit_log`. | Microsoft, `admin` role |
 
-| `measure.html` | **SKU capture**: case barcodes and case dimensions (inches → cubic feet), key items first, phone / tablet first; saves queue on the device if the signal drops. Does not replace the volume used by loads or write to Acumatica. Migration `20261228090000_sku_capture.sql`. | Microsoft, any dispatch role; measurements `supervisor` / `manager` / `admin` |
+| `measure.html` | **SKU capture**: case barcodes and case dimensions (inches → cubic feet), key items first, phone / tablet first; saves queue on the device if the signal drops. Separate from the old "Volume" used by loads; writes nothing to Acumatica. Migration `20261228090000_sku_capture.sql`. | Microsoft, any dispatch role; measurements `supervisor` / `manager` / `admin` |
 
 | `build.html` | **Build progress** (warehouse racking project): progress per item (count, checklist or percent; add your own), the 3D model, and the plans PDF with download / print. For the project manager and admins. | Microsoft, `projects` or `admin` role |
 | `build-dashboard.html` | **Build dashboard**: a miniature 3D model of the fit-out building that fills in as items are built, plus progress, milestones and deadlines. `?k=TOKEN` is the read-only share link for management (no sign-in). | Microsoft, `projects` / `projects_team` / `admin`; or a share link |

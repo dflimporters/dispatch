@@ -12,7 +12,8 @@
 
   Scan with a Bluetooth scanner (types into the scan box) or the camera, or search by code or name. Key items
   (Acumatica key item = Yes) come first. Anyone with a dispatch role records barcodes; supervisors, managers and
-  admins record measurements. Nothing here writes to Acumatica or replaces the volume used by load building.
+  admins record measurements. Nothing here writes to Acumatica. It has nothing to do with the old "Volume" used by
+  load building (tissue-case pieces, to be retired in 2027).
 
   Saves go into a queue on the device first and are sent in order, so a dropped signal loses nothing while the page
   stays open (or is reopened on the same device once online). Tables and functions: *_sku_capture.sql.
@@ -151,13 +152,8 @@
   const cube = (l, w, h) => l * w * h / 1728;
   const ft3 = n => Number(n).toFixed(2) + ' ft³';
   const inches = n => String(Math.round(Number(n) * 1000) / 1000);
-  // "12", "12.5", "12 1/2", "12-1/2" or "3/4". NaN if it isn't one of those.
-  function parseIn(s) {
-    const m = String(s).trim().match(/^(?:(\d+(?:\.\d+)?|\.\d+)|(?:(\d+)[\s-]+)?(\d+)\s*\/\s*(\d+))$/);
-    if (!m) return NaN;
-    if (m[1] != null) return Number(m[1]);
-    return Number(m[4]) ? Number(m[2] || 0) + Number(m[3]) / Number(m[4]) : NaN;
-  }
+  // Inches as a plain decimal, such as 12 or 20.5. NaN for anything else.
+  const parseIn = s => /^(\d+(\.\d*)?|\.\d+)$/.test(String(s).trim()) ? Number(s) : NaN;
   const hasCase = it => it.codes.some(c => c.kind === 'case');
   const current = () => S.items.find(x => x.id === S.open);
 
@@ -221,18 +217,16 @@
       <div class="panel"><h3>Case size</h3>
         ${it.m ? `<div class="muted" style="margin-bottom:10px">Now: <b>${inches(it.m.l)} × ${inches(it.m.w)} × ${inches(it.m.h)} in</b> (${ft3(it.m.cube)}) by ${esc(it.m.by || '')}, ${esc(enteredAt(it.m.at))}</div>` : ''}
         ${S.canMeasure ? `<div class="dims">${dim('l', 'Length')}${dim('w', 'Width')}${dim('h', 'Height')}</div>
-          <div class="fracs">${[['¼', '1/4'], ['½', '1/2'], ['¾', '3/4']].map(([t, f]) => `<button class="btn" data-act="frac" data-f="${f}">${t}</button>`).join('')}</div>
           <div class="cube" id="cube"></div>
           <button class="btn primary big" data-act="save">${it.m ? 'Save new measurement' : 'Save measurement'}</button>`
           : '<div class="muted">A supervisor, manager or admin records the measurements.</div>'}
-        ${it.old ? `<div class="muted" style="margin-top:10px">Volume on file (still used for loads): ${esc(String(Number(it.old)))}</div>` : ''}
         ${it.m ? `<button class="btn small" data-act="history" style="margin-top:10px">Earlier measurements</button>` : ''}
         ${S.hist ? `<div class="hist">${S.hist.map(h => `${inches(h.l)} × ${inches(h.w)} × ${inches(h.h)} in · ${ft3(h.cube)} · ${esc(h.by || '')} · ${esc(enteredAt(h.at))}`).join('<br>') || 'None sent yet.'}</div>` : ''}</div>`;
   }
   function paintCube() {
     const el = document.getElementById('cube'); if (!el) return;
     const [l, w, h] = ['l', 'w', 'h'].map(k => parseIn(S.draft[k]));
-    el.innerHTML = l > 0 && w > 0 && h > 0 ? `<b>${ft3(cube(l, w, h))}</b><span class="muted">cube per case</span>` : '<span class="muted">Fill in all three sides. 12 1/2 and 12.5 both work.</span>';
+    el.innerHTML = l > 0 && w > 0 && h > 0 ? `<b>${ft3(cube(l, w, h))}</b><span class="muted">cube per case</span>` : '<span class="muted">Fill in all three sides, in inches, such as 20.5.</span>';
   }
 
   // ---- actions ----------------------------------------------------------
@@ -274,7 +268,6 @@
     const [l, w, h] = sides.map(n => Math.round(n * 1000) / 1000);
     const c = cube(l, w, h), odd = [];
     if (sides.some(n => n < 1 || n > 60)) odd.push('A side is under 1 in or over 60 in.');
-    if (it.old > 0 && (c / it.old > 2 || c / it.old < 0.5)) odd.push(`The cube is ${ft3(c)} but the volume on file is ${Number(it.old)}.`);
     if (odd.length && !confirm(odd.join('\n') + '\n\nSave anyway?')) return;
     if (!enqueue('sku_save_measurement', { p_id: crypto.randomUUID(), p_inventory_id: it.id, p_length: l, p_width: w, p_height: h, p_measured_at: new Date().toISOString() })) return;
     // The scan that opened this item was the product code: keep it as the case barcode too.
@@ -331,8 +324,6 @@
 
   // ---- events -----------------------------------------------------------
   const app = document.getElementById('app');
-  let lastDim = null;
-  app.addEventListener('focusin', e => { if (e.target.dataset.dim) lastDim = e.target.dataset.dim; });
   app.addEventListener('input', e => {
     const t = e.target;
     if (t.dataset.dim) { S.draft[t.dataset.dim] = t.value; paintCube(); }
@@ -354,8 +345,6 @@
     const box = document.getElementById('scan');
     if (box && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && (document.activeElement === document.body || !document.activeElement)) { box.value = ''; box.focus(); }
   });
-  // Keep the keyboard up (and the field focused) when a fraction button is tapped.
-  app.addEventListener('pointerdown', e => { if (e.target.closest('[data-act="frac"]')) e.preventDefault(); });
   app.addEventListener('click', async e => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const a = b.dataset.act;
@@ -369,13 +358,6 @@
     else if (a === 'keyonly') { S.keyOnly = !S.keyOnly; paintView(); }
     else if (a === 'unlink') { S.linking = ''; paintView(); }
     else if (a === 'drop') { writeQ(readQ().filter(x => x.qid !== b.dataset.qid)); paintQueue(); }
-    else if (a === 'frac') {
-      if (!lastDim) { toast('Tap a side first'); return; }
-      const whole = (S.draft[lastDim].trim().match(/^\d+/) || [''])[0];
-      S.draft[lastDim] = (whole ? whole + ' ' : '') + b.dataset.f;
-      app.querySelector(`[data-dim="${lastDim}"]`).value = S.draft[lastDim];
-      paintCube();
-    }
     else if (a === 'addcode') { if (addCode(b.dataset.kind, document.getElementById('bc-' + b.dataset.kind).value)) { S.scanned = ''; paintView(); } }
     else if (a === 'sameid') { if (addCode('case', S.open)) paintView(); }
     else if (a === 'remove') {
