@@ -22,7 +22,7 @@
 <body>
 <header>
   <label><span>Look</span><select id="ver"><option value="new">New look</option><option value="old">Today's look</option></select></label>
-  <label><span>Screen</span><select id="page"><option value="index.html">Home</option><option value="batcher.html">Coordinator</option><option value="salesorders.html">Sales Orders</option><option value="transfers.html">Transfers</option><option value="picking.html">Picking</option><option value="checker.html">Checker</option><option value="tower.html">Control Tower</option><option value="loadsheet.html">Load sheets</option><option value="security.html">Security check</option><option value="contacts.html">Contacts</option><option value="returns.html">Returns</option><option value="invoicing.html">Invoicing</option><option value="dashboard.html">Dashboard</option><option value="exceptions.html">Exceptions</option><option value="admin.html">Admin</option></select></label>
+  <label><span>Screen</span><select id="page"><option value="index.html">Home</option><option value="batcher.html">Coordinator</option><option value="salesorders.html">Sales Orders</option><option value="transfers.html">Transfers</option><option value="picking.html">Picking</option><option value="checker.html">Checker</option><option value="measure.html">SKU capture</option><option value="tower.html">Control Tower</option><option value="loadsheet.html">Load sheets</option><option value="security.html">Security check</option><option value="contacts.html">Contacts</option><option value="returns.html">Returns</option><option value="invoicing.html">Invoicing</option><option value="dashboard.html">Dashboard</option><option value="exceptions.html">Exceptions</option><option value="admin.html">Admin</option></select></label>
   <label><span>Size</span><select id="size"><option value="">This device</option><option value="390x844">Phone</option><option value="820x1180">Tablet upright</option><option value="1180x820">Tablet sideways</option><option value="1440x900">Desktop</option></select></label>
   <label><span>Signed in as</span><select id="role"><option value="all">All roles</option><option value="batcher">Coordinator</option><option value="picker">Picker</option><option value="checker">Checker</option><option value="supervisor">Supervisor</option></select></label>
   <label><span>Theme</span><select id="theme"><option value="light">Light</option><option value="dark">Dark</option></select></label>
@@ -43,7 +43,7 @@ function fit() {
 }
 // Runs inside the screen before its own scripts: who is signed in, the theme, and links that switch screens.
 function prelude(cfg) {
-  window.PREVIEW = { roles: cfg.roles, go: href => parent.postMessage({ go: href }, '*') };
+  window.PREVIEW = { roles: cfg.roles, go: href => parent.postMessage({ go: href }, '*'), tools: true, embed: cfg.embed, toolHtml: cfg.embed ? null : href => parent.toolHtml(href, cfg) };
   const mem = { 'dispatch-theme': cfg.theme, 'dispatch-env': 'live' };
   Object.defineProperty(window, 'localStorage', { value: { getItem: k => k in mem ? mem[k] : null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: k => { delete mem[k]; } } });
   window.confirm = () => true;
@@ -57,11 +57,12 @@ function prelude(cfg) {
     window.PREVIEW.go(href);
   }, true);
 }
+const withPrelude = (html, cfg) => html.replace('<head>', () => `<head><script>(${prelude})(${JSON.stringify(cfg)})<\/script>`);
+// A tool opened in a panel inside a screen.
+function toolHtml(href, cfg) { return withPrelude(PAGES.new[href], { roles: cfg.roles, theme: cfg.theme, embed: true }); }
 function show() {
   const cfg = { roles: ROLES[$('role').value], theme: $('theme').value };
-  const html = PAGES[$('ver').value][$('page').value];
-  const pre = `<script>(${prelude})(${JSON.stringify(cfg)})<\/script>`;
-  $('frame').srcdoc = html.replace('<head>', () => '<head>' + pre);
+  $('frame').srcdoc = withPrelude(PAGES[$('ver').value][$('page').value], cfg);
   fit();
 }
 addEventListener('message', e => {

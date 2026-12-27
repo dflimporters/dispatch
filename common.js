@@ -301,10 +301,47 @@ const MENU = [
     ['exceptions.html', 'Exceptions', ['supervisor', 'manager', 'admin', 'batcher'], 'exceptions'],
     ['admin.html', 'Admin', ['admin', 'supervisor'], 'admin']]],
 ];
+// Tools: small jobs that open in a panel over whatever screen you are on, so closing it puts you straight back.
+// Add the next one to TOOLS. SKU capture (measure.html) stays off until that page is released.
+const SKU_CAPTURE_READY = false;
+const TOOLS = SKU_CAPTURE_READY || (window.PREVIEW && window.PREVIEW.tools) ? [
+  { href: 'measure.html', label: 'SKU capture', key: 'measure', hint: 'Scan case barcodes and record case sizes',
+    roles: ['batcher', 'clerk', 'picker', 'checker', 'supervisor', 'manager', 'security', 'admin', 'invoicer'] },
+] : [];
+const toolsFor = roles => TOOLS.filter(t => t.roles.some(r => (roles || []).includes(r)));
+// Inside a tool panel the page shows without its own top bar and menu.
+const EMBED = !!(window.PREVIEW && window.PREVIEW.embed) || /[?&]embed=1\b/.test(location.search);
+
+function openTool(tool) {
+  const d = document.createElement('dialog');
+  d.className = 'toolpanel';
+  d.innerHTML = `<div class="tool-h"><b>${esc(tool.label)}</b><button class="btn" type="button">Close</button></div><iframe title="${esc(tool.label)}" allow="camera"></iframe>`;
+  document.body.appendChild(d);
+  const f = d.querySelector('iframe');
+  // Removing the panel doesn't warn by itself, so check for typed but unsaved measurements first.
+  const close = async () => {
+    let typed = false;
+    try { typed = [...f.contentDocument.querySelectorAll('[data-dim]')].some(i => i.value.trim()); } catch (e) {}
+    if (typed && !await askConfirm('Close without saving these measurements?', { ok: 'Close', cancel: 'Keep measuring', danger: true })) return;
+    d.close();
+  };
+  d.querySelector('.tool-h button').onclick = close;
+  d.addEventListener('cancel', e => { e.preventDefault(); close(); });
+  d.addEventListener('close', () => d.remove());
+  f.addEventListener('load', () => { try { f.contentWindow.focus(); } catch (e) {} });   // so a Bluetooth scanner types into it
+  if (window.PREVIEW && window.PREVIEW.toolHtml) f.srcdoc = window.PREVIEW.toolHtml(tool.href);
+  else f.src = tool.href + '?embed=1';
+  d.showModal();
+}
+
 function menuFor(roles) {
-  return MENU.map(([g, items]) => [g, items.filter(([, , r]) => [].concat(r).some(x => (roles || []).includes(x)))]).filter(([, items]) => items.length);
+  const tools = toolsFor(roles);
+  // A tool's full page is in the menu too, for long sessions.
+  const all = tools.length ? MENU.map(([g, items]) => [g, g === 'Warehouse' ? items.concat(tools.map(t => [t.href, t.label, t.roles, t.key])) : items]) : MENU;
+  return all.map(([g, items]) => [g, items.filter(([, , r]) => [].concat(r).some(x => (roles || []).includes(x)))]).filter(([, items]) => items.length);
 }
 const SEARCH_ICON = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>';
+const TOOL_ICON = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0 5 5L11 20a2.1 2.1 0 0 1-3-3l8.5-8.5M14.5 6.5L17 4a4 4 0 0 0-5.5 4.5"/></svg>';
 const MENU_ICON = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
 
 // Top bar, menu and page title. Drawn into #chrome, a sibling above .page, so it spans the full width.
@@ -314,6 +351,9 @@ function drawChrome({ title, nav, name, roles, page, side }) {
   let el = document.getElementById('chrome');
   if (!el) { el = document.createElement('div'); el.id = 'chrome'; el.className = 'hdr'; document.body.insertBefore(el, document.body.firstChild); }
   document.body.classList.remove('is-gate');
+  document.body.classList.toggle('embed', EMBED);
+  if (EMBED) side = false;
+  const tools = EMBED ? [] : toolsFor(roles);
   const groups = menuFor(roles);
   const count = groups.reduce((n, [, items]) => n + items.length, 0);
   const hasSide = side !== false && count > 1;
@@ -327,7 +367,8 @@ function drawChrome({ title, nav, name, roles, page, side }) {
     <div class="lms-pin"><div class="lms-top"><div class="lms-top-in">
       <button class="hbtn menubtn" id="menubtn" aria-label="Menu" aria-expanded="false" aria-controls="lmsMenu">${MENU_ICON}</button>
       <a class="lms-brand" href="index.html" title="${LMS_NAME}"><img src="assets/dfl-logo-white.png" alt="DFL Importers"><span>${LMS_NAME}</span></a>
-      <div class="lms-who">${canSearch ? `<button class="hbtn" id="searchbtn" title="Search loads" aria-label="Search loads">${SEARCH_ICON}</button>` : ''}<button class="hbtn thm" id="thmbtn" title="Dark mode" aria-label="Toggle dark mode">${ICON.moon2}</button><button class="hbtn snd${FB.sound ? ' on' : ''}" id="sndbtn" title="Sound on pick and check" aria-label="Sound feedback" aria-pressed="${FB.sound}">${ICON.speaker}</button><div class="av" title="${esc(name)}">${esc(initials(name))}</div><div class="nm"><b>${esc(name)}</b></div><button class="btn small" id="signout">Sign out</button></div>
+      <div class="lms-who">${tools.length ? `<div class="toolwrap"><button class="hbtn toolbtn" id="toolbtn" aria-haspopup="true" aria-expanded="false">${TOOL_ICON}<span>Tools</span></button>
+        <div class="toolmenu" id="toolmenu" hidden>${tools.map((t, i) => `<button type="button" data-tool="${i}"><b>${esc(t.label)}</b><span>${esc(t.hint)}</span></button>`).join('')}</div></div>` : ''}${canSearch ? `<button class="hbtn" id="searchbtn" title="Search loads" aria-label="Search loads">${SEARCH_ICON}</button>` : ''}<button class="hbtn thm" id="thmbtn" title="Dark mode" aria-label="Toggle dark mode">${ICON.moon2}</button><button class="hbtn snd${FB.sound ? ' on' : ''}" id="sndbtn" title="Sound on pick and check" aria-label="Sound feedback" aria-pressed="${FB.sound}">${ICON.speaker}</button><div class="av" title="${esc(name)}">${esc(initials(name))}</div><div class="nm"><b>${esc(name)}</b></div><button class="btn small" id="signout">Sign out</button></div>
     </div></div>
     ${tabs}</div>
     <div class="lms-shade" id="lmsShade"></div>
@@ -362,6 +403,15 @@ function drawChrome({ title, nav, name, roles, page, side }) {
   const flipTheme = () => { const t = dark() ? 'light' : 'dark'; applyTheme(t); try { localStorage.setItem('dispatch-theme', t); } catch (e) {} };
   const flipSound = () => { setSound(!FB.sound); snd.classList.toggle('on', FB.sound); snd.setAttribute('aria-pressed', FB.sound); toast(FB.sound ? 'Sound on' : 'Sound off'); if (FB.sound) feedback('ok'); };
   document.getElementById('thmbtn').onclick = flipTheme;
+  const toolbtn = document.getElementById('toolbtn');
+  if (toolbtn) {
+    const list = document.getElementById('toolmenu');
+    const show = open => { list.hidden = !open; toolbtn.setAttribute('aria-expanded', open); };
+    toolbtn.onclick = e => { e.stopPropagation(); show(list.hidden); };
+    list.onclick = e => { const b = e.target.closest('[data-tool]'); if (b) { show(false); openTool(tools[Number(b.dataset.tool)]); } };
+    document.addEventListener('click', e => { if (!list.contains(e.target)) show(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') show(false); });
+  }
   const searchbtn = document.getElementById('searchbtn');
   if (searchbtn) searchbtn.onclick = () => openSearch(roles);
   snd.onclick = flipSound;

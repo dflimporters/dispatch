@@ -220,6 +220,8 @@ Serve the folder locally (`npx http-server . -p 3000 -c-1`, or the `dispatch` en
 
 The menu is one list (`MENU` in `common.js`): add a new page there. It is a side column on screens 1280px and wider
 and slides out on tablets and phones.
+The top bar's **Tools** button (`TOOLS` in `common.js`) opens a small job in a panel over the current screen. It is off
+on the live site until `SKU_CAPTURE_READY` is switched on, when `measure.html` is merged.
 
 `node preview/build.js` writes `preview/out/preview.html`: the Home, Coordinator, Sales Orders, Picking and Checker screens with made-up data
 (`preview/fake.js`, no database or sign-in), switchable by screen size, role, light / dark, and new vs `origin/main`.
