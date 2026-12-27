@@ -3,7 +3,7 @@
 const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, checked: new Set(), people: new Map(), varOk: new Map(), linePeople: new Map(), sort: {}, filt: {}, issue: 'attention', vsite: null, bymode: 'bay', bfilter: 'all', open: new Set(), more: 1, zsel: new Set(), showRemoved: false, tab: 'board', paper: { site: null, bay: null }, vq: '', vonly: 'all', bayFilter: '',
   baySite: null, bayText: '', sel: new Set(),
   zeros: true, backup: false, lastBackup: 0, busy: false, photoUrls: {} };
-const TABS = [['board', 'Board'], ['variance', 'Counts & variance'], ['issues', 'Issues'], ['paper', 'Paper entry'], ['setup', 'Settings'], ['finish', 'Finish']];
+const TABS = [['board', 'Board'], ['variance', 'Counts & variance'], ['issues', 'Issues'], ['paper', 'Paper Entry'], ['setup', 'Settings'], ['finish', 'Finish']];
 const ST = { not_started: 'Not started', counting: 'Counting', ready: 'Ready for count 2', recount: 'Recount', supervisor: 'Supervisor', done: 'Done', closed: 'Closed' };
 const $ = id => document.getElementById(id);
 const rpc = async (fn, args) => { const { data, error } = await sb.rpc(fn, args || {}); if (error) throw error; return data; };
@@ -16,7 +16,7 @@ const ago = iso => { if (!iso) return 'never'; const m = Math.round((Date.now() 
 async function start() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) {
-    gate(`<h2>Stock count</h2><p>Sign in with your DFL Microsoft account.</p><button class="btn primary ms" id="signin">${MS_LOGO}Sign in with Microsoft</button>`);
+    gate(`<h2>Stock Count</h2><p>Sign in with your DFL Microsoft account.</p><button class="btn primary ms" id="signin">${MS_LOGO}Sign in with Microsoft</button>`);
     $('signin').onclick = signIn; return;
   }
   const { data: me, error } = await sb.rpc('dispatch_me');
@@ -25,7 +25,7 @@ async function start() {
     gate(`<h2>No stock count access</h2><p>You're signed in as <b>${esc(session.user.email)}</b>. Ask an administrator for the Stock count role.</p><button class="btn" onclick="signOut()">Sign out</button>`); return;
   }
   D.me = me;
-  drawChrome({ title: 'Stock count', page: 'stockcount', name: me.name || session.user.email, roles: me.roles });
+  drawChrome({ title: 'Stock Count', page: 'stockcount', name: me.name || session.user.email, roles: me.roles });
   $('app').innerHTML = '<div id="main">' + skeleton(3) + '</div>';
   try { await loadEvents(); await refresh(true); } catch (e) { $('main').innerHTML = errBox(e, "Couldn't load the count"); return; }
   setInterval(() => { if (!document.hidden) refresh(); }, 5000);

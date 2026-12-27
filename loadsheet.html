@@ -509,7 +509,7 @@
   }
 
   startPage({
-    page: 'loadsheet', role: ['supervisor', 'manager', 'invoicer', 'checker'], title: 'Load sheets',
+    page: 'loadsheet', role: ['supervisor', 'manager', 'invoicer', 'checker'], title: 'Load Sheets',
     onEnvChange: () => { L.autoPrint = null; refresh(); },
     onReady: async () => {
       mountSearch({ onPick: r => showLoad(r.load_id, r.load_date) });
