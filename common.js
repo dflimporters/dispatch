@@ -324,6 +324,7 @@ async function startPage({ page, role, title, onReady, onEnvChange }) {
                  ['security.html', 'Security check', ['security', 'supervisor', 'manager'], 'security'],
                  ['contacts.html', 'Contacts', ['supervisor', 'manager'], 'contacts'],
                  ['invoicing.html', 'Invoicing', ['supervisor', 'invoicer'], 'supervisor'], ['dashboard.html', 'Dashboard', ['manager', 'supervisor'], 'dashboard'],
+                 ['measure.html', 'SKU capture', ['batcher', 'clerk', 'picker', 'checker', 'supervisor', 'manager', 'security', 'admin', 'invoicer'], 'measure'],
                  ['build.html', 'Build progress', ['projects', 'projects_team', 'admin'], 'build'],
                  ['stockcount.html', 'Stock count', ['stockcount', 'stockcount_admin'], 'stockcount'],
                  ['admin.html', 'Admin', ['admin', 'supervisor']]]

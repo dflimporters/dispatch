@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0f2044">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="robots" content="noindex, nofollow">
+<title>SKU capture — Logistics Management System</title>
+<!--
+  SKU capture: each item's case barcode and case dimensions (inches), shown as cubic feet. Phone / tablet first.
+
+  Scan with a Bluetooth scanner (types into the scan box) or the camera, or search by code or name. Key items
+  (Acumatica key item = Yes) come first. Anyone with a dispatch role records barcodes; supervisors, managers and
+  admins record measurements. Nothing here writes to Acumatica or replaces the volume used by load building.
+
+  Saves go into a queue on the device first and are sent in order, so a dropped signal loses nothing while the page
+  stays open (or is reopened on the same device once online). Tables and functions: *_sku_capture.sql.
+  There is one set of measurements: the Test / Live switch does not apply here.
+-->
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="common.css">
+<style>
+  .sc { max-width:760px; margin:0 auto; }
+  .panel { background:var(--surface); border:1px solid var(--border); border-radius:14px; box-shadow:var(--shadow); padding:16px; margin-bottom:12px; }
+  .panel h3 { font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.6px; color:var(--text-muted); margin-bottom:8px; }
+  .scanrow { display:flex; gap:8px; margin-bottom:12px; }
+  .scanrow .searchbox { flex:1; min-width:0; font-size:16px; min-height:48px; }
+  .sc .btn { min-height:44px; font-size:14px; }
+  .sc .btn.small { min-height:36px; font-size:13px; }
+  .sc .btn.big { width:100%; min-height:52px; font-size:16px; }
+  .prog { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; }
+  .prog .kpi .s { margin-top:6px; }
+  .bar { height:6px; border-radius:3px; background:var(--border); margin-top:6px; overflow:hidden; }
+  .bar i { display:block; height:100%; background:var(--ok); }
+  .filters { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
+  .filters .seg button, .filters .chip { min-height:36px; font-size:13px; }
+  .row { display:flex; width:100%; text-align:left; gap:10px; align-items:center; font:inherit; color:var(--text); background:var(--surface);
+    border:1px solid var(--border); border-radius:10px; padding:11px 12px; margin-bottom:6px; cursor:pointer; min-height:58px; }
+  .row .t { flex:1; min-width:0; }
+  .row .t b { display:block; font-size:14px; font-weight:600; overflow-wrap:anywhere; }
+  .row .t span { font-size:12px; color:var(--text-muted); }
+  .iname { font-family:'Montserrat','Inter',sans-serif; font-size:18px; font-weight:800; color:var(--navy); margin:6px 0 2px; overflow-wrap:anywhere; }
+  .dims { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; }
+  .dims label { display:flex; flex-direction:column; gap:4px; font-size:12px; font-weight:600; color:var(--text-muted); }
+  .dims input, .bcrow input { width:100%; min-width:0; font:inherit; min-height:52px; border:1px solid var(--border2); border-radius:8px; padding:8px 10px; background:var(--surface); color:var(--text); }
+  .dims input { font-size:22px; font-weight:700; text-align:center; }
+  .fracs { display:flex; gap:8px; margin:8px 0; }
+  .fracs .btn { flex:1; }
+  .cube { display:flex; align-items:baseline; gap:8px; margin:10px 0; flex-wrap:wrap; }
+  .cube b { font-family:'Montserrat','Inter',sans-serif; font-size:28px; font-weight:800; color:var(--navy); font-variant-numeric:tabular-nums; }
+  .bcrow { display:flex; gap:8px; margin-bottom:8px; flex-wrap:wrap; }
+  .bcrow input { flex:1 1 180px; font-size:16px; min-height:44px; }
+  .code { display:flex; align-items:center; gap:10px; justify-content:space-between; margin-bottom:8px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  .hist { font-size:13px; color:var(--text-muted); margin-top:8px; line-height:1.7; }
+  #cam { position:fixed; inset:0; z-index:50; background:#000; display:flex; flex-direction:column; }
+  #cam video { flex:1; min-height:0; width:100%; object-fit:contain; }
+  #cam button { margin:14px; min-height:52px; }
+</style>
+</head>
+<body>
+<div class="page" id="app"><div class="skel-wrap"><div class="skel-card"><div class="skel w40"></div><div class="skel w70"></div><div class="skel w55"></div></div></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3" integrity="sha384-dl/4LkSyQ4uEucc48NM6VDZLAjLLq9yMzZ5JLXumBq7Ld33XBof73hseOqPhO89+" crossorigin="anonymous"></script>
+<script src="common.js"></script>
+<script>
+  const MEASURE_ROLES = ['supervisor', 'manager', 'admin'];
+  const ROLES = ['batcher', 'clerk', 'picker', 'checker', 'supervisor', 'manager', 'security', 'admin', 'invoicer'];
+  const ZXING = 'https://cdn.jsdelivr.net/npm/@zxing/browser@0.2.1/umd/zxing-browser.min.js';
+  const ZXING_SRI = 'sha384-HRtzk9lZgkbSgvUyQrnfC/GxiXZgwaNyD7hC9wcXlsBpDhkS80ISl73juef2FRuf';
+  const QKEY = 'dfl-sku-queue';
+  const SHOW = 100;
+
+  const S = { items: [], tab: 'measure', keyOnly: false, q: '', open: null, scanned: '', linking: '', hist: null,
+    draft: { l: '', w: '', h: '' }, uid: '', canMeasure: false, sending: false };
+
+  // ---- the queue on this device --------------------------------------
+  const readQ = () => { try { return JSON.parse(localStorage.getItem(QKEY) || '[]'); } catch (e) { return []; } };
+  const writeQ = q => localStorage.setItem(QKEY, JSON.stringify(q));
+  const myQ = () => readQ().filter(x => x.uid === S.uid);
+
+  // Saved on the device first; only then does the screen say so.
+  function enqueue(fn, args) {
+    try { writeQ(readQ().concat({ qid: crypto.randomUUID(), uid: S.uid, fn, args })); }
+    catch (e) { toast("This device's storage is full. Not saved.", true); return false; }
+    applyOp(fn, args);
+    flush();
+    return true;
+  }
+  // Show a queued change in the list before the server has it.
+  function applyOp(fn, a) {
+    const it = S.items.find(x => x.id === a.p_inventory_id);
+    if (fn === 'sku_save_measurement' && it) {
+      it.m = { l: a.p_length, w: a.p_width, h: a.p_height, cube: cube(a.p_length, a.p_width, a.p_height), by: D.me.name || 'you', at: a.p_measured_at };
+    } else if (fn === 'sku_add_barcode' && it) {
+      if (!it.codes.some(c => same(c.code, a.p_barcode) && c.kind === a.p_kind)) it.codes.push({ id: null, code: a.p_barcode, kind: a.p_kind });
+    } else if (fn === 'sku_remove_barcode') {
+      S.items.forEach(x => { x.codes = x.codes.filter(c => c.id !== a.p_id); });
+    }
+  }
+  // Sends in order. A dropped signal or busy server waits and retries; a refusal is kept and shown.
+  async function flush() {
+    if (S.sending) return;
+    S.sending = true;
+    let refused = false;
+    for (;;) {
+      const op = myQ().find(x => !x.failed);
+      if (!op) break;
+      let res;
+      try { res = await sb.rpc(op.fn, op.args); } catch (e) { res = { error: e, status: 0 }; }
+      if (res.error && (!res.status || res.status >= 500 || [401, 408, 429].includes(res.status))) break;
+      const q = readQ();
+      if (res.error) { refused = true; q.forEach(x => { if (x.qid === op.qid) x.failed = errMsg(res.error); }); writeQ(q); toast(errMsg(res.error), true); }
+      else { writeQ(q.filter(x => x.qid !== op.qid)); flashSaved(); }
+    }
+    S.sending = false;
+    paintQueue();
+    if (refused) refresh();   // the list showed a change the server turned down
+  }
+  function paintQueue() {
+    const el = document.getElementById('queue'); if (!el) return;
+    const q = myQ(), waiting = q.filter(x => !x.failed), failed = q.filter(x => x.failed);
+    el.innerHTML = (waiting.length ? `<div class="warnbox">${plural(waiting.length, 'save')} waiting on this device. They send by themselves when the signal is back.</div>` : '') +
+      failed.map(x => `<div class="warnbox"><b>Not saved:</b> item ${esc(x.args.p_inventory_id || '')} ${esc(x.args.p_barcode || '')}. ${esc(x.failed)}
+        <button class="btn small" data-act="drop" data-qid="${x.qid}">Dismiss</button></div>`).join('');
+  }
+
+  // ---- data ----------------------------------------------------------
+  async function refresh() {
+    const key = 'dfl-sku-cache';
+    const { data, error } = await sb.rpc('sku_catalog');
+    if (error) {
+      let cached = null;
+      try { cached = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
+      if (!S.items.length) {
+        if (!cached) { document.getElementById('main').innerHTML = errBox(error, "Couldn't load the item list"); return; }
+        S.items = cached;
+        myQ().filter(x => !x.failed).forEach(x => applyOp(x.fn, x.args));
+      }
+    } else {
+      S.items = data || [];
+      try { localStorage.setItem(key, JSON.stringify(S.items)); } catch (e) {}
+      myQ().filter(x => !x.failed).forEach(x => applyOp(x.fn, x.args));
+      markFresh();
+    }
+    if (!document.getElementById('scan')) shell();
+    paintProgress(); paintQueue();
+    if (!S.open) paintView();
+  }
+
+  // ---- small helpers --------------------------------------------------
+  const same = (a, b) => String(a).trim().toUpperCase() === String(b).trim().toUpperCase();
+  const cube = (l, w, h) => l * w * h / 1728;
+  const ft3 = n => Number(n).toFixed(2) + ' ft³';
+  const inches = n => String(Math.round(Number(n) * 1000) / 1000);
+  // "12", "12.5", "12 1/2", "12-1/2" or "3/4". NaN if it isn't one of those.
+  function parseIn(s) {
+    const m = String(s).trim().match(/^(?:(\d+(?:\.\d+)?|\.\d+)|(?:(\d+)[\s-]+)?(\d+)\s*\/\s*(\d+))$/);
+    if (!m) return NaN;
+    if (m[1] != null) return Number(m[1]);
+    return Number(m[4]) ? Number(m[2] || 0) + Number(m[3]) / Number(m[4]) : NaN;
+  }
+  const hasCase = it => it.codes.some(c => c.kind === 'case');
+  const current = () => S.items.find(x => x.id === S.open);
+
+  // ---- screen ----------------------------------------------------------
+  function shell() {
+    document.getElementById('main').innerHTML = `<div class="sc">
+      <div id="queue"></div>
+      <div class="scanrow"><input class="searchbox" id="scan" placeholder="Scan a case, or type a code or name" autocomplete="off" enterkeyhint="search" aria-label="Scan or search">
+        <button class="btn primary" data-act="camera" data-for="scan">Camera</button></div>
+      <div id="view"></div></div>`;
+  }
+  function paintProgress() {
+    const el = document.getElementById('prog'); if (!el) return;
+    const box = (label, list) => {
+      const n = list.filter(x => x.m).length, b = list.filter(hasCase).length;
+      return `<div class="kpi"><div class="l">${label} measured</div><div class="v">${n} <span class="muted">of ${list.length}</span></div>
+        <div class="bar"><i style="width:${list.length ? 100 * n / list.length : 0}%"></i></div><div class="s">${b} with a case barcode</div></div>`;
+    };
+    el.innerHTML = box('Key items', S.items.filter(x => x.key)) + box('All items', S.items);
+  }
+  function listRows() {
+    const q = S.q.trim().toUpperCase();
+    // A search looks through everything; the tabs only apply when not searching.
+    let list = S.items.filter(x => q ? (x.id.toUpperCase().includes(q) || x.desc.toUpperCase().includes(q))
+      : S.tab === 'measure' ? !x.m : S.tab === 'barcode' ? !hasCase(x) : !!x.m);
+    if (S.keyOnly) list = list.filter(x => x.key);
+    if (!q && S.tab === 'done') list.sort((a, b) => String(b.m.at).localeCompare(String(a.m.at)));
+    else list.sort((a, b) => (b.key - a.key) || ((b.ash > 0) - (a.ash > 0)) || a.desc.localeCompare(b.desc));
+    if (!list.length) return `<div class="empty">${q ? 'Nothing matches.' : 'Nothing left here.'}</div>`;
+    return list.slice(0, SHOW).map(x => `<button class="row" data-act="open" data-id="${esc(x.id)}">
+        <span class="t"><b>${esc(x.desc)}</b><span>${esc(x.id)}${x.ash > 0 ? ' · ' + fmt(x.ash) + ' at Ashenheim' : ''}${x.m ? ` · ${inches(x.m.l)} × ${inches(x.m.w)} × ${inches(x.m.h)} in` : ''}</span></span>
+        ${x.key ? '<span class="pill warn">Key</span>' : ''}${x.m ? `<span class="pill ok">${ft3(x.m.cube)}</span>` : ''}</button>`).join('') +
+      (list.length > SHOW ? `<div class="muted" style="text-align:center;padding:8px">Showing ${SHOW} of ${fmt(list.length)}. Search to find the rest.</div>` : '');
+  }
+  function paintView() {
+    const v = document.getElementById('view'); if (!v) return;
+    if (S.open) { v.innerHTML = itemHtml(); paintCube(); return; }
+    const tab = (k, t) => `<button data-act="tab" data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${t}</button>`;
+    v.innerHTML = (S.linking ? `<div class="warnbox">Barcode <b>${esc(S.linking)}</b> isn't on any item yet. Search for the item and tap it to link them.
+        <button class="btn small" data-act="unlink">Cancel</button></div>` : '') +
+      `<div class="prog" id="prog"></div>
+      <div class="filters"><div class="seg">${tab('measure', 'To measure')}${tab('barcode', 'No barcode')}${tab('done', 'Measured')}</div>
+        <button class="chip ${S.keyOnly ? 'on' : ''}" data-act="keyonly">Key items only</button></div>
+      <div id="rows">${listRows()}</div>`;
+    paintProgress();
+  }
+  function itemHtml() {
+    const it = current();
+    if (!it) return '<div class="empty">That item is no longer in the list.</div><button class="btn big" data-act="back">Back to the list</button>';
+    const dim = (k, t) => `<label>${t} (in)<input data-dim="${k}" value="${esc(S.draft[k])}" inputmode="decimal" autocomplete="off"></label>`;
+    const codes = it.codes.map(c => `<div class="code"><span><span class="tag">${c.kind === 'case' ? 'CASE' : 'UNIT'}</span> <b>${esc(c.code)}</b></span>
+      ${c.id && S.canMeasure ? `<button class="btn small danger" data-act="remove" data-code="${c.id}">Remove</button>` : ''}</div>`).join('');
+    const add = (kind, label, value) => `<div class="bcrow"><input id="bc-${kind}" value="${esc(value)}" placeholder="${label}" autocomplete="off" aria-label="${label}">
+      <button class="btn" data-act="camera" data-for="bc-${kind}">Camera</button><button class="btn primary" data-act="addcode" data-kind="${kind}">Save</button></div>`;
+    return `<button class="btn small" data-act="back">← List</button>
+      <div class="iname">${esc(it.desc)}</div>
+      <div class="muted" style="margin-bottom:12px">${esc(it.id)} ${it.key ? '<span class="pill warn">Key</span>' : ''}${it.ash > 0 ? ' · ' + fmt(it.ash) + ' at Ashenheim' : ''}</div>
+      <div class="panel"><h3>Case barcode</h3>${codes}
+        ${hasCase(it) ? '' : add('case', 'Case barcode', S.scanned) + '<button class="btn" data-act="sameid">Barcode is the product code</button>'}
+        ${it.codes.some(c => c.kind === 'unit') ? '' : `<details ${keep('unit')} style="margin-top:10px"><summary class="muted">Add the single-unit barcode (optional)</summary><div style="margin-top:8px">${add('unit', 'Unit barcode', '')}</div></details>`}</div>
+      <div class="panel"><h3>Case size</h3>
+        ${it.m ? `<div class="muted" style="margin-bottom:10px">Now: <b>${inches(it.m.l)} × ${inches(it.m.w)} × ${inches(it.m.h)} in</b> (${ft3(it.m.cube)}) by ${esc(it.m.by || '')}, ${esc(enteredAt(it.m.at))}</div>` : ''}
+        ${S.canMeasure ? `<div class="dims">${dim('l', 'Length')}${dim('w', 'Width')}${dim('h', 'Height')}</div>
+          <div class="fracs">${[['¼', '1/4'], ['½', '1/2'], ['¾', '3/4']].map(([t, f]) => `<button class="btn" data-act="frac" data-f="${f}">${t}</button>`).join('')}</div>
+          <div class="cube" id="cube"></div>
+          <button class="btn primary big" data-act="save">${it.m ? 'Save new measurement' : 'Save measurement'}</button>`
+          : '<div class="muted">A supervisor, manager or admin records the measurements.</div>'}
+        ${it.old ? `<div class="muted" style="margin-top:10px">Volume on file (still used for loads): ${esc(String(Number(it.old)))}</div>` : ''}
+        ${it.m ? `<button class="btn small" data-act="history" style="margin-top:10px">Earlier measurements</button>` : ''}
+        ${S.hist ? `<div class="hist">${S.hist.map(h => `${inches(h.l)} × ${inches(h.w)} × ${inches(h.h)} in · ${ft3(h.cube)} · ${esc(h.by || '')} · ${esc(enteredAt(h.at))}`).join('<br>') || 'None sent yet.'}</div>` : ''}</div>`;
+  }
+  function paintCube() {
+    const el = document.getElementById('cube'); if (!el) return;
+    const [l, w, h] = ['l', 'w', 'h'].map(k => parseIn(S.draft[k]));
+    el.innerHTML = l > 0 && w > 0 && h > 0 ? `<b>${ft3(cube(l, w, h))}</b><span class="muted">cube per case</span>` : '<span class="muted">Fill in all three sides. 12 1/2 and 12.5 both work.</span>';
+  }
+
+  // ---- actions ----------------------------------------------------------
+  const unsaved = () => S.open && Object.values(S.draft).some(v => v.trim());
+  const leaveOk = () => !unsaved() || confirm('Leave without saving these measurements?');
+  function openItem(id, scanned) {
+    S.open = id; S.scanned = scanned || S.linking; S.hist = null; S.draft = { l: '', w: '', h: '' }; S.linking = '';
+    const box = document.getElementById('scan'); box.value = ''; S.q = ''; box.blur();
+    paintView(); window.scrollTo(0, 0);
+  }
+  function closeItem() { S.open = null; S.scanned = ''; S.hist = null; S.draft = { l: '', w: '', h: '' }; paintView(); }
+
+  // A scan (or Enter in the box): a saved barcode wins, then the product code, then a search.
+  function scanned(text) {
+    const code = text.trim(); if (!code) return;
+    const box = document.getElementById('scan');
+    if (!leaveOk()) { box.value = ''; return; }
+    const hit = S.items.find(x => x.codes.some(c => same(c.code, code))) || S.items.find(x => same(x.id, code));
+    if (hit) { feedback('ok'); S.linking = ''; openItem(hit.id, code); return; }
+    const matches = S.items.filter(x => x.desc.toUpperCase().includes(code.toUpperCase()) || x.id.toUpperCase().includes(code.toUpperCase()));
+    S.open = null; S.draft = { l: '', w: '', h: '' };
+    if (!matches.length && /^[A-Z0-9\-]{6,}$/i.test(code) && /\d{4}/.test(code)) { feedback('bad'); S.linking = code; S.q = ''; box.value = ''; }
+    else { S.q = code; box.value = code; }
+    paintView();
+  }
+
+  function addCode(kind, value) {
+    const code = String(value).trim(), it = current();
+    if (!code) { toast('Scan or type the barcode first', true); return false; }
+    const other = S.items.find(x => x.id !== it.id && x.codes.some(c => same(c.code, code)));
+    if (other) { toast(`That barcode is already on ${other.id} ${other.desc}`, true); return false; }
+    if (it.codes.some(c => same(c.code, code))) { toast('That barcode is already on this item', true); return false; }
+    return enqueue('sku_add_barcode', { p_inventory_id: it.id, p_barcode: code, p_kind: kind, p_captured_at: new Date().toISOString() });
+  }
+
+  function save() {
+    const it = current(), sides = ['l', 'w', 'h'].map(k => parseIn(S.draft[k]));
+    if (!sides.every(n => n > 0 && n <= 240)) { toast('Enter length, width and height in inches', true); return; }
+    const [l, w, h] = sides.map(n => Math.round(n * 1000) / 1000);
+    const c = cube(l, w, h), odd = [];
+    if (sides.some(n => n < 1 || n > 60)) odd.push('A side is under 1 in or over 60 in.');
+    if (it.old > 0 && (c / it.old > 2 || c / it.old < 0.5)) odd.push(`The cube is ${ft3(c)} but the volume on file is ${Number(it.old)}.`);
+    if (odd.length && !confirm(odd.join('\n') + '\n\nSave anyway?')) return;
+    if (!enqueue('sku_save_measurement', { p_id: crypto.randomUUID(), p_inventory_id: it.id, p_length: l, p_width: w, p_height: h, p_measured_at: new Date().toISOString() })) return;
+    // The scan that opened this item was the product code: keep it as the case barcode too.
+    if (!hasCase(it) && S.scanned && same(S.scanned, it.id)) addCode('case', S.scanned);
+    feedback('ok');
+    toast(`Saved ${it.id}: ${ft3(c)}${navigator.onLine ? '' : ' (will send when the signal is back)'}`);
+    closeItem();
+  }
+
+  // ---- camera ----------------------------------------------------------
+  let zxing = null;
+  function loadZxing() {
+    if (!zxing) zxing = new Promise((ok, no) => {
+      const s = document.createElement('script');
+      s.src = ZXING; s.integrity = ZXING_SRI; s.crossOrigin = 'anonymous';
+      s.onload = ok; s.onerror = () => { zxing = null; s.remove(); no(new Error("Couldn't load the camera scanner. Check the signal.")); };
+      document.head.appendChild(s);
+    });
+    return zxing;
+  }
+  // Uses the browser's own barcode reader where there is one (Android), else ZXing (iPhone, iPad).
+  async function camera(done) {
+    const el = document.createElement('div');
+    el.id = 'cam'; el.innerHTML = '<video playsinline muted></video><button class="btn">Close camera</button>';
+    document.body.appendChild(el);
+    const video = el.querySelector('video');
+    let stream = null, controls = null, open = true;
+    const close = () => { open = false; if (controls) controls.stop(); if (stream) stream.getTracks().forEach(t => t.stop()); el.remove(); };
+    el.querySelector('button').onclick = close;
+    const got = text => { if (!open) return; close(); done(String(text)); };
+    const want = { video: { facingMode: 'environment' } };
+    try {
+      if ('BarcodeDetector' in window) {
+        const det = new BarcodeDetector();
+        stream = await navigator.mediaDevices.getUserMedia(want);
+        if (!open) { stream.getTracks().forEach(t => t.stop()); return; }
+        video.srcObject = stream; await video.play();
+        while (open) {
+          const found = await det.detect(video).catch(() => []);
+          if (found.length) got(found[0].rawValue);
+          await new Promise(r => setTimeout(r, 150));
+        }
+      } else {
+        await loadZxing();
+        if (!open) return;
+        controls = await new ZXingBrowser.BrowserMultiFormatReader().decodeFromConstraints(want, video, r => { if (r) got(r.getText()); });
+        if (!open) controls.stop();
+      }
+    } catch (e) {
+      close();
+      toast(/permission|notallowed/i.test(e.name + e.message) ? 'Camera access was refused. Allow it in the browser, or type the code.' : errMsg(e), true);
+    }
+  }
+
+  // ---- events -----------------------------------------------------------
+  const app = document.getElementById('app');
+  let lastDim = null;
+  app.addEventListener('focusin', e => { if (e.target.dataset.dim) lastDim = e.target.dataset.dim; });
+  app.addEventListener('input', e => {
+    const t = e.target;
+    if (t.dataset.dim) { S.draft[t.dataset.dim] = t.value; paintCube(); }
+    if (t.id === 'scan' && !S.open) { S.q = t.value; const r = document.getElementById('rows'); if (r) r.innerHTML = listRows(); }
+  });
+  app.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    const t = e.target;
+    if (t.id === 'scan') { e.preventDefault(); scanned(t.value); }
+    else if (t.id === 'bc-case' || t.id === 'bc-unit') { e.preventDefault(); if (addCode(t.id.slice(3), t.value)) paintView(); }
+    else if (t.dataset.dim) {
+      e.preventDefault();
+      const next = { l: 'w', w: 'h' }[t.dataset.dim];
+      if (next) app.querySelector(`[data-dim="${next}"]`).focus(); else save();
+    }
+  });
+  // A Bluetooth scanner types like a keyboard: with nothing focused, send it to the scan box.
+  document.addEventListener('keydown', e => {
+    const box = document.getElementById('scan');
+    if (box && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && (document.activeElement === document.body || !document.activeElement)) { box.value = ''; box.focus(); }
+  });
+  // Keep the keyboard up (and the field focused) when a fraction button is tapped.
+  app.addEventListener('pointerdown', e => { if (e.target.closest('[data-act="frac"]')) e.preventDefault(); });
+  app.addEventListener('click', async e => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const a = b.dataset.act;
+    if (a === 'camera') {
+      const id = b.dataset.for;
+      camera(text => { if (id === 'scan') { scanned(text); return; } const f = document.getElementById(id); if (f) { f.value = text; feedback('ok'); } });
+    }
+    else if (a === 'open') openItem(b.dataset.id);
+    else if (a === 'back') { if (leaveOk()) closeItem(); }
+    else if (a === 'tab') { S.tab = b.dataset.tab; S.q = ''; document.getElementById('scan').value = ''; paintView(); }
+    else if (a === 'keyonly') { S.keyOnly = !S.keyOnly; paintView(); }
+    else if (a === 'unlink') { S.linking = ''; paintView(); }
+    else if (a === 'drop') { writeQ(readQ().filter(x => x.qid !== b.dataset.qid)); paintQueue(); }
+    else if (a === 'frac') {
+      if (!lastDim) { toast('Tap a side first'); return; }
+      const whole = (S.draft[lastDim].trim().match(/^\d+/) || [''])[0];
+      S.draft[lastDim] = (whole ? whole + ' ' : '') + b.dataset.f;
+      app.querySelector(`[data-dim="${lastDim}"]`).value = S.draft[lastDim];
+      paintCube();
+    }
+    else if (a === 'addcode') { if (addCode(b.dataset.kind, document.getElementById('bc-' + b.dataset.kind).value)) { S.scanned = ''; paintView(); } }
+    else if (a === 'sameid') { if (addCode('case', S.open)) paintView(); }
+    else if (a === 'remove') {
+      if (confirm('Remove this barcode from the item?')) { enqueue('sku_remove_barcode', { p_id: Number(b.dataset.code) }); paintView(); }
+    }
+    else if (a === 'save') save();
+    else if (a === 'history') {
+      const id = S.open;
+      const { data, error } = await sb.rpc('sku_history', { p_inventory_id: id });
+      if (error) { toast(errMsg(error), true); return; }
+      if (S.open === id) { S.hist = data || []; paintView(); }
+    }
+  });
+
+  window.addEventListener('online', () => flush());
+  window.addEventListener('beforeunload', e => { if (unsaved()) e.preventDefault(); });
+
+  startPage({
+    page: 'measure', role: ROLES, title: 'SKU capture',
+    onEnvChange: () => { document.getElementById('envbar').innerHTML = ''; },
+    onReady: async () => {
+      document.getElementById('envbar').innerHTML = '';
+      const { data: { session } } = await sb.auth.getSession();
+      S.uid = session.user.id;
+      S.canMeasure = MEASURE_ROLES.some(r => D.me.roles.includes(r));
+      if (!S.canMeasure) S.tab = 'barcode';
+      await refresh();
+      flush();
+      setInterval(flush, 15 * 1000);
+      // Picks up what others have captured, so two people don't measure the same case.
+      setInterval(() => { if (document.visibilityState === 'visible' && !S.open && !S.q) refresh(); }, 60 * 1000);
+    },
+  });
+</script>
+</body>
+</html>
