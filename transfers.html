@@ -389,7 +389,7 @@
     T.find.searching = false; paintFind();
   }
 
-  document.getElementById('app').addEventListener('click', e => {
+  document.getElementById('app').addEventListener('click', async e => {
     const v = e.target.closest('[data-view]');
     if (v) { T.view = v.dataset.view === 'next' ? 'next' : Number(v.dataset.view); refresh(); return; }
     const b = e.target.closest('[data-act]');
@@ -432,7 +432,7 @@
         .concat(manualRows().map(m => ({ inventory_id: m.inventory_id, send_qty: m.qty, included: true, manual: true })));
       const t = totals(previewSend());
       const m = staleMins();
-      if (!confirm((m != null && m > 15 ? `WARNING: orders and stock are ${m} minutes old, so recent orders may be missing.\n\n` : '') + `Build a transfer list with ${plural(t.items, 'item')} (${fmt(t.cases)} cases, about ${r1(t.pallets)} pallets / ${r1(t.containers)} containers)?\n\n`
+      if (!await askConfirm((m != null && m > 15 ? `WARNING: orders and stock are ${m} minutes old, so recent orders may be missing.\n\n` : '') + `Build a transfer list with ${plural(t.items, 'item')} (${fmt(t.cases)} cases, about ${r1(t.pallets)} pallets / ${r1(t.containers)} containers)?\n\n`
         + `It covers ${plural((T.win.orders || 0) - (T.includeFar ? 0 : (T.win.far_orders || 0)), 'order')} created up to ${fmtTime(T.win.to)}. Orders that come in after that belong to the next cycle.`
         + (T.win.late_orders ? `\n\nIt includes ${plural(T.win.late_orders, 'late order')} (created before the last cut-off, synced after it).` : '')
         + (T.includeFar && T.win.far_orders ? `\n\nIt INCLUDES ${plural(T.win.far_orders, 'order')} shipping more than ${HORIZON} hours out.` : ''))) return;
@@ -446,12 +446,12 @@
       return;
     }
     if (a === 'send') {
-      if (!confirm(`Mark ${l.list_nbr} as sent to Ashenheim? It can't be changed after that.`)) return;
+      if (!await askConfirm(`Mark ${l.list_nbr} as sent to Ashenheim? It can't be changed after that.`, { ok: 'Mark sent' })) return;
       act(() => rpc('dispatch_transfer_action', { p_list_id: l.id, p_action: 'send' }));
       return;
     }
     if (a === 'acutr') {
-      if (!confirm(`Create a TR sales order in Acumatica for ${l.list_nbr}?\n\nIt is created Open as the request to Ashenheim: Ashenheim to 71, with the items and quantities on this list. You can add or change lines in Acumatica afterwards. It can only be created once.`)) return;
+      if (!await askConfirm(`Create a TR sales order in Acumatica for ${l.list_nbr}?\n\nIt is created Open as the request to Ashenheim: Ashenheim to 71, with the items and quantities on this list. You can add or change lines in Acumatica afterwards. It can only be created once.`)) return;
       act(async () => {
         const { data: { session } } = await sb.auth.getSession();
         if (!session) throw new Error('Signed out; reload and sign in again');
@@ -465,12 +465,12 @@
       return;
     }
     if (a === 'receive') {
-      if (!confirm(`Confirm ${l.list_nbr} is up at 71 and released in Acumatica?\n\nThe late-night batcher can start batching after this.`)) return;
+      if (!await askConfirm(`Confirm ${l.list_nbr} is up at 71 and released in Acumatica?\n\nThe late-night batcher can start batching after this.`)) return;
       act(() => rpc('dispatch_transfer_action', { p_list_id: l.id, p_action: 'receive' }));
       return;
     }
     if (a === 'delete') {
-      if (!confirm(`Delete draft ${l.list_nbr}? Its items go back into the next list.`)) return;
+      if (!await askConfirm(`Delete draft ${l.list_nbr}? Its items go back into the next list.`, { ok: 'Delete draft', danger: true })) return;
       act(async () => { await rpc('dispatch_transfer_action', { p_list_id: l.id, p_action: 'delete' }); T.view = 'next'; });
     }
   });
@@ -523,7 +523,7 @@
     onEnvChange: () => { T.view = 'next'; T.edits.clear(); T.skip.clear(); T.tick.clear(); T.manual.clear(); refresh(); },
     onReady: () => {
       refresh();
-      setInterval(() => { if (!editing() && !T.busy && T.view === 'next' && !T.edits.size && !T.manual.size && !T.find.pick) refresh(); }, 5 * 60 * 1000);
+      setInterval(() => { if (!editing() && !asking() && !T.busy && T.view === 'next' && !T.edits.size && !T.manual.size && !T.find.pick) refresh(); }, 5 * 60 * 1000);
     },
   });
 </script>

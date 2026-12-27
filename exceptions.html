@@ -164,7 +164,7 @@
       RS.tick = new Set(t.checked ? refs : []); render();
     }
   });
-  document.getElementById('app').addEventListener('click', e => {
+  document.getElementById('app').addEventListener('click', async e => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const a = b.dataset.act;
     if (a === 'find') { find(); return; }
@@ -179,11 +179,11 @@
       });
     } else if (a === 'delivered') {
       const r = RS.rows.find(x => x.id === Number(b.closest('tr').dataset.id));
-      if (!confirm(`Mark invoice ${r.invoice_ref} delivered? It leaves the queue and stays on ${r.load.load_nbr}. This can't be undone.`)) return;
+      if (!await askConfirm(`Mark invoice ${r.invoice_ref} delivered? It leaves the queue and stays on ${r.load.load_nbr}. This can't be undone.`, { ok: 'Mark delivered' })) return;
       run(async () => { const { error } = await sb.rpc('dispatch_resend_delivered', { p_id: r.id }); if (error) throw error; });
     } else if (a === 'cancel') {
       const id = Number(b.closest('tr').dataset.id);
-      if (!confirm('Take this invoice off the resend queue?')) return;
+      if (!await askConfirm('Take this invoice off the resend queue?', { ok: 'Take off', danger: true })) return;
       run(async () => { const { error } = await sb.rpc('dispatch_resend_cancel', { p_id: id }); if (error) throw error; });
     }
   });

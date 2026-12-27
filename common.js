@@ -119,6 +119,40 @@ function errMsg(e) {
 }
 
 // ------------------------------------------------------------------
+// In-app boxes in place of the browser's own pop-ups: big buttons, readable, and they match the app.
+//   if (!await askConfirm('Delete it?', { ok: 'Delete', danger: true })) return;
+//   const why = await askText('Why?');          // null if cancelled
+// opts: ok / cancel = button labels, danger = red button (and Cancel gets the focus).
+// ------------------------------------------------------------------
+function askBox(msg, opts, input) {
+  opts = opts || {};
+  return new Promise(resolve => {
+    const d = document.createElement('dialog');
+    d.className = 'ask';
+    const [head, ...rest] = String(msg).split('\n\n');
+    d.innerHTML = `<form method="dialog"><div class="ask-h">${esc(head)}</div>
+      ${rest.length ? `<div class="ask-b">${esc(rest.join('\n\n'))}</div>` : ''}
+      ${input ? `<input class="ask-in" type="text" value="${esc(input.value || '')}" autocomplete="off" enterkeyhint="done" aria-label="${esc(head)}">` : ''}
+      <div class="ask-btns">${opts.cancel === false ? '' : `<button type="button" class="btn" value="no">${esc(opts.cancel || 'Cancel')}</button>`}
+        <button type="submit" class="btn primary${opts.danger ? ' red' : ''}" value="yes">${esc(opts.ok || 'OK')}</button></div></form>`;
+    document.body.appendChild(d);
+    const field = d.querySelector('.ask-in');
+    let answer = input ? null : false;
+    d.querySelector('form').addEventListener('submit', e => { e.preventDefault(); answer = input ? field.value : true; d.close(); });
+    const no = d.querySelector('[value=no]');
+    if (no) no.onclick = () => d.close();
+    d.addEventListener('close', () => { d.remove(); resolve(answer); });
+    d.showModal();
+    (field || (opts.danger && no) || d.querySelector('[value=yes]')).focus();
+    if (field) field.select();
+  });
+}
+const asking = () => !!document.querySelector('dialog.ask[open]');
+function askConfirm(msg, opts) { return askBox(msg, opts); }
+function askText(msg, value, opts) { return askBox(msg, opts, { value }); }
+function tell(msg) { return askBox(msg, { cancel: false }); }
+
+// ------------------------------------------------------------------
 // States: skeleton loaders, empty states, errors with retry, "updated" and "saved" chips
 // ------------------------------------------------------------------
 function skeleton(n) {
@@ -270,6 +304,7 @@ const MENU = [
 function menuFor(roles) {
   return MENU.map(([g, items]) => [g, items.filter(([, , r]) => [].concat(r).some(x => (roles || []).includes(x)))]).filter(([, items]) => items.length);
 }
+const SEARCH_ICON = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>';
 const MENU_ICON = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
 
 // Top bar, menu and page title. Drawn into #chrome, a sibling above .page, so it spans the full width.
@@ -286,11 +321,13 @@ function drawChrome({ title, nav, name, roles, page, side }) {
   const tabs = nav && nav.length ? `<div class="lms-tabs"><nav class="lms-tabs-in" aria-label="Sections">${
     nav.map(([href, label, on]) => `<a href="${href}" class="${on ? 'on' : ''}"${on ? ' aria-current="page"' : ''}>${esc(label)}</a>`).join('')}</nav></div>` : '';
   const dark = () => document.documentElement.getAttribute('data-theme') === 'dark';
+  // Search reads dispatch loads, which the project roles can't see.
+  const canSearch = (roles || []).some(r => !['projects', 'projects_team'].includes(r));
   el.innerHTML = `
     <div class="lms-pin"><div class="lms-top"><div class="lms-top-in">
       <button class="hbtn menubtn" id="menubtn" aria-label="Menu" aria-expanded="false" aria-controls="lmsMenu">${MENU_ICON}</button>
       <a class="lms-brand" href="index.html" title="${LMS_NAME}"><img src="assets/dfl-logo-white.png" alt="DFL Importers"><span>${LMS_NAME}</span></a>
-      <div class="lms-who"><button class="hbtn thm" id="thmbtn" title="Dark mode" aria-label="Toggle dark mode">${ICON.moon2}</button><button class="hbtn snd${FB.sound ? ' on' : ''}" id="sndbtn" title="Sound on pick and check" aria-label="Sound feedback" aria-pressed="${FB.sound}">${ICON.speaker}</button><div class="av" title="${esc(name)}">${esc(initials(name))}</div><div class="nm"><b>${esc(name)}</b></div><button class="btn small" id="signout">Sign out</button></div>
+      <div class="lms-who">${canSearch ? `<button class="hbtn" id="searchbtn" title="Search loads" aria-label="Search loads">${SEARCH_ICON}</button>` : ''}<button class="hbtn thm" id="thmbtn" title="Dark mode" aria-label="Toggle dark mode">${ICON.moon2}</button><button class="hbtn snd${FB.sound ? ' on' : ''}" id="sndbtn" title="Sound on pick and check" aria-label="Sound feedback" aria-pressed="${FB.sound}">${ICON.speaker}</button><div class="av" title="${esc(name)}">${esc(initials(name))}</div><div class="nm"><b>${esc(name)}</b></div><button class="btn small" id="signout">Sign out</button></div>
     </div></div>
     ${tabs}</div>
     <div class="lms-shade" id="lmsShade"></div>
@@ -325,6 +362,8 @@ function drawChrome({ title, nav, name, roles, page, side }) {
   const flipTheme = () => { const t = dark() ? 'light' : 'dark'; applyTheme(t); try { localStorage.setItem('dispatch-theme', t); } catch (e) {} };
   const flipSound = () => { setSound(!FB.sound); snd.classList.toggle('on', FB.sound); snd.setAttribute('aria-pressed', FB.sound); toast(FB.sound ? 'Sound on' : 'Sound off'); if (FB.sound) feedback('ok'); };
   document.getElementById('thmbtn').onclick = flipTheme;
+  const searchbtn = document.getElementById('searchbtn');
+  if (searchbtn) searchbtn.onclick = () => openSearch(roles);
   snd.onclick = flipSound;
   document.getElementById('signout').onclick = signOut;
   el.querySelector('.lms-menu-foot').onclick = e => {
@@ -729,7 +768,7 @@ async function goneAckClick(target, then) {
   const b = target.closest && target.closest('[data-gone-ack]');
   if (!b) return false;
   const [loadId, nbr] = b.dataset.goneAck.split('|');
-  const why = prompt(`Shipment ${nbr} was deleted in Acumatica.\n\nWhat happened to the goods (returned to stock, taken off the truck, re-shipped...)? This takes the shipment off the load.`);
+  const why = await askText(`Shipment ${nbr} was deleted in Acumatica.\n\nWhat happened to the goods (returned to stock, taken off the truck, re-shipped...)? This takes the shipment off the load.`);
   if (why == null) return true;
   if (why.trim().length < 3) { toast('Say what happened to the goods', true); return true; }
   try {
@@ -796,7 +835,7 @@ function keepFresh(refresh, skip, tables) {
   const run = async () => {
     timer = null;
     if (document.hidden) return;
-    if (skip()) { held = true; return; }
+    if (skip() || asking()) { held = true; return; }
     held = false; last = Date.now();
     await refresh(); markFresh();
   };
@@ -1094,6 +1133,44 @@ document.addEventListener('click', e => {
 // Shipping zones of a load, for its row in the list.
 function zoneLine(l) { return `<span class="zn">${l.zones.length ? esc(l.zones.join(', ')) : 'No zone'}</span>`; }
 
+// ------------------------------------------------------------------
+// No sideways scrolling: a table too wide for its space is re-drawn as stacked blocks, each value labelled
+// with its column heading (CSS: table.stack). Pages just draw ordinary tables. Coordinator, Sales Orders and
+// the item lists have their own layouts and are left alone; so is anything marked class="nostack".
+// ------------------------------------------------------------------
+function stackTables() {
+  document.querySelectorAll('table:not(.ships):not(.items):not(.so):not(.nostack)').forEach(t => {
+    t.classList.remove('stack');
+    const box = t.parentElement;
+    if (!box || !t.offsetParent) return;
+    const cs = getComputedStyle(box);
+    const room = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    if (t.offsetWidth <= room + 1 && !(window.innerWidth <= 640 && t.rows[0] && t.rows[0].cells.length > 3)) return;
+    const head = t.tHead ? t.tHead.rows[0] : (t.rows[0] && t.rows[0].querySelector('th') ? t.rows[0] : null);
+    if (head) {
+      const names = [];
+      [...head.cells].forEach(th => { for (let i = 0; i < th.colSpan; i++) names.push(th.textContent.trim()); });
+      // Headings with a tick box, button or sorting stay on screen; plain ones become the labels below.
+      head.classList.add('stack-head');
+      [...head.cells].forEach(th => th.classList.toggle('keep', !!th.querySelector('input,button,select') || th.matches('[data-sort],[data-k],.sortable')));
+      [...t.rows].forEach(tr => {
+        if (tr === head) return;
+        let col = 0;
+        [...tr.cells].forEach(td => { if (td.tagName === 'TD' && td.colSpan === 1 && names[col]) td.dataset.label = names[col]; col += td.colSpan; });
+      });
+    }
+    t.classList.add('stack');
+  });
+}
+(() => {
+  let queued = false;
+  const later = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; stackTables(); }); };
+  new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });
+  window.addEventListener('resize', later);
+  document.addEventListener('toggle', later, true);   // a table inside a <details> has no size until it opens
+  document.addEventListener('click', later);
+})();
+
 // Item sort shared by Picking and Checker: by item ID or A-Z by description. One button flips it, and the choice is kept per tablet.
 function sortMode() { try { return localStorage.getItem('dispatch-sort') === 'name' ? 'name' : 'id'; } catch (e) { return 'id'; } }
 function toggleSort() { const m = sortMode() === 'id' ? 'name' : 'id'; try { localStorage.setItem('dispatch-sort', m); } catch (e) {} return m; }
@@ -1117,12 +1194,33 @@ function mountSearch(opts) {
   box.id = 'gsearch';
   box.className = 'card';
   box.style.cssText = 'padding:12px 14px;margin-bottom:14px';
-  box.innerHTML = `<style>#gsearch .mono{font-family:ui-monospace,Consolas,monospace}#gsearch table{border-collapse:collapse}#gsearch th{text-align:left;font-size:12px;padding:4px 8px}#gsearch td{padding:5px 8px;border-top:1px solid rgba(128,128,128,.25);vertical-align:top}#gsearch .r{text-align:right;white-space:nowrap}</style><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <b>Search</b><input class="txt" id="gsq" type="search" autocomplete="off" style="flex:1;min-width:240px"
-        placeholder="Load, shipment or order number, customer, invoice number or item">
-      <span class="muted">Loads from the last 48 hours</span></div><div id="gsres"></div>`;
   main.parentNode.insertBefore(box, main);
-  const input = box.querySelector('#gsq'), out = box.querySelector('#gsres');
+  searchPanel(box, 'gs', opts);
+}
+// The search dialog opened from the magnifier in the top bar.
+function openSearch(roles) {
+  let d = document.getElementById('topsearch');
+  if (!d) {
+    d = document.createElement('dialog');
+    d.id = 'topsearch';
+    d.className = 'ask wide';
+    d.innerHTML = '<div id="topsearch-box"></div><div class="ask-btns"><button type="button" class="btn">Close</button></div>';
+    document.body.appendChild(d);
+    d.querySelector('.ask-btns button').onclick = () => d.close();
+    searchPanel(d.querySelector('#topsearch-box'), 'ts', { tower: (roles || []).some(r => r === 'supervisor' || r === 'manager') });
+  }
+  d.showModal();
+  d.querySelector('input').select();
+}
+// Draws the search box and results into `box`. `id` keeps two on one page apart.
+function searchPanel(box, id, opts) {
+  const tower = !opts || opts.tower !== false;
+  box.classList.add('gsearch');
+  box.innerHTML = `<style>.gsearch .mono{font-family:ui-monospace,Consolas,monospace}.gsearch table{border-collapse:collapse}.gsearch th{text-align:left;font-size:12px;padding:4px 8px}.gsearch td{padding:5px 8px;border-top:1px solid rgba(128,128,128,.25);vertical-align:top}.gsearch .r{text-align:right;white-space:nowrap}</style><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <b>Search</b><input class="txt" id="${id}q" type="search" autocomplete="off" style="flex:1 1 240px;min-width:0"
+        placeholder="Load, shipment or order number, customer, invoice number or item">
+      <span class="muted">Loads from the last 48 hours</span></div><div class="gsres"></div>`;
+  const input = box.querySelector('input'), out = box.querySelector('.gsres');
   let timer = null, seq = 0, rows = [];
   const KIND = { load: 'Load', shipment: 'Shipment', order: 'Order', customer: 'Customer', invoice: 'Invoice', item: 'Item' };
   const draw = (q, state) => {
@@ -1136,7 +1234,7 @@ function mountSearch(opts) {
         <td class="mono">${esc(r.shipment_nbr || '—')}</td><td>${esc(r.customer_name || r.customer_id || '')}</td><td class="mono">${esc(r.order_nbr || '')}</td>
         <td class="mono">${esc((r.invoices || []).join(', '))}</td>
         <td>${(r.matched || []).map(k => `<span class="pill info">${esc(KIND[k] || k)}</span>`).join(' ')}${r.item ? `<div class="muted" style="font-size:12px">${esc(r.item)}</div>` : ''}</td>
-        <td class="r"><button class="btn small" data-gs="${i}">Show</button> <a class="btn small" href="tower.html#load=${r.load_id}">Tower</a></td></tr>`).join('')}</tbody></table></div>`;
+        <td class="r">${opts && opts.onPick ? `<button class="btn small" data-gs="${i}">Show</button> ` : ''}${tower ? `<a class="btn small" href="tower.html#load=${r.load_id}">Tower</a>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
   };
   const run = async () => {
     const q = input.value.trim(), my = ++seq;

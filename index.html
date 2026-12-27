@@ -40,6 +40,8 @@
   .tile .ic svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .tile b { display:block; font-family:'Montserrat','Inter',sans-serif; font-size:15px; font-weight:800; color:var(--navy); margin-bottom:3px; }
   .tile span.d { font-size:13px; color:var(--text-muted); line-height:1.4; }
+  .tile .todo { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .tile .todo:empty { display:none; }
   .tile .go { margin-left:auto; color:var(--text-dim); align-self:center; flex:none; }
   .tile .go svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .tile:hover .go { color:var(--accent); }
@@ -71,6 +73,7 @@ const SVG = {
 const GROUPS = [
   ['Plan', [
     ['batcher.html',   'Coordinator',     'batcher', 'Build the day’s loads from open shipments.', 'plan', '#2563eb', '#eff6ff'],
+    ['salesorders.html', 'Sales Orders',  'batcher', 'Orders still waiting to be put on a shipment.', 'invoice', '#0d9488', '#ccfbf1'],
     ['transfers.html', 'Transfers',       'batcher', 'Transfer lists from Ashenheim to 71 for bumped items.', 'transfer', '#7c3aed', '#f5f3ff'],
   ]],
   ['Dispatch', [
@@ -90,10 +93,40 @@ const GROUPS = [
   ]],
   ['Finish and monitor', [
     ['invoicing.html', 'Invoicing',       ['supervisor', 'invoicer'], 'Convert confirmed shipments to invoices in bulk.', 'invoice', '#16337a', '#e0e7ff'],
+    ['exceptions.html', 'Exceptions',     ['supervisor', 'manager', 'admin', 'batcher'], 'Invoices to resend and other things that need a decision.', 'return', '#dc2626', '#fef2f2'],
     ['dashboard.html', 'Dashboard',       ['manager', 'supervisor'], 'Orders, shipments, picking and checking at a glance.', 'chart', '#dc2626', '#fef2f2'],
     ['admin.html',     'Admin',           ['admin', 'supervisor'], 'Who has access, audit log, load lookup and sync health (supervisors: load lookup only).', 'admin', '#475569', '#f1f5f9'],
   ]],
 ];
+
+// What is waiting, shown on the tiles. Read-only, and the page works without it if a lookup fails.
+async function showTodo(me) {
+  loadEnv();
+  if (!me.roles.includes('admin')) D.env = 'live';
+  const today = jmDate(0);
+  const [loads, resends] = await Promise.all([
+    // loads for yesterday onwards: today's work, tomorrow's trucks, and anything that ran over midnight
+    sb.from('loads').select('status,load_date,check_status,checker_done_at,closed_at,pickup_at,bay_arrived_at').eq('env', D.env).gte('load_date', jmDate(-1)),
+    sb.from('invoice_resends').select('status').eq('env', D.env).eq('status', 'queued'),
+  ]);
+  if (loads.error) throw loads.error;
+  const open = (loads.data || []).filter(l => !l.closed_at);
+  const n = test => open.filter(test).length;
+  const locked = l => ['done', 'partial'].includes(l.status);
+  const toCheck = l => locked(l) && !l.checker_done_at && l.check_status !== 'confirmed';
+  const late = n(l => l.pickup_at && !l.bay_arrived_at && l.check_status !== 'confirmed' && Date.parse(l.pickup_at) < Date.now());
+  const chips = {
+    'batcher.html': [[n(l => l.status === 'ready'), 'need a trucker', 'warn'], [n(l => l.status === 'draft' && l.load_date >= today), 'draft', 'done'], [n(l => l.status === 'partial'), 'partly written', 'bad']],
+    'picking.html': [[n(toCheck), 'to pick or check', 'info']],
+    'checker.html': [[n(toCheck), 'to check', 'info']],
+    'invoicing.html': [[n(l => locked(l) && l.checker_done_at && l.check_status !== 'confirmed'), 'to confirm', 'warn']],
+    'tower.html': [[late, 'past pickup time', 'bad']],
+    'exceptions.html': [[((resends && resends.data) || []).length, 'to resend', 'warn']],
+  };
+  document.querySelectorAll('[data-todo]').forEach(el => {
+    el.innerHTML = (chips[el.dataset.todo] || []).filter(([c]) => c).map(([c, label, tone]) => `<span class="pill ${tone}">${c} ${label}</span>`).join('');
+  });
+}
 
 (async function () {
   const { data: { session } } = await sb.auth.getSession();
@@ -141,10 +174,14 @@ const GROUPS = [
       <div class="tiles">${items.map(([href, label, , blurb, icon, c, t]) => `
         <a class="tile" href="${href}" style="--tc:${c};--tb:${t}">
           <div class="ic">${SVG[icon]}</div>
-          <div><b>${esc(label)}</b><span class="d">${esc(blurb)}</span></div>
+          <div><b>${esc(label)}</b><span class="d">${esc(blurb)}</span><span class="todo" data-todo="${href}"></span></div>
           <div class="go">${SVG.go}</div>
         </a>`).join('')}</div>`).join('')}
     <div class="lms-foot"><b>DFL Importers &amp; Distributors</b> · The Team That Cares</div>`;
+  if (!me.roles.includes('projects') || me.roles.length > 1) {
+    showTodo(me).catch(e => console.warn('[home]', e));
+    setInterval(() => { if (!document.hidden) showTodo(me).catch(() => {}); }, 60 * 1000);
+  }
 })();
 </script>
 </body>

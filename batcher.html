@@ -716,7 +716,7 @@
     const rows = onlySel ? B.free.filter(r => B.sel.has(r.shipment_nbr)) : visFree();
     const plan = suggestLoads(rows, B.date);
     const am = plan.filter(p => p.wave === 'AM').length;
-    if (!confirm(`Create ${plural(plan.length, 'draft load')} from ${plural(rows.length, 'shipment')}?\n\n${am} AM · ${plan.length - am} PM, split by zone. You can change anything afterwards.`)) return;
+    if (!await askConfirm(`Create ${plural(plan.length, 'draft load')} from ${plural(rows.length, 'shipment')}?\n\n${am} AM · ${plan.length - am} PM, split by zone. You can change anything afterwards.`, { ok: 'Create loads' })) return;
     await act(async () => {
       for (const p of plan) {
         await rpc('dispatch_create_load', { p_env: D.env, p_date: B.date, p_wave: p.wave, p_truck_type: p.truck_type, p_shipments: p.nbrs });
@@ -741,7 +741,7 @@
   function fillShipVias() {
     document.getElementById('shipViaList').innerHTML = shipViaChoices().map(c => '<option value="' + esc(c.ship_via) + '">' + esc(c.description || '') + (c.ships ? ' · ' + c.ships + ' orders in the last year' : '') + '</option>').join('');
   }
-  function liaisonAction(a, id) {
+  async function liaisonAction(a, id) {
     const l = B.loads.find(x => x.id === id), d = draftOf(l);
     if (a === 'return_open') { B.returning.add(id); render(); return; }
     if (a === 'return_cancel') { B.returning.delete(id); render(); return; }
@@ -754,7 +754,7 @@
       const sv = d.ship_via.trim();
       if (!sv) { cardErr(id, "Pick the trucker's Ship Via."); return; }
       if (!shipViaChoices().some(c => c.ship_via === sv)) { cardErr(id, sv + " isn't a Ship Via code in Acumatica. Pick one from the list."); return; }
-      if (!confirm('Lock in ' + sv + ' for ' + l.load_nbr + '?')) return;
+      if (!await askConfirm('Lock in ' + sv + ' for ' + l.load_nbr + '?', { ok: 'Lock in' })) return;
       lact(id, async () => { await rpc('dispatch_confirm_load', { p_id: id, p_ship_via: sv, p_contractor: d.contractor, p_notes: d.notes.trim() || l.notes || '' }); B.drafts.delete(id); if (l.ships.length) await apply(id); }); return;   // a resend-only load has nothing to write to Acumatica
     }
     if (a === 'chg_open') { B.changing.add(id); B.open.add(id); render(); return; }
@@ -766,7 +766,7 @@
       if (!shipViaChoices().some(c => c.ship_via === sv)) { cardErr(id, sv + " isn't a Ship Via code" + (D.env === 'test' ? ' that exists in TEST' : ' in Acumatica') + '. Pick one from the list.'); return; }
       if (sv === l.ship_via) { cardErr(id, l.load_nbr + ' is already on ' + sv + '.'); return; }
       if (!why) { cardErr(id, 'Say why the trucker is changing.'); return; }
-      if (!confirm(`Change ${l.load_nbr} from ${l.ship_via} to ${sv}?\n\nThis rewrites Ship Via on ${plural(l.count, 'shipment')} in ${D.env === 'test' ? 'Acumatica TEST' : 'Acumatica'}. Picks and checks are kept. Reprint the load sheet afterwards.`)) return;
+      if (!await askConfirm(`Change ${l.load_nbr} from ${l.ship_via} to ${sv}?\n\nThis rewrites Ship Via on ${plural(l.count, 'shipment')} in ${D.env === 'test' ? 'Acumatica TEST' : 'Acumatica'}. Picks and checks are kept. Reprint the load sheet afterwards.`, { ok: 'Change trucker' })) return;
       lact(id, async () => {
         await rpc('dispatch_change_trucker', { p_id: id, p_ship_via: sv, p_contractor: (codeInfo(sv) || {}).description || '', p_reason: why });
         B.changing.delete(id); delete d.chg_via; delete d.chg_why;
@@ -780,7 +780,7 @@
     if (a === 'unstick') { lact(id, () => rpc('dispatch_load_action', { p_id: id, p_action: 'unstick' })); }
   }
 
-  document.getElementById('app').addEventListener('click', e => {
+  document.getElementById('app').addEventListener('click', async e => {
     const pick = e.target.closest('.rail [data-open]');
     if (pick) { B.cur = Number(pick.dataset.open); render(); return; }
     const lt = e.target.closest('[data-ltab]');
@@ -808,7 +808,7 @@
       const ids = [...B.rsSel], to = B.rsTo;
       if (!ids.length || !to) return;
       const nm = to.startsWith('new:') ? 'a new ' + to.slice(4) + ' load' : (B.loads.find(x => String(x.id) === to) || {}).load_nbr;
-      if (!confirm('Add ' + plural(ids.length, 'resend invoice') + ' to ' + nm + '?')) return;
+      if (!await askConfirm('Add ' + plural(ids.length, 'resend invoice') + ' to ' + nm + '?', { ok: 'Add to load' })) return;
       act(async () => {
         const target = to.startsWith('new:') ? await newLoad(to.slice(4), []) : Number(to);
         await rpc('dispatch_resend_assign', { p_ids: ids, p_load: target });
@@ -852,7 +852,7 @@
     }
     if (a === 'renumber') {
       const l = B.loads.find(x => x.id === id);
-      const v = prompt(`Load number for ${l.load_nbr}. Type just the number (e.g. 5, 05ADD for an addition, 05ADD2 for a second one) and the load's L-DDMM- is added:`, '');
+      const v = await askText(`Load number for ${l.load_nbr}. Type just the number (e.g. 5, 05ADD for an addition, 05ADD2 for a second one) and the load's L-DDMM- is added:`, '');
       if (v === null || !v.trim() || v.trim().toUpperCase() === l.load_nbr) return;
       act(() => rpc('dispatch_set_load_nbr', { p_id: id, p_nbr: v }));
       return;
@@ -866,7 +866,7 @@
         if (!d.day || !d.time) { toast('Enter the day and the time the trucker is coming.', true); return; }
         const t = new Date(`${d.day}T${d.time}:00-05:00`);
         if (isNaN(t)) { toast('That day or time is not valid.', true); return; }
-        if (t.getTime() < Date.now() - 60e3 && !confirm(`${pickupLabel(t.toISOString())} has already passed. Save it anyway?`)) return;
+        if (t.getTime() < Date.now() - 60e3 && !await askConfirm(`${pickupLabel(t.toISOString())} has already passed. Save it anyway?`, { ok: 'Save anyway' })) return;
         iso = t.toISOString();
       }
       act(async () => { await rpc('dispatch_set_pickup', { p_id: id, p_at: iso }); B.pk.delete(id); toast(iso ? `${l.load_nbr}: pickup ${pickupLabel(iso)}` : `${l.load_nbr}: pickup time cleared`); });
@@ -874,13 +874,13 @@
     }
     if (a === 'send') {
       const l = B.loads.find(x => x.id === id);
-      if (l && !l.pickup_at && !confirm(`${l.load_nbr} has no pickup time yet.\n\nAsk the trucker what time they are coming and enter it on the Trucker tab. Mark it ready for a trucker anyway?`)) { B.ltab.set(id, 'trucker'); render(); return; }
+      if (l && !l.pickup_at && !await askConfirm(`${l.load_nbr} has no pickup time yet.\n\nAsk the trucker what time they are coming and enter it on the Trucker tab. Mark it ready for a trucker anyway?`, { ok: 'Mark ready anyway', cancel: 'Enter a time' })) { B.ltab.set(id, 'trucker'); render(); return; }
       act(() => rpc('dispatch_load_action', { p_id: id, p_action: 'send' })); return;
     }
     if (a === 'pull_back') { act(() => rpc('dispatch_load_action', { p_id: id, p_action: 'pull_back' })); return; }
     if (a === 'delete') {
       const l = B.loads.find(x => x.id === id);
-      if (l.count && !confirm(`Delete ${l.load_nbr}? Its ${plural(l.count, 'shipment')} go back to "Not on a load".`)) return;
+      if (l.count && !await askConfirm(`Delete ${l.load_nbr}? Its ${plural(l.count, 'shipment')} go back to "Not on a load".`, { ok: 'Delete load', danger: true })) return;
       act(() => rpc('dispatch_delete_load', { p_id: id }));
     }
   });
@@ -895,7 +895,7 @@
     document.getElementById('loadsList').innerHTML = loadsListHtml();
   });
 
-  document.getElementById('app').addEventListener('change', e => {
+  document.getElementById('app').addEventListener('change', async e => {
     const t = e.target;
     if (t.id === 'loadStatus') { B.status = t.value; render(); return; }
     if (t.id === 'loadSort') { B.sortBy = t.value; render(); return; }
@@ -920,7 +920,7 @@
     const id = Number(card.dataset.load);
     if (t.dataset.merge !== undefined && t.value) {
       const l = B.loads.find(x => x.id === id), into = B.loads.find(x => x.id === Number(t.value));
-      if (!confirm(`Move all of ${l.load_nbr} into ${into.load_nbr} and delete ${l.load_nbr}?`)) { t.value = ''; return; }
+      if (!await askConfirm(`Move all of ${l.load_nbr} into ${into.load_nbr} and delete ${l.load_nbr}?`, { ok: 'Merge', danger: true })) { t.value = ''; return; }
       act(async () => {
         if (l.ships.length) await rpc('dispatch_move_shipments', { p_env: D.env, p_shipments: l.ships.map(s => s.shipment_nbr), p_to: into.id });
         await rpc('dispatch_delete_load', { p_id: id });
@@ -957,7 +957,7 @@
       fillShipVias();
       refresh();
       keepFresh(refresh, () => B.busy || editing() || B.sel.size > 0, ['loads', 'load_shipments', 'load_events']);
-      setInterval(() => { if (!B.busy && !editing() && !B.sel.size) refresh(); }, 60 * 1000);
+      setInterval(() => { if (!B.busy && !asking() && !editing() && !B.sel.size) refresh(); }, 60 * 1000);
       AuditTag.start();
     },
   });

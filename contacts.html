@@ -104,7 +104,7 @@
   }
   const save = (kind, scope, key, name, phone) => sb.rpc('lm_contact_save', { p_kind: kind, p_scope: scope, p_key: key, p_name: name, p_phone: phone }).then(r => { if (r.error) throw r.error; });
 
-  document.getElementById('app').addEventListener('click', e => {
+  document.getElementById('app').addEventListener('click', async e => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
     const tr = b.closest('tr');
@@ -113,7 +113,7 @@
         await save(tr.dataset.kind, tr.dataset.scope, tr.dataset.key, tr.querySelector('.cn').value, tr.querySelector('.cp').value);
         toast('Saved');
       }); break;
-      case 'del': if (confirm('Remove this contact?')) act(async () => {
+      case 'del': if (await askConfirm('Remove this contact?', { ok: 'Remove', danger: true })) act(async () => {
         const r = await sb.rpc('lm_contact_delete', { p_id: Number(b.dataset.id) });
         if (r.error) throw r.error;
         toast('Removed');

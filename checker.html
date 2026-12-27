@@ -423,7 +423,7 @@
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && K.sub) closeSub(); });
 
-  document.getElementById('app').addEventListener('click', e => {
+  document.getElementById('app').addEventListener('click', async e => {
     const t = e.target;
     const nx = t.closest('[data-next]');
     if (nx) { if (nx.dataset.next === 'clear-q') { K.q = ''; render(); } else { K.date = jmDate(K.date === jmDate(0) ? -1 : 0); K.sel = null; refresh(); } return; }
@@ -454,7 +454,7 @@
     if (b.dataset.act === 'see_resends') { const box = document.getElementById('rsbox'); if (box) box.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
     if (b.dataset.act === 'finish') {
       const s = checkState(l);
-      if (!confirm(`Finish checking ${l.load_nbr}?\n\n${s.short ? `${plural(s.short, 'item')} checked short. ` : ''}${s.subs ? `${plural(s.subs, 'item')} flagged for substitution. ` : ''}It goes to Invoicing, and you can't change lines after this unless you reopen it.`)) return;
+      if (!await askConfirm(`Finish checking ${l.load_nbr}?\n\n${s.short ? `${plural(s.short, 'item')} checked short. ` : ''}${s.subs ? `${plural(s.subs, 'item')} flagged for substitution. ` : ''}It goes to Invoicing, and you can't change lines after this unless you reopen it.`, { ok: 'Finish check' })) return;
       act(async () => { await saveChain; const { error } = await sb.rpc('dispatch_check_finish', { p_load_id: l.id }); if (error) throw error; const nx = K.loads.find(x => x.id !== l.id && !x.checker_done_at); if (nx) { K.sel = nx.id; K.filter = 'all'; } toast('Check finished. With Invoicing now.', false, { action: { label: 'Undo', fn: () => act(async () => { const r = await sb.rpc('dispatch_check_reopen', { p_load_id: l.id }); if (r.error) throw r.error; toast('Check reopened'); }) } }); });
     }
     if (b.dataset.act === 'bay_arrival' || b.dataset.act === 'bay_departure') {
@@ -476,7 +476,7 @@
   document.getElementById('app').addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.id === 'whoName') { e.preventDefault(); document.querySelector('[data-whogo]').click(); }
   });
-  document.getElementById('app').addEventListener('change', e => {
+  document.getElementById('app').addEventListener('change', async e => {
     const t = e.target;
     if (t.id === 'datePick' && t.value) { K.date = t.value; K.sel = null; refresh(); return; }
     const row = t.closest && t.closest('.item[data-item]');
@@ -490,7 +490,7 @@
       if (!t.checked) { const n = qtyOf(row, line); saveItem(row, n === undefined ? null : n, false); return; }
       const n = qtyOf(row, line);
       if (n == null) { t.checked = false; toast('Enter the checked quantity first (or tap = ' + fmt(line.picked_qty != null ? line.picked_qty : line.required) + ')', true); return; }
-      if (isSuspect(line, n) && !confirm(`${line.description || line.inventory_id}\n\nPicked ${fmt(line.picked_qty)}, you counted ${fmt(n)}.\n\nIs that really all that is here?`)) { t.checked = false; return; }
+      if (isSuspect(line, n) && !await askConfirm(`${line.description || line.inventory_id}\n\nPicked ${fmt(line.picked_qty)}, you counted ${fmt(n)}.\n\nIs that really all that is here?`, { ok: 'Yes, that is all', cancel: 'Count again' })) { t.checked = false; return; }
       saveItem(row, n, true);
     }
   });

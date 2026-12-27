@@ -389,8 +389,8 @@
         await call('build_add_check', { p_item_id: Number(id), p_label: t.value }, 'Step added'); break;
       }
       case 'rmchk': { const c = X.items.flatMap(i => i.checks).find(c => c.id === Number(id));
-        if (c && confirm(`Remove "${c.label}"?`)) await call('build_remove_check', { p_check_id: Number(id) }); break; }
-      case 'archive': if (item && confirm(`Archive "${item.name}"? It leaves the list but can be restored.`)) await call('build_archive_item', { p_id: Number(id), p_archived: true }, 'Archived'); break;
+        if (c && await askConfirm(`Remove "${c.label}"?`, { ok: 'Remove', danger: true })) await call('build_remove_check', { p_check_id: Number(id) }); break; }
+      case 'archive': if (item && await askConfirm(`Archive "${item.name}"? It leaves the list but can be restored.`)) await call('build_archive_item', { p_id: Number(id), p_archived: true }, 'Archived'); break;
       case 'restore': await call('build_archive_item', { p_id: Number(id), p_archived: false }, 'Restored'); break;
       case 'note': if (item) {
         const d = openDialog(`<h2>Add a note: ${esc(item.name)}</h2><label class="f" for="f_note">Note</label><textarea id="f_note" maxlength="500" data-mention placeholder="e.g. @Marcus Brown delayed by rain, back on Monday. Type @ to tag someone."></textarea>

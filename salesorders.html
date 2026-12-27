@@ -320,7 +320,7 @@
     const where = D.env === 'test' ? 'Acumatica TEST' : 'live Acumatica';
     const groups = byDate(orders), later = Object.keys(groups).filter(d => d !== S.date).sort();
     const note = later.length ? `\n\nFuture Ship On: ${later.map(d => `${plural(groups[d].length, 'order')} dated ${niceDate(d)} ${d.slice(0, 4)}`).join('; ')}.` : '';
-    if (!confirm(`Create shipments for ${plural(orders.length, 'order')} dated ${niceDate(S.date)} ${S.date.slice(0, 4)} in ${where}?${note}\n\nAcumatica ships only what's available; orders with nothing in stock get no shipment.`)) return;
+    if (!await askConfirm(`Create shipments for ${plural(orders.length, 'order')} dated ${niceDate(S.date)} ${S.date.slice(0, 4)} in ${where}?${note}\n\nAcumatica ships only what's available; orders with nothing in stock get no shipment.`, { ok: 'Create shipments' })) return;
     S.busy = true; render();
     try {
       S.results = [];
@@ -343,7 +343,7 @@
     const orders = [...S.sel];
     if (!orders.length) return;
     const where = D.env === 'test' ? 'Acumatica TEST' : 'live Acumatica';
-    if (!confirm(`Ship and invoice ${plural(orders.length, 'order')} dated ${niceDate(S.date)} ${S.date.slice(0, 4)} in ${where}?\n\nEach order gets a shipment that is confirmed and invoiced straight away, with no picking or checking. Everything Acumatica has available is shipped. Releasing the invoice stays with Accounts.`)) return;
+    if (!await askConfirm(`Ship and invoice ${plural(orders.length, 'order')} dated ${niceDate(S.date)} ${S.date.slice(0, 4)} in ${where}?\n\nEach order gets a shipment that is confirmed and invoiced straight away, with no picking or checking. Everything Acumatica has available is shipped. Releasing the invoice stays with Accounts.`, { ok: 'Ship and invoice' })) return;
     S.busy = true; S.results = [];
     try {
       for (let i = 0; i < orders.length; i++) {
@@ -450,7 +450,7 @@
   startPage({
     page: 'salesorders', role: 'batcher', title: 'Sales Orders',
     onEnvChange: () => { S.sel.clear(); S.results = null; refresh(); },
-    onReady: () => { refresh(); setInterval(() => { if (!editing()) refresh(); }, 60 * 1000); },
+    onReady: () => { refresh(); setInterval(() => { if (!editing() && !asking()) refresh(); }, 60 * 1000); },
   });
 </script>
 </body>

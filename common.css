@@ -278,6 +278,19 @@ button { touch-action:manipulation; }
 .saved.on { animation:savedfade 2.2s ease; }
 @keyframes savedfade { 0%,70% { opacity:1; } 100% { opacity:0; } }
 
+/* In-app question boxes and the top-bar search */
+dialog.ask { border:0; border-radius:14px; padding:20px; margin:auto; width:min(460px,calc(100vw - 24px)); max-height:calc(100vh - 24px); overflow-y:auto; background:var(--surface); color:var(--text); box-shadow:0 20px 60px rgba(0,0,0,.35); border-top:4px solid var(--gold); }
+dialog.ask.wide { width:min(980px,calc(100vw - 24px)); }
+dialog.ask::backdrop { background:rgba(10,20,40,.55); }
+.ask-h { font-size:16px; font-weight:700; color:var(--navy); line-height:1.4; white-space:pre-line; overflow-wrap:anywhere; }
+.ask-b { font-size:14px; line-height:1.5; margin-top:10px; white-space:pre-line; overflow-wrap:anywhere; }
+.ask-in { width:100%; margin-top:14px; font:inherit; font-size:17px; padding:10px 12px; min-height:48px; border:1px solid var(--border2); border-radius:8px; background:var(--surface); color:var(--text); }
+.ask-btns { display:flex; gap:10px; justify-content:flex-end; margin-top:18px; }
+.ask-btns .btn { min-height:48px; min-width:110px; font-size:15px; white-space:normal; }
+.btn.primary.red, .btn.primary.red:hover:not(:disabled) { background:var(--bad); border-color:var(--bad); color:#fff; }
+.gsres { overflow-x:auto; }
+@media (max-width:520px) { .ask-btns .btn { flex:1; } }
+
 /* Skeleton loaders */
 .skel-wrap { display:grid; gap:12px; }
 .skel-card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:16px; display:grid; gap:10px; }
@@ -394,3 +407,29 @@ input[data-qty] { scroll-margin: 35vh 0; }
   .railbox.open .rail { display:flex; }
 }
 .addr { font-size:11px; font-weight:400; overflow:hidden; text-overflow:ellipsis; }
+
+/* Small print is hard to read on a warehouse floor: a size up on phones and tablets. */
+@media (max-width:1279px), (pointer:coarse) {
+  .muted, .warnbox, .sync, .lstats, .prog-note { font-size:13.5px; }
+  .tag, .tag.kind { font-size:11.5px; }
+  .pill { font-size:12.5px; }
+  .kpi .l, .kpi .s { font-size:12.5px; }
+  .cust, span.cust, .rl .sub, .item .meta { font-size:13.5px; }
+  .addr { font-size:12.5px; }
+  table.ships, table.items { font-size:13.5px; }
+  table.ships th, table.items th { font-size:11.5px; }
+}
+
+/* A table too wide for the screen, stacked (see stackTables in common.js). */
+table.stack, table.stack > tbody, table.stack > thead, table.stack > tfoot { display:block; width:100% !important; min-width:0 !important; }
+table.stack tr { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:6px 12px; align-items:start; padding:10px 8px; border-top:1px solid var(--border); }
+table.stack tr > td, table.stack tr > th { display:block; width:auto !important; max-width:none !important; min-width:0 !important; padding:0 !important; border:0 !important; text-align:left !important; white-space:normal !important; overflow-wrap:anywhere; }
+table.stack td[colspan] { grid-column:1 / -1; }
+table.stack td[data-label]:not(:empty)::before { content:attr(data-label); display:block; font-size:10.5px; font-weight:700; text-transform:uppercase; letter-spacing:.3px; color:var(--text-muted); }
+table.stack td:empty { display:none; }
+table.stack tr.stack-head { display:flex; flex-wrap:wrap; gap:8px 14px; }
+table.stack tr.stack-head > th:not(.keep) { display:none !important; }
+table.stack tr.stack-head:not(:has(th.keep)) { display:none; }
+table.stack tr.sel > td { background:none; }
+table.stack tr.sel { background:var(--accent-bg); }
+

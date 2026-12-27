@@ -415,7 +415,7 @@
     window.open(data.signedUrl, '_blank', 'noopener');
   }
 
-  document.getElementById('app').addEventListener('click', e => {
+  document.getElementById('app').addEventListener('click', async e => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
     const id = b.dataset.load ? Number(b.dataset.load) : T.detailId;
@@ -431,7 +431,7 @@
       case 'printsheet': window.open('loadsheet.html?print=' + id, '_blank'); break;
       case 'release': {
         const l = T.detail.load;
-        const why = prompt(`Release ${l.load_nbr} without pick / check?\n\nUse this only when the goods already left and the invoices are already done. It leaves Picking, Checker and Invoicing, and appears here ready for a load sheet. Nothing is written to Acumatica.\n\nWhy is it being released?`);
+        const why = await askText(`Release ${l.load_nbr} without pick / check?\n\nUse this only when the goods already left and the invoices are already done. It leaves Picking, Checker and Invoicing, and appears here ready for a load sheet. Nothing is written to Acumatica.\n\nWhy is it being released?`);
         if (why == null) break;
         if (!why.trim()) { toast('Say why the load is being released', true); break; }
         act(async () => { const { error } = await sb.rpc('dispatch_release_unchecked', { p_load_id: id, p_reason: why.trim() }); if (error) throw error; toast(`${l.load_nbr} released`); });
@@ -439,12 +439,12 @@
       }
       case 'closeload': {
         const l = T.detail.load;
-        if (!confirm(`Close ${l.load_nbr}?\n\nThe driver's phone is released and no more photos are accepted for this load.`)) break;
+        if (!await askConfirm(`Close ${l.load_nbr}?\n\nThe driver's phone is released and no more photos are accepted for this load.`)) break;
         act(async () => {
           let r = await sb.rpc('lm_close_load', { p_load_id: id });
           if (r.error && r.error.code === 'LM412') throw r.error;
           if (r.error && r.error.code === 'LM409') {
-            if (!confirm(`${r.error.message}\n\nClose it anyway?`)) return;
+            if (!await askConfirm(`${r.error.message}\n\nClose it anyway?`)) return;
             r = await sb.rpc('lm_close_load', { p_load_id: id, p_force: true });
           }
           if (r.error) throw r.error;
@@ -454,7 +454,7 @@
       }
       case 'completeload': {
         const l = T.detail.load, open = (T.detail.stops || []).filter(s => ['pending', 'on_the_way', 'arrived'].includes(s.status)).length;
-        const why = prompt(`Complete ${l.load_nbr} from the office?\n\n${plural(open, 'open stop')} will be marked not delivered (or partly delivered if some items were already handed over), and return sheets are made for whatever did not go out. The driver's phone shows the load as finished. You can then close it once security has cleared the truck.\n\nWhy is it being completed from the office?`);
+        const why = await askText(`Complete ${l.load_nbr} from the office?\n\n${plural(open, 'open stop')} will be marked not delivered (or partly delivered if some items were already handed over), and return sheets are made for whatever did not go out. The driver's phone shows the load as finished. You can then close it once security has cleared the truck.\n\nWhy is it being completed from the office?`);
         if (why == null) break;
         if (!why.trim()) { toast('Say why the load is being completed', true); break; }
         act(async () => { const { error } = await sb.rpc('lm_complete_load', { p_load_id: id, p_note: why.trim() }); if (error) throw error; toast('Load completed'); });
@@ -462,7 +462,7 @@
       }
       case 'unassign': {
         const l = T.detail.load, m = T.detail.lm;
-        const why = prompt(`Unassign ${l.load_nbr} from ${m && m.claimed_name ? m.claimed_name : 'the driver'}?\n\nThe driver's phone goes back to the scan screen so they can scan the right load.\nWhy is it being unassigned?`);
+        const why = await askText(`Unassign ${l.load_nbr} from ${m && m.claimed_name ? m.claimed_name : 'the driver'}?\n\nThe driver's phone goes back to the scan screen so they can scan the right load.\nWhy is it being unassigned?`);
         if (why == null) break;
         if (!why.trim()) { toast('Say why it is being unassigned', true); break; }
         act(async () => { const { error } = await sb.rpc('lm_unassign', { p_load_id: id, p_reason: why.trim() }); if (error) throw error; toast('Unassigned'); });
@@ -495,7 +495,7 @@
           if (el) el.outerHTML = liveBadge();
         });
     } catch (e) { T.rt = 'poll'; }
-    setInterval(() => { if (document.visibilityState === 'visible' && !T.busy) refreshAll(); }, POLL_MS);
+    setInterval(() => { if (document.visibilityState === 'visible' && !T.busy && !asking()) refreshAll(); }, POLL_MS);
   }
 
   startPage({

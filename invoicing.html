@@ -647,12 +647,12 @@
     const openSubs = V.subs.filter(s => lids.has(s.load_id));
     if (openSubs.length) {
       const list = openSubs.slice(0, 5).map(s => `${s.load.load_nbr}: ${s.desc}`).join('\n');
-      if (!confirm(`${plural(openSubs.length, 'substitution')} not complete yet on ${lids.size > 1 ? 'these loads' : 'this load'}:\n\n${list}${openSubs.length > 5 ? '\n…' : ''}\n\nThe invoice may not show the substituted item yet.\n\nPrint anyway?`)) return;
+      if (!await askConfirm(`${plural(openSubs.length, 'substitution')} not complete yet on ${lids.size > 1 ? 'these loads' : 'this load'}:\n\n${list}${openSubs.length > 5 ? '\n…' : ''}\n\nThe invoice may not show the substituted item yet.\n\nPrint anyway?`, { ok: 'Print anyway' })) return;
     }
     const again = items.filter(x => V.prints.has(x.nbr));
     let reason = null;
     if (again.length) {
-      reason = prompt(`${plural(again.length, 'invoice')} already printed (${again.slice(0, 4).map(x => x.nbr).join(', ')}${again.length > 4 ? '…' : ''}).\nThese come out marked REPRINT and are logged.\n\nWhy are they being reprinted?`);
+      reason = await askText(`${plural(again.length, 'invoice')} already printed (${again.slice(0, 4).map(x => x.nbr).join(', ')}${again.length > 4 ? '…' : ''}).\nThese come out marked REPRINT and are logged.\n\nWhy are they being reprinted?`);
       if (reason == null) return;
       if (!reason.trim()) { toast('A reprint needs a reason', true); return; }
     }
@@ -685,7 +685,7 @@
       });
       InvoicePrint.show(pages);       // returns once the print dialog is closed
       // The browser can't tell a printed page from a cancelled dialog, so ask. "No" voids these prints.
-      if (!confirm(`Did the ${plural(items.length, 'invoice')} print?\n\nOK = yes, they printed.\nCancel = no, it was cancelled or failed (it won't count as a print).`)) {
+      if (!await askConfirm(`Did the ${plural(items.length, 'invoice')} print?\n\nOK = yes, they printed.\nCancel = no, it was cancelled or failed (it won't count as a print).`, { ok: 'Yes, they printed', cancel: 'No, they did not' })) {
         const v = await sb.rpc('invoice_print_void', { p_ids: ids, p_note: 'Person said it did not print' });
         if (v.error) throw v.error;
         toast('Marked as not printed. You can print again.');
@@ -849,7 +849,7 @@
     finally { V.busy = false; await refresh(); }
   }
 
-  document.getElementById('app').addEventListener('click', e => {
+  document.getElementById('app').addEventListener('click', async e => {
     if (e.target.closest('[data-gone-ack]')) { goneAckClick(e.target, refresh); return; }
     const sOpen = e.target.closest('[data-subopen]');
     if (sOpen) {
@@ -879,7 +879,7 @@
         .filter(x => x.qty > 0 && !(subRowOf(s, { shipment: x.shipment }) || {}).state?.startsWith('done'));
       if (!lines.length) { toast('Enter a quantity for at least one customer', true); return; }
       const where = D.env === 'test' ? 'Acumatica TEST' : 'live Acumatica';
-      if (!confirm(`Create ${plural(lines.length, 'order')} for ${u.pick.description || u.pick.inventory_id} in ${where}?\n\nEach customer gets its own sales order and shipment, confirmed and added to ${s.load.load_nbr}. This takes about 30 seconds per customer.`)) return;
+      if (!await askConfirm(`Create ${plural(lines.length, 'order')} for ${u.pick.description || u.pick.inventory_id} in ${where}?\n\nEach customer gets its own sales order and shipment, confirmed and added to ${s.load.load_nbr}. This takes about 30 seconds per customer.`)) return;
       act(async () => {
         u.msg = 'Working… keep this page open.';
         renderSubs();
@@ -898,7 +898,7 @@
       const l = V.pend.find(x => x.id === Number(co.dataset.closeout));
       if (!l) return;
       const done = l.ships.filter(s => s.check_result === 'applied').length;
-      const why = prompt(`Close out ${l.load_nbr}? It can't ship.\n\nIt leaves this list and nothing more is written to Acumatica.${done ? `\n${plural(done, 'shipment')} already confirmed in Acumatica stay confirmed.` : ''}\nThe other shipments stay as they are in Acumatica.\n\nWhy can't it ship?`);
+      const why = await askText(`Close out ${l.load_nbr}? It can't ship.\n\nIt leaves this list and nothing more is written to Acumatica.${done ? `\n${plural(done, 'shipment')} already confirmed in Acumatica stay confirmed.` : ''}\nThe other shipments stay as they are in Acumatica.\n\nWhy can't it ship?`);
       if (why == null) return;
       if (why.trim().length < 3) { toast("Say why the load can't ship", true); return; }
       act(async () => {
@@ -919,7 +919,7 @@
       const lines = pLinesOf(l), fin = finalOf(l);
       const low = lines.filter(x => fin.get(pkey(x.nbr, x.line_nbr)) < x.shipped).length;
       const where = D.env === 'test' ? 'Acumatica TEST' : 'live Acumatica';
-      if (!confirm(`Confirm ${l.load_nbr} in ${where}?\n\n${plural(new Set(lines.map(x => x.nbr)).size, 'shipment')} will be confirmed${low ? `, with ${plural(low, 'line')} lowered or removed` : ''}.`)) return;
+      if (!await askConfirm(`Confirm ${l.load_nbr} in ${where}?\n\n${plural(new Set(lines.map(x => x.nbr)).size, 'shipment')} will be confirmed${low ? `, with ${plural(low, 'line')} lowered or removed` : ''}.`)) return;
       act(async () => {
         if (l.check_status !== 'partial') { const { error } = await sb.rpc('dispatch_check_save', { p_load_id: l.id, p_lines: pPayload(l) }); if (error) throw error; }
         const r = await callAcu('check_confirm', { load_id: l.id });
@@ -976,7 +976,7 @@
       const shown = new Set(visible().map(s => s.shipment_nbr));
       const hid = nbrs.filter(n => !shown.has(n)).length;
       const where = D.env === 'test' ? 'Acumatica TEST' : 'live Acumatica';
-      if (!confirm(`Prepare ${plural(nbrs.length, 'invoice')} in ${where}?${hid ? `\n\n${hid} of them are hidden by your current filters.` : ''}\n\nReleasing them stays with Accounts.`)) return;
+      if (!await askConfirm(`Prepare ${plural(nbrs.length, 'invoice')} in ${where}?${hid ? `\n\n${hid} of them are hidden by your current filters.` : ''}\n\nReleasing them stays with Accounts.`)) return;
       act(async () => {
         const r = await callAcu('invoice_request', { env: D.env, shipments: nbrs });
         if (!r.ok) throw new Error(r.error || "Couldn't queue the invoices");

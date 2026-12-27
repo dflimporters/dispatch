@@ -160,13 +160,19 @@
     return q;
   }
   const channel = () => { const c = { on: () => c, subscribe: () => c }; return c; };
+  // preview/data/*.js add to these: tables, rpcs (name -> fn(args)), functions (edge function name -> fn(body)).
+  window.FAKE = { tables, rpcs, functions: {}, from, today, at, nowIso, ddmm, customers, items, shipments, lines, loads, loadShips, events, orders };
   window.supabase = { createClient: () => ({
     auth: { getSession: async () => ({ data: { session: { access_token: 'preview', user: { id: 'preview', email: 'sam.sample@example.com' } } } }), signOut: async () => {}, signInWithOAuth: async () => ({}) },
-    from, rpc, channel, removeChannel() {},
+    from, rpc, channel, removeChannel() {}, functions: { invoke: async (name, o) => ({ data: (window.FAKE.functions[name] || (() => ({ ok: true })))((o && o.body) || {}), error: null }) },
+    storage: { from: () => ({ createSignedUrl: async () => ({ data: null, error: null }), createSignedUrls: async () => ({ data: [], error: null }) }) },
   }) };
   // The buttons that would call Acumatica just say yes.
   window.fetch = async (url, opts) => {
     const b = JSON.parse((opts && opts.body) || '{}');
+    const fn = window.FAKE.functions[String(url).split('/functions/v1/')[1]];
+    const own = fn && fn(b);
+    if (own) return new Response(JSON.stringify(own), { status: 200 });
     const results = (b.orders || []).map(n => ({ order_nbr: n, state: b.action === 'ship_invoice' ? 'invoiced' : 'created', shipments: ['DEMO-NEW'], detail: 'Preview only' }));
     return new Response(JSON.stringify({ ok: true, success: true, upserted: shipments.length, lines: lines.length, results, files: [] }), { status: 200 });
   };
