@@ -6,3 +6,9 @@
 dll file.txt
 contacts.csv
 preview/out/
+
+# The app icons and splash screens are part of the site.
+!assets/*.png
+!assets/splash/*.png
+!driver/*.png
+!count/*.png
