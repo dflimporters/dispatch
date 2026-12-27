@@ -4,7 +4,7 @@
 const fs = require('fs'), path = require('path'), { execSync } = require('child_process');
 const root = path.join(__dirname, '..');
 const out = process.argv[2] || path.join(__dirname, 'out', 'preview.html');
-const PAGES = ['index.html', 'batcher.html', 'picking.html', 'checker.html'];
+const PAGES = ['index.html', 'batcher.html', 'salesorders.html', 'picking.html', 'checker.html'];
 
 const read = (ver, f) => ver === 'new' ? fs.readFileSync(path.join(root, f))
   : execSync(`git show origin/main:${f}`, { cwd: root, maxBuffer: 1 << 26 });

@@ -82,7 +82,24 @@
     pickLines.push(r);
   }));
 
+  // Sales orders still to be shipped. Zones use the codes the page groups into tabs.
+  const orderZones = ['KINGSTON', 'KINGSTON', 'PORTMORE', 'SPANISHTOWN', 'MANDEVILLE', 'MOBAY', 'OCHORIOS', 'MAYPEN'];
+  const orders = [], orderLines = [];
+  for (let i = 0; i < 24; i++) {
+    const c = customers[(i * 5) % customers.length];
+    let q = 0, v = 0, total = 0, short = 0;
+    for (let k = 0; k < 2 + (i % 3); k++) {
+      const it = items[(i * 3 + k) % items.length], n = 3 + ((i * 5 + k * 7) % 20), oh = k === 0 && i % 6 === 2 ? n - 2 : n + 40;
+      orderLines.push({ order_type: 'SO', order_nbr: 'DSO' + (8100 + i), line_nbr: k + 1, inventory_id: it[0], line_description: it[1], order_qty: n, open_qty: n, qty_on_hand_71: oh, qty_on_hand_ash: 200 });
+      q += n; v += n * 1.6; total += n * 3450; if (n > oh) short++;
+    }
+    orders.push({ order_nbr: 'DSO' + (8100 + i), status: i % 9 === 4 ? 'Back Order' : i % 11 === 7 ? 'Credit Hold' : 'Open', order_date: today, sched_shipment: today,
+      customer_id: c[0], customer_name: c[1], shipping_zone: orderZones[(i * 3) % orderZones.length], order_total: total, open_qty: q, open_volume: Math.round(v),
+      short_lines: short, open_shipments: i % 10 === 5 ? 1 : 0, created_on: at(-60 - i * 190) });
+  }
+
   const tables = {
+    so_ordered_items: orderLines,
     shipments, shipments_test: shipments, shipment_lines: lines, loads, load_shipments: loadShips, load_events: events,
     invoice_resends: [],
     truck_types: [['Van', 120], ['5 Ton', 400], ['10 Ton', 800], ['12 Ton', 900]].map(([name, capacity_volume]) => ({ name, capacity_volume, active: true })),
@@ -111,6 +128,8 @@
     dispatch_ship_via_ranked: () => ['A', 'B', 'C', 'D'].map((x, i) => ({ ship_via: 'DEMO TRK ' + x, description: 'Demo Trucker ' + x, ships: 90 - i * 17 })),
     dispatch_order_created: a => shipments.filter(s => a.p_nbrs.includes(s.order_nbr)).map(s => ({ order_nbr: s.order_nbr, created_on: at(s.created_on.includes('T11') ? -60 : -3 * 1440) })),
     dispatch_transfer_cycle: () => null,
+    dispatch_sales_orders: a => orders.filter(o => a.p_statuses.includes(o.status)),
+    dispatch_so_synced_at: () => at(-4),
     dispatch_customer_kinds: () => [{ customer_id: 'C011', kind: 'donation' }],
     dispatch_customer_addresses: () => customers.map(c => ({ customer_id: c[0], address: c[3], city: '' })),
     dispatch_audit_active: () => [],
@@ -146,5 +165,9 @@
     from, rpc, channel, removeChannel() {},
   }) };
   // The buttons that would call Acumatica just say yes.
-  window.fetch = async () => new Response(JSON.stringify({ ok: true, success: true, upserted: shipments.length, lines: lines.length }), { status: 200 });
+  window.fetch = async (url, opts) => {
+    const b = JSON.parse((opts && opts.body) || '{}');
+    const results = (b.orders || []).map(n => ({ order_nbr: n, state: b.action === 'ship_invoice' ? 'invoiced' : 'created', shipments: ['DEMO-NEW'], detail: 'Preview only' }));
+    return new Response(JSON.stringify({ ok: true, success: true, upserted: shipments.length, lines: lines.length, results, files: [] }), { status: 200 });
+  };
 })();

@@ -91,13 +91,15 @@
 
   /* Below a wide screen, the two columns become two switchable lists. */
   .panes { display:none; }
-  @media (max-width:1279px) {
+  @media (max-width:1399px) {
     .panes { display:flex; margin-bottom:12px; }
     .panes button { flex:1; min-height:44px; font-size:14px; font-weight:600; }
     .cols { grid-template-columns:minmax(0,1fr); }
     .cols[data-pane=free] > .lcol, .cols[data-pane=loads] > .fcol { display:none; }
     .cols h2 { display:none; }
   }
+  .lpick { display:none; }
+  @media (max-width:760px) { .lpick { display:block; margin-bottom:10px; } #loadsList .lcard:not(.cur) { display:none; } }
   .dates .chips { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; white-space:nowrap; max-width:100%; }
   .dates .chip { flex:none; }
   @media (max-width:640px) {
@@ -106,10 +108,7 @@
     .bar1 [data-act=suggest] { flex:1; }
     .bar1 .sync { order:1; flex:1; }
     .bar1 [data-act=sync_live], .bar1 [data-act=sync_test] { order:1; }
-    .kpis { grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
-    .kpi { padding:9px 6px 8px; text-align:center; border-radius:10px; }
-    .kpi .l { font-size:11px; line-height:1.2; min-height:2.4em; }
-    .kpi .s { display:none; }
+    .kpis { display:none; }
     .warnbox.info { font-size:12px; }
     /* Each shipment becomes a small card: number and value, customer, then quantity and volume. */
     .cols table.ships, .cols table.ships tbody { display:block; }
@@ -148,7 +147,7 @@
 <script src="common.js"></script>
 <script src="audit-tag.js"></script>
 <script>
-  const B = { date: jmDate(0), free: [], hasSv: [], loads: [], dates: [], sel: new Set(), sync: null, busy: false, wave: loadWaveFilter('batcher'), tab: loadKindTab(), pane: 'free',
+  const B = { date: jmDate(0), free: [], hasSv: [], loads: [], dates: [], sel: new Set(), sync: null, busy: false, wave: loadWaveFilter('batcher'), tab: loadKindTab(), pane: 'free', cur: null,
     ltab: new Map(), pk: new Map(),   // pk: pickup day/time typed but not saved, per load id
     drafts: new Map(), returning: new Set(), changing: new Set(), was: new Map(), poll: null, open: new Set(), seen: new Set(),
     cycle: null, cycMap: new Map(), cycleOnly: false, ordAt: new Map(), focusOnly: false,
@@ -223,7 +222,12 @@
     const all = visLoads(), loads = shownLoads();
     if (!all.length) return `<div class="card"><div class="empty">No ${B.wave !== 'all' ? B.wave + ' ' : ''}loads yet. Use <b>Suggest loads</b>, or tick shipments and add them to a new load.</div></div>`;
     if (!loads.length) return `<div class="card"><div class="empty">No loads match the filter. <button class="btn small" data-act="clear_filter">Clear filter</button></div></div>`;
-    return loads.map(loadCard).join('');
+    const cur = loads.find(l => l.id === B.cur) || loads[0];
+    B.cur = cur.id;
+    // Phones show one load at a time, chosen from a drop-down; wider screens show them all.
+    const inner = l => `<span class="dot ${l.status === 'done' ? 'ok' : l.status === 'partial' ? 'bad' : l.status === 'draft' ? '' : 'part'}"></span><span class="rb"><span class="lnbr">${esc(l.load_nbr)}</span>${loadKindTags(l)}${zoneLine(l)}<span class="sub">${esc(l.ship_via || l.truck_type || 'No truck yet')} · ${plural(l.count, 'shipment')}</span><span class="pkt">${statusPill(l.status)}</span></span>`;
+    return `<div class="lpick">${loadListHtml(inner(cur), loads.map(l => `<button class="rl ${l.id === cur.id ? 'on' : ''}" data-open="${l.id}">${inner(l)}</button>`).join(''), loads.length)}</div>`
+      + loads.map(loadCard).join('');
   }
   function loadFilterHtml() {
     return `<div class="controls" id="loadFilter">
@@ -502,7 +506,7 @@
     const others = B.loads.filter(x => x.status === 'draft' && x.id !== l.id);
     const fit = bestFit(l.vol, l.drops);
     const tab = curTab(l);
-    return `<div class="lcard st-${l.status}" data-load="${l.id}">
+    return `<div class="lcard st-${l.status} ${l.id === B.cur ? 'cur' : ''}" data-load="${l.id}">
       <div class="lhead"><div><span class="lnbr" data-aud="${l.id}">${esc(l.load_nbr)}</span>${AuditTag.html(l.id)}${l.confirm_requested_at || ['confirming', 'confirmed', 'partial'].includes(l.check_status) ? '' : ` <button class="btn small" data-act="renumber" title="Set the real load number">Edit #</button>`} ${loadKindTags(l)}<span class="muted">${esc(l.zones.join(', '))}</span></div>${statusPill(l.status)}</div>
       ${l.returned_note && draft ? `<div class="warnbox bad">Sent back by the liaison: ${esc(l.returned_note)}</div>` : ''}
       ${draft ? `<div class="lctl">
@@ -777,6 +781,8 @@
   }
 
   document.getElementById('app').addEventListener('click', e => {
+    const pick = e.target.closest('.rail [data-open]');
+    if (pick) { B.cur = Number(pick.dataset.open); render(); return; }
     const lt = e.target.closest('[data-ltab]');
     if (lt) { B.ltab.set(Number(lt.closest('[data-load]').dataset.load), lt.dataset.ltab); render(); return; }
     const pc = e.target.closest('[data-pkday]');

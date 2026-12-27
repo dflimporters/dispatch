@@ -253,8 +253,8 @@ function initials(name) {
 // The menu shows only what the signed-in person's roles allow.
 const MENU = [
   ['Plan', [['batcher.html', 'Coordinator', 'batcher', 'batcher'], ['salesorders.html', 'Sales Orders', 'batcher', 'salesorders'], ['transfers.html', 'Transfers', 'batcher', 'transfers']]],
-  ['Dispatch', [['clerk.html', 'Trucker Liaison', 'clerk', 'clerk'],
-    ['tower.html', 'Control Tower', ['supervisor', 'manager'], 'tower'],
+  // Trucker Liaison (clerk.html) is hidden: the same work is on each load's Trucker tab in Coordinator.
+  ['Dispatch', [['tower.html', 'Control Tower', ['supervisor', 'manager'], 'tower'],
     ['loadsheet.html', 'Load sheets', ['supervisor', 'manager', 'invoicer', 'checker'], 'loadsheet'],
     ['security.html', 'Security check', ['security', 'supervisor', 'manager'], 'security'],
     ['contacts.html', 'Contacts', ['supervisor', 'manager'], 'contacts'],
