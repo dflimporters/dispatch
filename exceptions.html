@@ -46,7 +46,20 @@
   .kpis.two { grid-template-columns:repeat(2, minmax(0, 220px)); }
   .none { padding:12px 14px; border-radius:10px; background:var(--warn-bg); color:var(--warn-text); font-size:13.5px; }
   .qhead { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
-  @media (max-width:700px) { .searchrow { flex-direction:column; } .searchrow .btn { padding:11px; } }
+  @media (min-width:641px) { table.rl td.inv .muted { white-space:nowrap; } }
+  @media (max-width:700px) { .searchrow { flex-direction:column; } .searchrow .searchbox { flex:none; width:100%; } .searchrow .btn { padding:11px; } }
+  @media (max-width:640px) {
+    .panel { padding:14px 12px; }
+    .reasonrow .btn { flex:1 1 100%; }
+    table.rl.stack tr { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+    /* Load results: tick box down the left. */
+    table.rl.stack tr:has(> td.cb) { grid-template-columns:28px minmax(0,1fr) minmax(0,1fr); }
+    table.rl.stack tr > td.cb { display:block; grid-column:1; grid-row:1 / span 3; }
+    /* Queue: the reason gets the full width. */
+    table.rl.stack tr[data-id] > td:nth-child(3) { grid-column:1 / -1; }
+  }
+  :root[data-theme=dark] table.rl th { background:var(--surface); }
+  :root[data-theme=dark] table.rl td { border-color:var(--border); }
 </style>
 </head>
 <body>

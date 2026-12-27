@@ -362,6 +362,7 @@ dialog.ask::backdrop { background:rgba(10,20,40,.55); }
 :root[data-theme=dark] input.txt, :root[data-theme=dark] input[type=date], :root[data-theme=dark] .searchbox, :root[data-theme=dark] input[type=number],
 :root[data-theme=dark] input[type=search], :root[data-theme=dark] input[type=text] { background:var(--surface); color:var(--text); }
 :root[data-theme=dark] .btn:hover:not(:disabled) { background:#1b2740; }
+:root[data-theme=dark] .btn.link, :root[data-theme=dark] .btn.link:hover:not(:disabled) { background:none; }
 :root[data-theme=dark] .btn.primary, :root[data-theme=dark] .seg button.on, :root[data-theme=dark] .chip.on { background:#2f5fc4; border-color:#2f5fc4; color:#fff; }
 :root[data-theme=dark] .donebar, :root[data-theme=dark] .sumbar, :root[data-theme=dark] .selbar, :root[data-theme=dark] #toasts .toast:not(.bad) { background:#1a3260; color:#fff; }
 :root[data-theme=dark] .lms-tabs, :root[data-theme=dark] .zhead, :root[data-theme=dark] tr.lines-row > td, :root[data-theme=dark] .skel-card { background:var(--surface); }

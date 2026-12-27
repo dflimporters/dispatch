@@ -46,6 +46,32 @@
     #chrome, #app, .toast { display:none !important; }
     #sheetwrap { display:block !important; }
   }
+
+  /* Phones and tablets */
+  #invq, #rreason { font:inherit; font-size:14px; min-width:0 !important; flex:0 1 320px; padding:8px 10px; border:1px solid var(--border2); border-radius:8px; background:var(--surface); color:var(--text); }
+  .dctl label { display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; min-width:0; max-width:100%; }
+  .dctl select { min-width:0; max-width:100%; }
+  .lcard .lhead .pill { white-space:normal; }
+  .lcard .lstats > span { min-width:0; overflow-wrap:anywhere; }
+  a.btn { display:inline-flex; align-items:center; justify-content:center; text-decoration:none; }
+  .dayblk > summary { padding:10px 2px !important; }
+  table.sheettbl { border-collapse:collapse; font-size:13.5px; margin-top:8px; }
+  table.sheettbl th { text-align:left; font-size:11px; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:.3px; padding:6px; border-bottom:1px solid var(--border); }
+  table.sheettbl td { padding:8px 6px; border-top:1px solid var(--border); vertical-align:top; overflow-wrap:anywhere; }
+  table.sheettbl td:first-child, table.sheettbl th:first-child { width:36px; }
+  table.sheettbl:not(.stack) td.mono:nth-child(3) { white-space:nowrap; }
+  #finder table.sheettbl:not(.stack) :is(td.mono, td:nth-child(5)) { white-space:nowrap; }
+  @media (pointer:coarse) { #invq, #rreason { font-size:16px; min-height:44px; } .dctl label { min-height:40px; } }
+  @media (max-width:640px) {
+    #invq, #rreason, .dctl select { flex:1 1 100%; width:100%; }
+    #finder .dctl .btn, .dctl .btn.primary { flex:1 1 100%; }
+    /* trucker and pickup time first, then the buttons two to a row */
+    .lcard { display:flex; flex-direction:column; }
+    .lcard .lhead { display:contents; }
+    .lcard .lactions { order:2; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:4px !important; }
+    .lcard .lactions .btn { white-space:normal; padding-left:8px; padding-right:8px; }
+    .lcard .lactions .btn.primary, .lcard .lactions .btn:only-child { grid-column:1 / -1; }
+  }
 </style>
 </head>
 <body>
@@ -448,7 +474,6 @@
     if (e.target.id === 'day' && e.target.value) { L.date = e.target.value; refresh(); }
     if (e.target.id === 'rvia') { R.via = e.target.value; R.target = ''; render(); }
     if (e.target.id === 'rtarget') { R.target = e.target.value; render(); }
-    if (e.target.id === 'rreason') { R.reason = e.target.value; render(); }
     if (e.target.name === 'rmode') { R.part = e.target.value === 'part'; render(); }
     if (e.target.dataset && e.target.dataset.rsel) {
       const sh = R.rows.find(x => x.shipment_nbr === e.target.dataset.rsel);

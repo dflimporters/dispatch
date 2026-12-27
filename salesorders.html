@@ -88,6 +88,11 @@
     .so-bar input[type=date] { width:140px; }
     table.so > tbody > tr:not(.lines-row) { grid-template-columns:30px auto auto minmax(0,1fr); grid-template-areas:"pick nbr status val" "pick cust cust cust" "pick zone entered entered" "pick qty vol shipon" "pick notes notes notes"; }
     table.so td.notes-c { justify-self:start; text-align:left; }
+    table.so > tbody > tr:not(.lines-row) > td { overflow-wrap:anywhere; }
+  }
+  @media (max-width:359px) {
+    table.so > tbody > tr:not(.lines-row) { grid-template-columns:30px minmax(0,1fr) auto; grid-template-areas:"pick nbr val" "pick status status" "pick cust cust" "pick zone zone" "pick entered entered" "pick shipon shipon" "pick qty vol" "pick notes notes"; }
+    table.so td.shipon-c { text-align:left; }
     table.so td.shipon-c { text-align:right; }
   }
   :root[data-theme=dark] table.so th { background:var(--surface); }

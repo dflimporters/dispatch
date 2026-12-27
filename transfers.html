@@ -57,6 +57,28 @@
   .listhead { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:12px 14px; margin-bottom:10px; }
   .listhead .lnbr { font-size:17px; }
   .print-head { display:none; }
+  .tctl label { max-width:100%; flex-wrap:wrap; }
+  .tctl select { max-width:100%; min-width:0; }
+  .listhead .lactions { flex-wrap:wrap; }
+  @media (pointer:coarse) { table.tlist input.q, .perc, .tctl input[type=number], .addbox input[type=search], .tctl select { min-height:44px; font-size:16px; } }
+  @media screen and (max-width:640px) {
+    /* Stacked item rows: tick box down the left; item, description and stock across. */
+    table.tlist.stack tr[data-item] { grid-template-columns:28px repeat(3,minmax(0,1fr)); }
+    table.tlist.stack tr[data-item] > td:first-child { grid-column:1; grid-row:1 / span 5; }
+    table.tlist.stack tr[data-item] > td:nth-child(2), table.tlist.stack tr[data-item] > td:nth-child(3), table.tlist.stack tr[data-item] > td:nth-child(7) { grid-column:2 / -1; }
+    table.tlist.stack input.q { width:100%; max-width:110px; }
+    table.tlist.stack tr.skip td { opacity:.65; }
+  }
+  table.tlist.stack tr.part, table.tlist.stack tr.oth { background:var(--warn-bg); }
+  table.tlist.stack tr.na { background:var(--bad-bg); }
+  table.tlist.stack tr.part > td, table.tlist.stack tr.oth > td, table.tlist.stack tr.na > td { background:none; }
+  :root[data-theme=dark] table.tlist th { background:var(--surface); }
+  :root[data-theme=dark] table.tlist td { border-color:var(--border); }
+  :root[data-theme=dark] table.tlist:not(.stack) tr.oth td { background:var(--warn-bg); }
+  :root[data-theme=dark] table.tlist:not(.stack) tr.na td { background:var(--bad-bg); }
+  :root[data-theme=dark] .tag.short { color:var(--warn-text); }
+  :root[data-theme=dark] .tag.na { background:#b91c1c; color:#fff; }
+  :root[data-theme=dark] .tag.oth { background:#fde68a; color:#78350f; }
   @media print {
     body { background:#fff; }
     .hdr, #envbar, .lists, .tctl, .kpis, .noprint, .toast, .listhead .lactions { display:none !important; }
@@ -368,7 +390,7 @@
   }
   async function rpc(name, args) { const { data, error } = await sb.rpc(name, args); if (error) throw error; return data; }
   async function act(fn) {
-    if (T.busy) return;
+    if (T.busy) { toast('Still working on the last one. Try again in a moment.', true); return; }
     T.busy = true;
     try { await fn(); }
     catch (e) { console.error('[transfers]', e); toast(errMsg(e), true); }
@@ -432,13 +454,14 @@
         .concat(manualRows().map(m => ({ inventory_id: m.inventory_id, send_qty: m.qty, included: true, manual: true })));
       const t = totals(previewSend());
       const m = staleMins();
+      // What the question describes: a refresh still loading behind the box must not change what gets built.
+      const args = { p_env: D.env, p_extra_pct: T.extra, p_cutoff_to: T.win.to, p_lines: lines, p_hours: pHours(), p_include_far: T.includeFar, p_horizon_hours: HORIZON };
       if (!await askConfirm((m != null && m > 15 ? `WARNING: orders and stock are ${m} minutes old, so recent orders may be missing.\n\n` : '') + `Build a transfer list with ${plural(t.items, 'item')} (${fmt(t.cases)} cases, about ${r1(t.pallets)} pallets / ${r1(t.containers)} containers)?\n\n`
         + `It covers ${plural((T.win.orders || 0) - (T.includeFar ? 0 : (T.win.far_orders || 0)), 'order')} created up to ${fmtTime(T.win.to)}. Orders that come in after that belong to the next cycle.`
         + (T.win.late_orders ? `\n\nIt includes ${plural(T.win.late_orders, 'late order')} (created before the last cut-off, synced after it).` : '')
         + (T.includeFar && T.win.far_orders ? `\n\nIt INCLUDES ${plural(T.win.far_orders, 'order')} shipping more than ${HORIZON} hours out.` : ''))) return;
       act(async () => {
-        const id = await rpc('dispatch_transfer_build', { p_env: D.env, p_extra_pct: T.extra, p_cutoff_to: T.win.to, p_lines: lines,
-          p_hours: pHours(), p_include_far: T.includeFar, p_horizon_hours: HORIZON });
+        const id = await rpc('dispatch_transfer_build', args);
         T.edits.clear(); T.skip.clear(); T.tick.clear(); T.manual.clear();
         T.view = id;
         toast('Transfer list built');

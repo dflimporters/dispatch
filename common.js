@@ -1139,7 +1139,7 @@ function zoneLine(l) { return `<span class="zn">${l.zones.length ? esc(l.zones.j
 // the item lists have their own layouts and are left alone; so is anything marked class="nostack".
 // ------------------------------------------------------------------
 function stackTables() {
-  document.querySelectorAll('table:not(.ships):not(.items):not(.so):not(.nostack)').forEach(t => {
+  document.querySelectorAll('table:not(.ships):not(.items):not(.so):not(.nostack), table.resend').forEach(t => {
     t.classList.remove('stack');
     const box = t.parentElement;
     if (!box || !t.offsetParent) return;

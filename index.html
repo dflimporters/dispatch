@@ -116,7 +116,7 @@ async function showTodo(me) {
   const toCheck = l => locked(l) && !l.checker_done_at && l.check_status !== 'confirmed';
   const late = n(l => l.pickup_at && !l.bay_arrived_at && l.check_status !== 'confirmed' && Date.parse(l.pickup_at) < Date.now());
   const chips = {
-    'batcher.html': [[n(l => l.status === 'ready'), 'need a trucker', 'warn'], [n(l => l.status === 'draft' && l.load_date >= today), 'draft', 'done'], [n(l => l.status === 'partial'), 'partly written', 'bad']],
+    'batcher.html': [[n(l => l.status === 'ready'), 'waiting for a trucker', 'warn'], [n(l => l.status === 'draft' && l.load_date >= today), 'in draft', 'done'], [n(l => l.status === 'partial'), 'partly written', 'bad']],
     'picking.html': [[n(toCheck), 'to pick or check', 'info']],
     'checker.html': [[n(toCheck), 'to check', 'info']],
     'invoicing.html': [[n(l => locked(l) && l.checker_done_at && l.check_status !== 'confirmed'), 'to confirm', 'warn']],

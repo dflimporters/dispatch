@@ -130,6 +130,14 @@
     dispatch_transfer_cycle: () => null,
     dispatch_sales_orders: a => orders.filter(o => a.p_statuses.includes(o.status)),
     dispatch_so_synced_at: () => at(-4),
+    dispatch_search: a => {
+      const q = String(a.p_q).toLowerCase(), out = [];
+      loadShips.forEach(x => { const l = loads.find(y => y.id === x.load_id), s = shipments.find(y => y.shipment_nbr === x.shipment_nbr);
+        if (!l || !s || !['done', 'partial'].includes(l.status)) return;
+        const matched = [['load', l.load_nbr], ['shipment', s.shipment_nbr], ['order', s.order_nbr], ['customer', s.customer_name]].filter(([, v]) => String(v).toLowerCase().includes(q)).map(([k]) => k);
+        if (matched.length) out.push({ load_id: l.id, load_nbr: l.load_nbr, load_date: l.load_date, ship_via: l.ship_via, closed_at: null, shipment_nbr: s.shipment_nbr, customer_name: s.customer_name, order_nbr: s.order_nbr, invoices: [], matched }); });
+      return out;
+    },
     dispatch_customer_kinds: () => [{ customer_id: 'C011', kind: 'donation' }],
     dispatch_customer_addresses: () => customers.map(c => ({ customer_id: c[0], address: c[3], city: '' })),
     dispatch_audit_active: () => [],

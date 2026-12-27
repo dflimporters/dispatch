@@ -52,7 +52,9 @@ function prelude(cfg) {
     const a = e.target.closest && e.target.closest('a[href]');
     if (!a) return;
     e.preventDefault();
-    window.PREVIEW.go(a.getAttribute('href'));
+    const href = a.getAttribute('href');
+    if (href[0] === '#') { location.hash = href; return; }   // a section of the same screen
+    window.PREVIEW.go(href);
   }, true);
 }
 function show() {

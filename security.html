@@ -49,6 +49,22 @@
   .cnt input.bad { border-color:#dc2626; background:#fef2f2; }
   .cnt input.good { border-color:#0f9f6e; background:#ecfdf5; }
   .row2 { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
+
+  /* Phones, tablets and dark mode */
+  .hb .l > span:first-child { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .kv b { text-align:right; min-width:0; overflow-wrap:anywhere; }
+  .big { overflow-wrap:anywhere; }
+  input.codein, textarea.note, .cnt input, .tick { background:var(--surface); color:var(--text); }
+  .cnt input.bad { background:var(--bad-bg); }
+  .cnt input.good { background:var(--ok-bg); }
+  @media (pointer:coarse) { .cnt input { min-height:44px; font-size:16px; } .tick { min-height:48px; } }
+  @media (max-width:520px) {
+    .hb .l { flex-wrap:wrap; padding:6px 0; }
+    .hb .l > span:first-child { flex-basis:100%; }
+    .hb .l .cnt { margin-left:auto; }
+    input.codein { font-size:22px; letter-spacing:2px; }
+    .row2 .btn { flex:1 1 100%; }
+  }
 </style>
 </head>
 <body>

@@ -403,7 +403,7 @@
     if (B.rsTo && !B.rsTo.startsWith('new:') && !loads.some(l => String(l.id) === B.rsTo)) B.rsTo = '';
     const n = B.rsSel.size;
     return `<div class="card" style="padding:12px 14px;margin-bottom:14px"><h2 style="margin:0 0 8px">Invoices to resend <span class="muted">${q.length} waiting</span></h2>
-      <table class="ships"><thead><tr><th class="cb"><input type="checkbox" data-rs-all ${n === q.length ? 'checked' : ''} aria-label="Select all resends"></th><th>Invoice</th><th>Customer</th><th>Reason</th><th>Zone</th><th class="r">Qty</th><th class="r">Vol</th><th class="r">Value</th></tr></thead>
+      <table class="ships resend"><thead><tr><th class="cb"><input type="checkbox" data-rs-all ${n === q.length ? 'checked' : ''} aria-label="Select all resends"></th><th>Invoice</th><th>Customer</th><th>Reason</th><th>Zone</th><th class="r">Qty</th><th class="r">Vol</th><th class="r">Value</th></tr></thead>
       <tbody>${q.map(r => `<tr data-resend="${r.id}" class="${B.rsSel.has(r.id) ? 'sel' : ''}"><td class="cb"><input type="checkbox" data-rs-pick="${r.id}" ${B.rsSel.has(r.id) ? 'checked' : ''} aria-label="Select ${esc(r.invoice_ref)}"></td>
         <td class="num"><b>${esc(r.invoice_ref)}</b>${r.orig_load_nbr ? `<div class="muted">was ${esc(r.orig_load_nbr)}</div>` : ''}</td>
         <td>${esc(r.customer_name || r.customer_id || '')}${addrHtml(r.customer_id)}</td><td class="muted">${esc(r.reason)}</td>
