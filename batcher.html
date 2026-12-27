@@ -66,10 +66,11 @@
   .lcard.lc { padding:0; }
   .lcard.lc .lbody { padding:4px 14px 14px 14px; }
   .lcard.lc .lsum .row2 { padding-left:0; }
-  .ltabs { display:flex; gap:2px; border-bottom:1px solid var(--border); margin:10px 0 8px; }
-  .ltabs button { background:none; border:0; border-bottom:2px solid transparent; padding:7px 12px; font:inherit; font-size:13px; font-weight:600; color:var(--text-muted); cursor:pointer; display:flex; gap:6px; align-items:center; margin-bottom:-1px; }
-  .ltabs button:hover { color:var(--text); }
-  .ltabs button.on { color:var(--navy); border-bottom-color:var(--accent); }
+  .ltabs { display:flex; gap:8px; margin:10px 0 8px; }
+  .ltabs button { flex:1 1 0; justify-content:center; flex-wrap:wrap; min-height:40px; background:var(--surface); border:1px solid var(--border2); border-radius:10px; padding:6px 10px; font:inherit; font-size:13px; font-weight:600; color:var(--text); cursor:pointer; display:flex; gap:6px; align-items:center; }
+  .ltabs button:hover:not(.on) { border-color:var(--navy); }
+  .ltabs button.on { background:var(--navy); border-color:var(--navy); color:#fff; }
+  :root[data-theme=dark] .ltabs button.on { background:#2f5fc4; border-color:#2f5fc4; }
   .ltabs .tb { font-style:normal; font-size:11px; font-weight:600; padding:1px 7px; border-radius:999px; background:#e2e8f0; color:#475569; }
   .ltabs .tb.warn { background:#fef3c7; color:#92400e; }
   .ltabs .tb.ok { background:#d1fae5; color:#065f46; }
@@ -82,6 +83,7 @@
   .pkchips { display:flex; gap:6px; align-self:center; }
   .pkchip { font:inherit; font-size:12px; font-weight:500; border:1px solid var(--border2); background:var(--surface); color:var(--text); border-radius:999px; padding:3px 10px; cursor:pointer; }
   .pkchip.on { border-color:var(--navy); background:var(--navy); color:#fff; }
+  :root[data-theme=dark] .pkchip.on { background:#2f5fc4; border-color:#2f5fc4; }
   .shead { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.3px; color:var(--navy); margin:12px 2px 6px; display:flex; gap:8px; align-items:center; }
   .shead .n { color:var(--text-muted); font-weight:500; text-transform:none; letter-spacing:0; }
   .kpi.clk { cursor:pointer; }

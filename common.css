@@ -434,3 +434,22 @@ table.stack tr.stack-head:not(:has(th.keep)) { display:none; }
 table.stack tr.sel > td { background:none; }
 table.stack tr.sel { background:var(--accent-bg); }
 
+/* Sub-tabs (sections within a screen): separate outlined buttons, the current one filled. Small either/or
+   switches such as Today / Yesterday keep the joined .seg look. */
+.seg.tabs, .seg.kindtabs, .seg.panes { background:none; border:0; padding:0; gap:8px; flex-wrap:wrap; }
+.seg.tabs button, .seg.kindtabs button, .seg.panes button { border:1px solid var(--border2); background:var(--surface); color:var(--text); border-radius:10px; font-size:13.5px; font-weight:600; min-height:40px; padding:8px 16px; box-shadow:var(--shadow); }
+.seg.tabs button:hover:not(.on), .seg.kindtabs button:hover:not(.on), .seg.panes button:hover:not(.on) { border-color:var(--navy); }
+.seg.tabs button.on, .seg.kindtabs button.on, .seg.panes button.on { background:var(--navy); border-color:var(--navy); color:#fff; }
+:root[data-theme=dark] .seg.tabs button.on, :root[data-theme=dark] .seg.kindtabs button.on, :root[data-theme=dark] .seg.panes button.on { background:#2f5fc4; border-color:#2f5fc4; }
+.lms-tabs-in { gap:8px; padding-top:8px; padding-bottom:8px; }
+.lms-tabs a { border:1px solid var(--border2); border-radius:10px; margin:0; padding:9px 16px; font-weight:600; color:var(--text); }
+.lms-tabs a.on { background:var(--navy); border-color:var(--navy); color:#fff; }
+:root[data-theme=dark] .lms-tabs a.on { background:#2f5fc4; border-color:#2f5fc4; color:#fff; }
+@media (pointer:coarse) { .lms-tabs a { padding:11px 16px; } }
+@media (max-width:640px) {
+  /* An even grid on phones, so nothing is left floating. */
+  .seg.tabs, .seg.kindtabs, .seg.panes { display:grid; grid-template-columns:repeat(auto-fit,minmax(104px,1fr)); }
+  .seg.tabs button, .seg.kindtabs button, .seg.panes button { min-height:44px; padding:6px 6px; line-height:1.25; }
+  .seg.tabs button:last-child:nth-child(3n+1) { grid-column:1 / -1; }
+}
+
