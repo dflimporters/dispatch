@@ -285,18 +285,17 @@ function drawChrome({ title, nav, name, roles, page, side }) {
   document.body.classList.toggle('has-side', hasSide);
   const tabs = nav && nav.length ? `<div class="lms-tabs"><nav class="lms-tabs-in" aria-label="Sections">${
     nav.map(([href, label, on]) => `<a href="${href}" class="${on ? 'on' : ''}"${on ? ' aria-current="page"' : ''}>${esc(label)}</a>`).join('')}</nav></div>` : '';
-  const roleText = roles && roles.length ? roles.map(r => ROLE_NAMES[r] || r).join(' · ') : '';
   const dark = () => document.documentElement.getAttribute('data-theme') === 'dark';
   el.innerHTML = `
     <div class="lms-pin"><div class="lms-top"><div class="lms-top-in">
       <button class="hbtn menubtn" id="menubtn" aria-label="Menu" aria-expanded="false" aria-controls="lmsMenu">${MENU_ICON}</button>
       <a class="lms-brand" href="index.html" title="${LMS_NAME}"><img src="assets/dfl-logo-white.png" alt="DFL Importers"><span>${LMS_NAME}</span></a>
-      <div class="lms-who"><button class="hbtn thm" id="thmbtn" title="Dark mode" aria-label="Toggle dark mode">${ICON.moon2}</button><button class="hbtn snd${FB.sound ? ' on' : ''}" id="sndbtn" title="Sound on pick and check" aria-label="Sound feedback" aria-pressed="${FB.sound}">${ICON.speaker}</button><div class="av" title="${esc(name)}">${esc(initials(name))}</div><div class="nm"><b>${esc(name)}</b>${roleText ? `<span title="${esc(roleText)}">${esc(roleText)}</span>` : ''}</div><button class="btn small" id="signout">Sign out</button></div>
+      <div class="lms-who"><button class="hbtn thm" id="thmbtn" title="Dark mode" aria-label="Toggle dark mode">${ICON.moon2}</button><button class="hbtn snd${FB.sound ? ' on' : ''}" id="sndbtn" title="Sound on pick and check" aria-label="Sound feedback" aria-pressed="${FB.sound}">${ICON.speaker}</button><div class="av" title="${esc(name)}">${esc(initials(name))}</div><div class="nm"><b>${esc(name)}</b></div><button class="btn small" id="signout">Sign out</button></div>
     </div></div>
     ${tabs}</div>
     <div class="lms-shade" id="lmsShade"></div>
     <aside class="lms-menu" id="lmsMenu" aria-label="Pages">
-      <div class="lms-menu-who"><div class="av">${esc(initials(name))}</div><div><b>${esc(name)}</b><span>${esc(roleText)}</span></div></div>
+      <div class="lms-menu-who"><div class="av">${esc(initials(name))}</div><b>${esc(name)}</b></div>
       <nav>
         <a class="mi" href="index.html?all=1"${title ? '' : ' aria-current="page"'}>Home</a>
         ${groups.map(([g, items]) => `<div class="mg">${esc(g)}</div>${items.map(([href, label, , key]) => `<a class="mi" href="${href}"${key === page ? ' aria-current="page"' : ''}>${esc(label)}</a>`).join('')}`).join('')}
@@ -1029,8 +1028,8 @@ function loadWarnings(l) {
 }
 function statusPill(s) {
   return {
-    draft:     '<span class="pill done">Draft · with coordinator</span>',
-    ready:     '<span class="pill info">With liaison · needs trucker</span>',
+    draft:     '<span class="pill done">Draft</span>',
+    ready:     '<span class="pill info">Needs trucker</span>',
     confirmed: '<span class="pill warn">Trucker confirmed · not written</span>',
     writing:   '<span class="pill warn">Writing to Acumatica…</span>',
     done:      '<span class="pill ok">Trucker locked in</span>',
@@ -1067,7 +1066,7 @@ function resultPill(s) {
 }
 function eventList(evs, key) {
   if (!evs.length) return '';
-  const label = e => ({ create:'Created', edit:'Edited', move:'Shipments', send:'Sent to liaison', pull_back:'Pulled back', return:'Sent back to coordinator',
+  const label = e => ({ create:'Created', edit:'Edited', move:'Shipments', send:'Ready for trucker', pull_back:'Pulled back', return:'Sent back to draft',
     call: e.outcome || 'Call', confirm:'Trucker confirmed', unconfirm:'Confirmation undone', writeback:'Acumatica', unstick:'Marked stuck', delete:'Deleted',
     pick_done:'Picked', pick_reopen:'Pick reopened', check_save:'Split saved', check_done:'Check finished', check_reopen:'Check reopened', check_confirm:'Confirmed in Acumatica',
     sub_flag:'Substitute needed', sub_unflag:'Substitute flag removed', sub_resolve:'Substitution complete', sub_reopen:'Substitution reopened', sub_override:'Printed past substitution warning',

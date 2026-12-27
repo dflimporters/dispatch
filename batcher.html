@@ -232,7 +232,7 @@
   function loadFilterHtml() {
     return `<div class="controls" id="loadFilter">
       <input class="txt" type="search" id="loadQ" value="${esc(B.q)}" placeholder="Filter: load no., shipment no., ship via, zone, customer…" aria-label="Filter loads" style="flex:1;min-width:180px">
-      <select id="loadStatus" aria-label="Status">${[['all', 'All statuses'], ['draft', 'Draft'], ['ready', 'With liaison'], ['written', 'Trucker confirmed / written']].map(([v, n]) => `<option value="${v}" ${B.status === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <select id="loadStatus" aria-label="Status">${[['all', 'All statuses'], ['draft', 'Draft'], ['ready', 'Needs trucker'], ['written', 'Trucker confirmed / written']].map(([v, n]) => `<option value="${v}" ${B.status === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <select id="loadSort" aria-label="Sort loads">${Object.entries(LOAD_SORTS).map(([k, [n]]) => `<option value="${k}" ${B.sortBy === k ? 'selected' : ''}>Sort: ${n}</option>`).join('')}</select>
     </div>`;
   }
@@ -508,11 +508,11 @@
     const tab = curTab(l);
     return `<div class="lcard st-${l.status} ${l.id === B.cur ? 'cur' : ''}" data-load="${l.id}">
       <div class="lhead"><div><span class="lnbr" data-aud="${l.id}">${esc(l.load_nbr)}</span>${AuditTag.html(l.id)}${l.confirm_requested_at || ['confirming', 'confirmed', 'partial'].includes(l.check_status) ? '' : ` <button class="btn small" data-act="renumber" title="Set the real load number">Edit #</button>`} ${loadKindTags(l)}<span class="muted">${esc(l.zones.join(', '))}</span></div>${statusPill(l.status)}</div>
-      ${l.returned_note && draft ? `<div class="warnbox bad">Sent back by the liaison: ${esc(l.returned_note)}</div>` : ''}
+      ${l.returned_note && draft ? `<div class="warnbox bad">Sent back: ${esc(l.returned_note)}</div>` : ''}
       ${draft ? `<div class="lctl">
           <label class="field">Wave <select data-f="wave">${['AM', 'PM'].map(w => `<option ${w === l.wave ? 'selected' : ''}>${w}</option>`).join('')}</select></label>
           <label class="field">Truck <select data-f="truck_type"><option value="">Pick…</option>${D.truckTypes.map(t => `<option ${t.name === l.truck_type ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
-          <input class="txt" data-f="notes" value="${esc(l.notes || '')}" placeholder="Note for the liaison" style="flex:1;min-width:140px">
+          <input class="txt" data-f="notes" value="${esc(l.notes || '')}" placeholder="Note for booking the trucker" style="flex:1;min-width:140px">
         </div>` : `<div class="lstats">${esc(l.truck_type || 'no truck')}${l.ship_via ? ` · <span class="target">${esc(l.ship_via)}</span> ${esc(l.contractor || '')}` : ''}${l.notes ? ` · ${esc(l.notes)}` : ''}</div>`}
       <div class="lstats">${waveTag(l.wave)}${pickupTag(l)}<span>${plural(l.count, 'shipment')}</span><span>${l.drops} / ${MAX_DROPS} drops</span>${capBar(l)}<span>${fmt(l.qty)} qty</span><span><b>${money(l.value)}</b></span>
         ${draft && fit && fitLabel(fit) !== l.truck_type ? `<span>best fit: ${esc(fitLabel(fit))}</span>` : ''}</div>
@@ -521,7 +521,7 @@
       ${tab === 'trucker' ? truckerPane(l) : `${rows.length ? shipTable_(rows, { zone: l.zones.length > 1, results, cb: draft || written, pickable: n => canPick(l, l.ships.find(s => s.shipment_nbr === n)) }) : '<div class="muted">No shipments on this load. Tick some and add them here.</div>'}
       ${resendsOnLoad(l)}
       <div class="lactions">
-        ${draft ? `<button class="btn primary small" data-act="send">Send to liaison</button>
+        ${draft ? `<button class="btn primary small" data-act="send">Ready for trucker</button>
           ${others.length ? `<select data-merge aria-label="Merge into"><option value="">Merge into…</option>${others.map(o => `<option value="${o.id}">${esc(o.load_nbr)} (${fmt(o.vol)} vol)</option>`).join('')}</select>` : ''}
           <button class="btn small danger" data-act="delete">Delete</button>` : ''}
         ${l.status === 'ready' ? '<button class="btn small" data-act="pull_back">Pull back to edit</button>' : ''}
@@ -536,7 +536,7 @@
   function canTruck() { return !!(D.me && D.me.roles.some(r => r === 'clerk' || r === 'admin')); }
   function tabsBar(l) {
     const t = curTab(l);
-    const badge = l.status === 'draft' ? '<i class="tb mute">not sent</i>'
+    const badge = l.status === 'draft' ? '<i class="tb mute">draft</i>'
       : l.status === 'ready' ? '<i class="tb warn">needs trucker</i>'
       : l.ship_via ? `<i class="tb ok">${esc(l.ship_via)}</i>` : '';
     const pk = l.pickup_at ? `<i class="tb ok" title="Pickup time">${esc(pickupLabel(l.pickup_at, true))}</i>` : '<i class="tb warn">needs pickup time</i>';
@@ -571,11 +571,11 @@
   }
   function truckerPane(l) {
     let body;
-    if (l.status === 'draft') body = `<div class="muted" style="padding:6px 2px">Not sent to the liaison yet. Use <b>Send to liaison</b> on the Details tab.</div>`;
+    if (l.status === 'draft') body = `<div class="muted" style="padding:6px 2px">Not marked ready yet. Use <b>Ready for trucker</b> on the Details tab.</div>`;
     else if (l.status === 'ready') body = readyBody(l);
     else body = writtenBody(l);
     const ro = !canTruck() && l.status !== 'draft';
-    return pickupBox(l) + (ro ?'<div class="warnbox info">View only: this needs the Trucker Liaison role.</div><fieldset disabled style="border:0;padding:0;margin:0;min-width:0">' + body + '</fieldset>' : body)
+    return pickupBox(l) + (ro ?'<div class="warnbox info">View only: your account can’t book truckers.</div><fieldset disabled style="border:0;padding:0;margin:0;min-width:0">' + body + '</fieldset>' : body)
       + eventList(l.events, 'hist-' + l.id);
   }
 
@@ -874,7 +874,7 @@
     }
     if (a === 'send') {
       const l = B.loads.find(x => x.id === id);
-      if (l && !l.pickup_at && !confirm(`${l.load_nbr} has no pickup time yet.\n\nAsk the trucker what time they are coming and enter it on the Trucker tab. Send to the liaison anyway?`)) { B.ltab.set(id, 'trucker'); render(); return; }
+      if (l && !l.pickup_at && !confirm(`${l.load_nbr} has no pickup time yet.\n\nAsk the trucker what time they are coming and enter it on the Trucker tab. Mark it ready for a trucker anyway?`)) { B.ltab.set(id, 'trucker'); render(); return; }
       act(() => rpc('dispatch_load_action', { p_id: id, p_action: 'send' })); return;
     }
     if (a === 'pull_back') { act(() => rpc('dispatch_load_action', { p_id: id, p_action: 'pull_back' })); return; }

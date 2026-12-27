@@ -49,8 +49,7 @@ body.menu-open .lms-shade { opacity:1; pointer-events:auto; }
 body.menu-open { overflow:hidden; }
 .lms-menu-who { display:flex; align-items:center; gap:10px; padding:4px 10px 12px; border-bottom:1px solid var(--border); margin-bottom:8px; }
 .lms-menu-who .av { background:#0f2044; }
-.lms-menu-who b { display:block; font-size:14px; }
-.lms-menu-who span { display:block; font-size:11.5px; color:var(--text-muted); line-height:1.35; }
+.lms-menu-who b { font-size:14px; }
 .lms-menu .mg { font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:1px; color:var(--text-muted); padding:14px 10px 4px; }
 .lms-menu .mi { display:flex; align-items:center; min-height:38px; padding:6px 10px; border-radius:8px; color:var(--text); text-decoration:none; font-size:13.5px; font-weight:500; }
 .lms-menu .mi:hover { background:var(--bg); }
@@ -269,7 +268,6 @@ button { touch-action:manipulation; }
 .hbtn:hover { background:rgba(255,255,255,.15); }
 .hbtn .ico { width:20px; height:20px; }
 .lms-who .snd.on { color:var(--gold); }
-.lms-who .nm span { font-size:11px; color:rgba(255,255,255,.65); font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .chips-r { display:flex; align-items:center; gap:10px; font-size:12px; }
 .fresh { display:inline-flex; align-items:center; gap:6px; color:var(--text-muted); font-weight:500; }
 .fresh:empty { display:none; }

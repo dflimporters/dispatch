@@ -26,11 +26,7 @@
     background:radial-gradient(circle, rgba(245,166,35,.28) 0%, transparent 70%); }
   .hero > * { position:relative; }
   .hero .date { font-size:11px; font-weight:800; letter-spacing:1px; text-transform:uppercase; color:rgba(255,255,255,.7); }
-  .hero h2 { font-family:'Montserrat','Inter',sans-serif; font-size:26px; font-weight:800; letter-spacing:-0.4px; margin:6px 0 4px; }
-  .hero p { font-size:13.5px; color:rgba(255,255,255,.8); max-width:560px; line-height:1.5; }
-  .hero .roles { display:flex; gap:6px; flex-wrap:wrap; margin-top:14px; }
-  .hero .roles span { font-size:11.5px; font-weight:600; padding:3px 10px; border-radius:999px; background:rgba(255,255,255,.16); border:1px solid rgba(255,255,255,.25); }
-
+  .hero h2 { font-family:'Montserrat','Inter',sans-serif; font-size:26px; font-weight:800; letter-spacing:-0.4px; margin:6px 0 0; }
   .glabel { font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:1px; color:var(--text-muted); margin:22px 0 10px 2px; display:flex; align-items:center; gap:8px; }
   .glabel i { font-style:normal; width:18px; height:18px; border-radius:5px; background:var(--navy); color:#fff; font-size:10.5px; display:inline-flex; align-items:center; justify-content:center; letter-spacing:0; }
   .tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:14px; }
@@ -139,8 +135,6 @@ const GROUPS = [
     <div class="hero">
       <div class="date">${esc(today)}</div>
       <h2>${hello}, ${esc(first)}</h2>
-      <p>Pick up where the day is. Your pages are below, in the order a load moves through the warehouse.</p>
-      <div class="roles">${me.roles.map(r => `<span>${esc(ROLE_NAMES[r] || r)}</span>`).join('')}</div>
     </div>
     ${groups.map(([g, items], i) => `
       <div class="glabel"><i>${i + 1}</i>${esc(g)}</div>

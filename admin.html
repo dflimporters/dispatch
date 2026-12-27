@@ -310,7 +310,7 @@
   }
   function timeline(l, c, p) {
     const steps = [
-      ['Created', l.created_at, ''], ['Sent to liaison', l.sent_at, ''], ['Trucker confirmed', l.confirmed_at, ''],
+      ['Created', l.created_at, ''], ['Ready for trucker', l.sent_at, ''], ['Trucker confirmed', l.confirmed_at, ''],
       ['Written to Acumatica', l.applied_at, l.status === 'partial' ? 'partly' : ''],
       ...(p ? pickSteps(p) : []),
       ['Checker finished', l.checker_done_at, l.checker_done_name || ''], ['Confirmed in Acumatica', l.check_status === 'confirmed' ? l.checked_at : null, ''],

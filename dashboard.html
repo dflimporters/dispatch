@@ -81,10 +81,10 @@
   }
 
   // Where a load is in the day, in order.
-  const STAGES = ['Draft', 'With liaison', 'Booking trucker', 'Ready to pick', 'Picking', 'Picked', 'Checking', 'Confirmed', 'Invoiced'];
+  const STAGES = ['Draft', 'Needs trucker', 'Booking trucker', 'Ready to pick', 'Picking', 'Picked', 'Checking', 'Confirmed', 'Invoiced'];
   function stageOf(l) {
     if (l.status === 'draft') return 'Draft';
-    if (l.status === 'ready') return 'With liaison';
+    if (l.status === 'ready') return 'Needs trucker';
     if (!['done', 'partial'].includes(l.status)) return 'Booking trucker';   // confirmed / writing
     if (l.shipments > 0 && l.invoiced >= l.shipments) return 'Invoiced';
     if (l.check_status === 'confirmed') return 'Confirmed';
