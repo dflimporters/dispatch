@@ -1,6 +1,6 @@
 // Stock count control desk. See docs/stock-count-spec.md.
 'use strict';
-const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, checked: new Set(), people: new Map(), linePeople: new Map(), sort: {}, filt: {}, issue: 'attention', vsite: null, bymode: 'bay', bfilter: 'all', open: new Set(), more: 1, zsel: new Set(), showRemoved: false, tab: 'board', paper: { site: null, bay: null }, vq: '', vonly: 'all', bayFilter: '',
+const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, checked: new Set(), people: new Map(), varOk: new Map(), linePeople: new Map(), sort: {}, filt: {}, issue: 'attention', vsite: null, bymode: 'bay', bfilter: 'all', open: new Set(), more: 1, zsel: new Set(), showRemoved: false, tab: 'board', paper: { site: null, bay: null }, vq: '', vonly: 'all', bayFilter: '',
   baySite: null, bayText: '', sel: new Set(),
   zeros: true, backup: true, lastBackup: 0, busy: false, photoUrls: {} };
 const TABS = [['board', 'Board'], ['variance', 'Counts & variance'], ['issues', 'Issues'], ['paper', 'Paper entry'], ['setup', 'Settings'], ['finish', 'Finish']];
@@ -50,15 +50,19 @@ async function refresh(force) {
       X.itemMap = new Map(X.items.map(i => [i[0], { id: i[0], desc: i[1], status: i[2], cost: Number(i[3]), cls: i[4] }]));
       X.itemsFor = X.ev + '|' + st.event.snapshot_at;
     }
-    const [checked, people] = await Promise.all([rpc('sc_checked_items', { p_event: X.ev }), rpc('sc_bay_people', { p_event: X.ev })]);
+    const [checked, people, varOk] = await Promise.all([rpc('sc_checked_items', { p_event: X.ev }), rpc('sc_bay_people', { p_event: X.ev }), rpc('sc_var_accepted', { p_event: X.ev })]);
+    X.varOk = new Map(varOk.map(([s, i, f]) => [s + '|' + i, Number(f)]));
     X.checked = new Set(checked); X.people = new Map(); X.linePeople = new Map();
     people.forEach(([b, n, p, line]) => { addNames(X.people, b + '|' + n, p); addNames(X.linePeople, line, p); });
     X.st = st; prepare();
     // A tablet's "last seen" moves on every check-in; compare it to the minute.
-    const sig = JSON.stringify([X.ev, { ...st, devices: st.devices.map(d => ({ ...d, last_seen: String(d.last_seen).slice(0, 16) })) }, checked, people]);
+    const sig = JSON.stringify([X.ev, { ...st, devices: st.devices.map(d => ({ ...d, last_seen: String(d.last_seen).slice(0, 16) })) }, checked, people, varOk]);
     if (force || sig !== X.sig) { X.sig = sig; render(); }
     else { const u = $('updated'); if (u) u.textContent = updatedText(); }
-  } catch (e) { if (force) throw e; toast(errMsg(e), true); }
+  } catch (e) {
+    if (/No such count/.test(e.message || '')) { await reloadEvents(); }   // someone else deleted it
+    else { if (force) throw e; toast(errMsg(e), true); }
+  }
   finally { X.loading = false; }
 }
 // Indexes used by every tab.
@@ -114,7 +118,47 @@ function notFound() {
   return rows.sort((a, b) => b.value - a.value);
 }
 
+// The list of counts changed (renamed or deleted); move to another one if this one is gone.
+async function reloadEvents() {
+  const r = await rpc('sc_desk_events'); X.events = r.events; X.admin = r.admin;
+  if (X.events.some(e => e.id === X.ev)) return render();
+  X.ev = (X.events.find(e => !e.closed) || X.events[0] || {}).id || null;
+  X.st = null; X.items = null; X.open = new Set(); X.zsel = new Set(); X.sel = new Set(); X.vsite = null; X.loading = false;
+  await refresh(true);
+}
+
 // ---------------------------------------------------------------- needs attention
+// Over or short by more than the set value and not yet accepted. A bay warehouse looks short until every bay is
+// done, so shortages there wait until then; anything over is raised at once.
+function largeVars() {
+  const limit = Number(X.st.event.var_value_limit);
+  if (!limit) return [];
+  const finished = new Map(X.st.sites.map(s => {
+    if (!s.uses_bays) return [s.id, true];
+    const bays = X.st.bays.filter(b => b.site_id === s.id && !b.closed_at && !b.hidden);
+    return [s.id, bays.length > 0 && bays.every(b => b.status === 'done')];
+  }));
+  const out = [];
+  rollup().forEach(r => r.sites.forEach(c => {
+    if (!c.known || c.zero || c.site.closed_at) return;
+    const value = c.var * r.cost;
+    if (Math.abs(value) <= limit || (c.var < 0 && !finished.get(c.site.id))) return;
+    if (X.varOk.get(c.site.id + '|' + r.id) === c.final) return;
+    out.push({ id: r.id, site: c.site, c, value });
+  }));
+  return out.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+}
+function bigVarDialog(siteId, id) {
+  const v = largeVars().find(x => x.site.id === siteId && x.id === id);
+  if (!v) return toast('That one is no longer flagged');
+  const d = dialog(`<h2>${esc(item(id).desc)}</h2><p><span class="muted">ID ${esc(id)} · ${esc(v.site.name)}</span></p>
+    <p>Book ${n2(v.c.book)}, counted ${n2(v.c.final)}: ${signed(v.c.var)} cases, ${signed(v.value, jd)}.</p>
+    <table class="t">${v.c.lines.map(l => `<tr class="click" data-line="${l.id}"><td>${X.bayById.get(l.bay).hidden ? 'Count lines' : 'Bay ' + esc(X.bayById.get(l.bay).name)}</td><td class="r">${n2(l.final)}</td></tr>`).join('')}</table>
+    <div class="btns"><button class="btn" data-a="recount" data-item="${esc(id)}" data-site="${siteId}">Send for recount</button><button class="btn primary" id="okvar">The figure is right</button><button class="btn" data-x>Close</button></div>`);
+  d.querySelectorAll('[data-line]').forEach(tr => tr.onclick = () => lineDialog(+tr.dataset.line));
+  d.querySelector('#okvar').onclick = () => run('sc_var_accept', { p_site: siteId, p_item: id, p_final: v.c.final }, 'Accepted');
+}
+
 // Items that are not Active, have cases counted, and nobody at the desk has confirmed.
 function nonActive() {
   const out = new Map();
@@ -145,12 +189,14 @@ function attention() {
   s.lines.filter(l => l.status === 'supervisor').forEach(l => add(2, `No two counts agree: ${lineName(l)}`, `Bay ${bayName(X.bayById.get(l.bay))} · counts ${Object.values(l.vals).join(', ')}`, 'Decide', `data-a="line" data-id="${l.id}"`));
   nonActive().forEach(([id, lines]) => add(3, `Non-active: ${item(id).desc}`,
     `${item(id).status || 'No status'} · ${[...new Set(lines.map(l => bayName(X.bayById.get(l.bay))))].join(', ')}`, 'Check', `data-a="nonactive" data-id="${esc(id)}"`));
+  largeVars().forEach(v => add(3, `Large variance: ${item(v.id).desc}`,
+    `${v.site.name} · book ${n2(v.c.book)}, counted ${n2(v.c.final)} · ${jd(v.value)}`, 'Review', `data-a="bigvar" data-site="${v.site.id}" data-id="${esc(v.id)}"`));
   s.reports.forEach(r => { const b = X.bayById.get(r.bay_id); add(3, `Wrong item reported in bay ${bayName(b)}`, `Listed: ${r.from_key.startsWith('U:') ? 'unidentified' : item(r.from_key).desc} → team says: ${item(r.to_key).desc}`, 'Review', `data-a="report" data-id="${r.id}"`); });
   if (s.late.length) add(3, `${s.late.length} figure(s) arrived after a bay was submitted`, 'They are included. Check the bay: ' + [...new Set(s.late.map(x => bayName(X.bayById.get(x.bay))))].join(', '), 'Seen', 'data-a="ack" data-w="late"');
   s.lines.filter(l => l.status === 'recount').sort((a, b) => lineCost(b) - lineCost(a)).forEach(l => add(4, `Recount: ${lineName(l)}`, `Bay ${bayName(X.bayById.get(l.bay))} · counts ${Object.values(l.vals).join(', ')} · about ${jd(lineCost(l))} apart`, 'Open', `data-a="line" data-id="${l.id}"`));
   s.bays.filter(b => b.overlap.length && !b.closed_at).forEach(b => add(5, `Same person in two counts: bay ${bayName(b)}`, b.overlap.join(', '), 'Open', `data-a="bay" data-id="${b.id}"`));
-  s.bays.filter(b => b.status === 'counting' && !b.hidden && b.last && Date.now() - new Date(b.last) > 30 * 60000).forEach(b => add(5, `Bay ${bayName(b)} has been idle`, `Last figure ${ago(b.last)}`, 'Open', `data-a="bay" data-id="${b.id}"`));
-  s.devices.filter(d => d.approved && !d.revoked && Date.now() - new Date(d.last_seen) > 15 * 60000).forEach(d => add(6, `${d.name || d.people.join(', ')} has not reported since ${ago(d.last_seen)}`, d.unsent ? `${d.unsent} not sent at last contact` : '', 'Device', `data-a="device" data-id="${d.id}"`));
+  s.bays.filter(b => b.status === 'counting' && !b.hidden && b.last && Date.now() - new Date(b.last) > s.event.idle_minutes * 60000).forEach(b => add(5, `Bay ${bayName(b)} has been idle`, `Last figure ${ago(b.last)}`, 'Open', `data-a="bay" data-id="${b.id}"`));
+  s.devices.filter(d => d.approved && !d.revoked && Date.now() - new Date(d.last_seen) > s.event.silent_minutes * 60000).forEach(d => add(6, `${d.name || d.people.join(', ')} has not reported since ${ago(d.last_seen)}`, d.unsent ? `${d.unsent} not sent at last contact` : '', 'Device', `data-a="device" data-id="${d.id}"`));
   return out.sort((a, b) => a.rank - b.rank);
 }
 
@@ -284,7 +330,8 @@ const VIEWS = {
       ${bayManager()}
       <div class="card panel"><h3>Book stock snapshot</h3><p>Taken ${e.snapshot_at ? stamp(e.snapshot_at) : 'never'} · Acumatica stock synced ${e.stock_synced_at ? stamp(e.stock_synced_at) : 'unknown'}</p>
         <button class="btn primary" data-a="snapshot" ${dis}>Get fresh stock and take snapshot</button> <span class="muted">Do this once closeouts and transfers are posted. Counts are not affected.</span></div>
-      <div class="card panel"><h3>Counting rules</h3>
+      <div class="card panel"><h3>Settings</h3>
+        ${setting('Count name', 'Shown in the list at the top of this page and on the tablets.', `<input class="inline" style="width:220px" maxlength="60" data-set="name" value="${esc(e.name)}" ${dis}>`)}
         ${setting('Approve new devices', 'Yes: a tablet that joins with the code and PIN waits until someone at the desk approves it (Issues tab). No: it can start counting at once.',
           `<select class="inline" data-set="device_approval" ${dis}><option value="true" ${e.device_approval ? 'selected' : ''}>Yes</option><option value="false" ${e.device_approval ? '' : 'selected'}>No</option></select>`)}
         ${setting('Same person counts twice', 'What happens when someone starts the next count of a bay they already counted. Warn and flag: they can carry on, and it shows under Issues. Block: a different person has to count.',
@@ -293,6 +340,15 @@ const VIEWS = {
           `<input class="inline" style="width:90px" inputmode="decimal" data-set="tolerance" value="${esc(e.tolerance)}" ${dis}>`)}
         ${setting('Double-check big numbers (cases)', 'A tablet asks the counter to tap Save twice when a figure is above this. It catches typing slips and never blocks the figure.',
           `<input class="inline" style="width:90px" inputmode="numeric" data-set="qty_confirm_over" value="${esc(e.qty_confirm_over)}" ${dis}>`)}
+        ${setting('Large variance check (J$)', 'An item over or short by more than this value at a warehouse is listed under Issues, to be recounted or accepted before closing. Shortages in a bay warehouse show once all its bays are done. 0 turns it off.',
+          `<input class="inline" style="width:110px" inputmode="numeric" data-opt="var_value_limit" value="${esc(e.var_value_limit)}" ${dis}>`)}
+        ${setting('Quiet bay alert (minutes)', 'A bay being counted with no new figure for this long is listed under Issues.',
+          `<input class="inline" style="width:90px" inputmode="numeric" data-opt="idle_minutes" value="${esc(e.idle_minutes)}" ${dis}>`)}
+        ${setting('Silent tablet alert (minutes)', 'A tablet that has not been in contact for this long is listed under Issues.',
+          `<input class="inline" style="width:90px" inputmode="numeric" data-opt="silent_minutes" value="${esc(e.silent_minutes)}" ${dis}>`)}
+        ${e.kind === 'rehearsal' ? setting('Delete this rehearsal count', 'Removes this practice count with its bays and figures, so nobody joins it by mistake. Live counts cannot be deleted.',
+          `<button class="btn small danger" data-a="delevent" ${dis}>Delete rehearsal</button>`)
+          : setting('Delete this count', 'This is a LIVE count. It cannot be deleted.', '')}
       </div>
       <div class="card panel scroll"><h3>Sites</h3><p class="muted"><b>How</b>: "By bay" counts each bay separately; "No bays" is one list for the whole warehouse. <b>Counts</b>: 2 means every item is counted twice and the two must agree; 1 takes the first figure.</p><table class="t"><tr><th>Warehouse</th><th>Name</th><th>How</th><th>Counts</th></tr>
         ${X.st.sites.map(s => `<tr><td>${esc(s.code)}</td><td>${esc(s.name)}</td><td><select class="inline" data-site="${s.id}" data-f="uses_bays" ${dis}><option value="true" ${s.uses_bays ? 'selected' : ''}>By bay</option><option value="false" ${s.uses_bays ? '' : 'selected'}>No bays</option></select></td><td><select class="inline" data-site="${s.id}" data-f="counts_required" ${dis}><option ${s.counts_required === 1 ? 'selected' : ''}>1</option><option ${s.counts_required === 2 ? 'selected' : ''}>2</option></select></td></tr>`).join('')}</table></div>
@@ -305,6 +361,8 @@ const VIEWS = {
       const el = $('blk' + site.id); if (!el) return;
       const bad = Object.entries(b).filter(([, v]) => v > 0);
       el.innerHTML = bad.map(([k, v]) => `<span class="pill bad">${v} ${LABEL[k]}</span>`).join('') || '<span class="pill ok">Ready to close</span>';
+      const big = largeVars().filter(v => v.site.id === site.id).length;
+      if (big) el.insertAdjacentHTML('beforeend', `<span class="pill warn">${big} large variance${big > 1 ? 's' : ''} to review (Issues)</span>`);
       const btn = $('cls' + site.id); if (btn && !site.closed_at) btn.disabled = !!bad.length;
     }).catch(() => {}));
     return `${s.other_stock.length ? `<div class="warnbox">Stock is still on the books in warehouses that are not being counted: ${s.other_stock.map(o => `<b>${esc(o.warehouse)}</b> ${n2(o.units)} units (${o.items} items)`).join(', ')}.</div>` : ''}
@@ -828,6 +886,11 @@ document.addEventListener('click', async e => {
     else if (a === 'device') deviceDialog(d.id);
     else if (a === 'unknown') await unknownDialog(d.id);
     else if (a === 'nonactive') nonActiveDialog(d.id);
+    else if (a === 'bigvar') bigVarDialog(+d.site, d.id);
+    else if (a === 'delevent') {
+      const ev = X.events.find(e => e.id === X.ev);
+      if (confirm(`Delete the rehearsal count "${ev.name}"? All its bays and counts go for good.`) && await act(() => rpc('sc_event_delete', { p_event: X.ev }).then(() => { X.ev = null; X.st = null; }), 'Deleted')) await reloadEvents();
+    }
     else if (a === 'held') heldDialog(+d.round, d.dev);
     else if (a === 'report') reportDialog(d.id);
     else if (a === 'ack') await act(() => rpc('sc_ack', { p_what: d.w, p_event: X.ev }));
@@ -857,7 +920,7 @@ document.addEventListener('click', async e => {
     else if (a === 'selnone') { X.sel = new Set(); render(); }
     else if (a === 'newevent') newEventDialog();
     else if (a === 'log') { const ex = await rpc('sc_export', { p_event: X.ev }); dialog(`<h2>Activity log</h2><table class="t">${ex.log.slice().reverse().slice(0, 300).map(x => `<tr><td>${stamp(x.at)}</td><td>${esc(x.who)}</td><td>${esc(x.action.replace('stockcount.', ''))}</td><td>${esc(x.note)}</td></tr>`).join('') || '<tr><td>Nothing yet.</td></tr>'}</table>${closeBtn}`); }
-    else if (a === 'close') { if (confirm('Close this site? Counting stops there.')) await act(() => rpc('sc_site_close', { p_site: +d.id, p_close: true }), 'Closed'); }
+    else if (a === 'close') { const big = largeVars().filter(v => v.site.id === +d.id).length; if (confirm((big ? `${big} large variance(s) have not been reviewed. ` : '') + 'Close this site? Counting stops there.')) await act(() => rpc('sc_site_close', { p_site: +d.id, p_close: true }), 'Closed'); }
     else if (a === 'reopen') { const r = prompt('Why reopen it?'); if (r) await act(() => rpc('sc_site_close', { p_site: +d.id, p_close: false, p_reason: r }), 'Reopened'); }
     else if (a === 'upload') await exportUpload();
     else if (a === 'full') await exportFull(false);
@@ -868,7 +931,8 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.classList.contains('zk')) { t.checked ? X.zsel.add(t.dataset.key) : X.zsel.delete(t.dataset.key); }
-  else if (t.dataset.set) await act(() => rpc('sc_event_save', { p_event: X.ev, p: { [t.dataset.set]: t.value } }), 'Saved');
+  else if (t.dataset.set) { if (await act(() => rpc('sc_event_save', { p_event: X.ev, p: { [t.dataset.set]: t.value } }), 'Saved') && t.dataset.set === 'name') await reloadEvents(); }
+  else if (t.dataset.opt) await act(() => rpc('sc_event_options', { p_event: X.ev, p: { [t.dataset.opt]: t.value.replace(/,/g, '') } }), 'Saved');
   else if (t.dataset.site && t.dataset.f) await act(() => rpc('sc_site_save', { p_event: X.ev, p: { id: t.dataset.site, [t.dataset.f]: t.value } }), 'Saved');
   else if (t.dataset.bay) { t.checked ? X.sel.add(+t.dataset.bay) : X.sel.delete(+t.dataset.bay); t.blur(); render(); }
   else if (t.dataset.grp) { X.st.bays.filter(b => b.site_id === baySite().id && !b.closed_at && !b.hidden && (b.aisle || 'Other') === t.dataset.grp).forEach(b => t.checked ? X.sel.add(b.id) : X.sel.delete(b.id)); t.blur(); render(); }

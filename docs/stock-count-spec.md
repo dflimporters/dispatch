@@ -178,7 +178,7 @@ into a new `sc-upload` function with a private `sc-photos` bucket.
 | **Counts & variance** | A tab per warehouse, laid out by how it is counted: by bay (rows expand to items; switch to **By item** for variance) or a plain item list. **All warehouses** shows each item across sites with offsets. Final, variance units and J$; **Recount** sends every bay holding that item. View only: open a line to change it. |
 | **Issues** | Three sections. *Needs attention*: one queue (supervisor lines, collisions, late entries, same-person counts, non-active items, recounts by value, ready for Count 2, bays idle over 30 minutes, devices silent over 15 minutes). *Unknown items*: section 6. *Not found yet*: items with book stock at a site that no one has counted there; clear by finding them or **Confirm zero** with a reason. |
 | **Paper entry** | Below |
-| **Settings** | Sites, bays, people, join QR/PIN, settings, snapshot, activity log |
+| **Settings** | Sites, bays, people, join QR/PIN, settings (name, device approval, same-person rule, tolerance, big-number check, large variance check, alert timings, delete a rehearsal), snapshot, activity log |
 | **Finish** | Section 8 |
 
 **Bay admin:** add, rename, reorder, merge, and close or reopen. Renaming keeps its counts. A bay with counts can be

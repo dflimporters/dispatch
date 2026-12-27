@@ -70,7 +70,7 @@ async function sync() {
     await uploadPhotos();
     if (S.queue.length && sent.length) setTimeout(sync, 200);
   } catch (e) {
-    if (e.code === 'SC001') { S.token = null; await kvSet('token', null); S.screen = 'join'; }
+    if (e.code === 'SC001') { S.token = null; await kvSet('token', null); S.screen = 'join'; $('sheet').hidden = true; render(); toast('This tablet was signed out of the count. Join again.', true); }
     else { S.offline = true; S.err = e.message; }
   } finally { S.sending = false; }
   paintTop();
@@ -228,6 +228,11 @@ function renderJoin() {
     try {
       const r = await rpc('sc_join', { p_code: $('jcode').value, p_client: S.client, p_people: names });
       if (!r.ok) return err(r.error);
+      // Practice figures are thrown away rather than blocking the tablet (the rehearsal may have been deleted).
+      if (S.event && S.event.id !== r.event.id && S.event.kind === 'rehearsal') {
+        await tx('queue', 'readwrite', s => { s.clear(); }); await tx('photos', 'readwrite', s => { s.clear(); });
+        S.queue = []; S.photos = [];
+      }
       if (S.queue.length && S.event && S.event.id !== r.event.id) return err('This tablet still has unsent counts from another count. Ask the desk before joining a new one.');
       if (!S.event || S.event.id !== r.event.id) { S.catalog = null; S.state = null; S.modes = {}; await kvSet('catalog', null); await kvSet('state', null); await kvSet('modes', {}); }
       S.token = r.token; S.event = r.event; S.people = names; S.screen = 'bays';
