@@ -1,6 +1,6 @@
 // Stock count control desk. See docs/stock-count-spec.md.
 'use strict';
-const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, checked: new Set(), people: new Map(), issue: 'attention', vsite: null, bymode: 'bay', bfilter: 'all', open: new Set(), more: 1, zsel: new Set(), showRemoved: false, tab: 'board', paper: { site: null, bay: null }, vq: '', vonly: 'all', bayFilter: '',
+const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, checked: new Set(), people: new Map(), linePeople: new Map(), sort: {}, filt: {}, issue: 'attention', vsite: null, bymode: 'bay', bfilter: 'all', open: new Set(), more: 1, zsel: new Set(), showRemoved: false, tab: 'board', paper: { site: null, bay: null }, vq: '', vonly: 'all', bayFilter: '',
   baySite: null, bayText: '', sel: new Set(),
   zeros: true, backup: true, lastBackup: 0, busy: false, photoUrls: {} };
 const TABS = [['board', 'Board'], ['variance', 'Counts & variance'], ['issues', 'Issues'], ['paper', 'Paper entry'], ['setup', 'Settings'], ['finish', 'Finish']];
@@ -51,7 +51,9 @@ async function refresh(force) {
       X.itemsFor = X.ev + '|' + st.event.snapshot_at;
     }
     const [checked, people] = await Promise.all([rpc('sc_checked_items', { p_event: X.ev }), rpc('sc_bay_people', { p_event: X.ev })]);
-    X.checked = new Set(checked); X.people = new Map(people.map(([b, n, p]) => [b + '|' + n, p])); X.st = st; prepare();
+    X.checked = new Set(checked); X.people = new Map(); X.linePeople = new Map();
+    people.forEach(([b, n, p, line]) => { addNames(X.people, b + '|' + n, p); addNames(X.linePeople, line, p); });
+    X.st = st; prepare();
     // A tablet's "last seen" moves on every check-in; compare it to the minute.
     const sig = JSON.stringify([X.ev, { ...st, devices: st.devices.map(d => ({ ...d, last_seen: String(d.last_seen).slice(0, 16) })) }, checked, people]);
     if (force || sig !== X.sig) { X.sig = sig; render(); }
@@ -154,6 +156,7 @@ function attention() {
 
 // ---------------------------------------------------------------- render
 const updatedText = () => 'Updated ' + new Date().toLocaleTimeString('en-GB');
+const setting = (name, help, control) => `<div class="setting"><div class="grow"><b>${name}</b><p class="muted">${help}</p></div>${control}</div>`;
 const kindPill = k => k === 'live' ? '<span class="pill bad">LIVE COUNT</span>' : '<span class="pill warn">REHEARSAL</span>';
 const aisleName = a => !a || a === 'Other' ? 'Other' : a === 'LO' ? 'Lower racks' : a === 'UP' ? 'Upper racks' : 'Aisle ' + a;
 function render() {
@@ -173,6 +176,7 @@ function bind() {
   const sel = $('evsel');
   if (sel) sel.onchange = async () => { X.ev = +sel.value; X.st = null; X.items = null; X.open = new Set(); X.zsel = new Set(); X.sel = new Set(); X.vsite = null; X.more = 1; try { localStorage.setItem('sc-event', X.ev); } catch (e) {} await act(() => refresh(true)); };
   const vq = $('vq'); if (vq) vq.oninput = () => { X.vq = vq.value; X.more = 1; $('vbody').innerHTML = gridBody(); };
+  document.querySelectorAll('[data-col]').forEach(el => { el[el.tagName === 'SELECT' ? 'onchange' : 'oninput'] = () => { filters_()[el.dataset.col] = el.value; X.more = 1; $('vbody').innerHTML = gridBody(); }; });
   const rm = $('removed'); if (rm) rm.ontoggle = () => { X.showRemoved = rm.open; };
   if (X.tab === 'paper') bindPaper();
   const bt = $('baytext');
@@ -234,10 +238,11 @@ const VIEWS = {
         <div class="card panel"><h3>Items with a variance</h3><div class="big">${known.filter(r => r.var !== 0).length}</div></div></div>
       <div class="bar2">
         ${site && site.uses_bays ? `<div class="seg">${[['bay', 'By bay'], ['item', 'By item']].map(([k, l]) => `<button data-a="bymode" data-k="${k}" class="${X.bymode === k ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
-        <input id="vq" class="inline" placeholder="${byBay ? 'Search bay, item or ID' : 'Search item or ID'}" value="${esc(X.vq)}" style="min-width:240px">
+        <input id="vq" class="inline" placeholder="Search bay, item, ID or counter" value="${esc(X.vq)}" style="min-width:260px">
         <div class="seg">${filters.map(([k, l]) => `<button data-a="${byBay ? 'bfilter' : 'vonly'}" data-k="${k}" class="${(byBay ? X.bfilter : X.vonly) === k ? 'on' : ''}">${l}</button>`).join('')}</div>
         ${site && site.uses_bays ? '<span class="grow"></span><button class="btn small" data-a="openall">Expand all</button><button class="btn small" data-a="closeall">Collapse all</button>' : ''}</div>
-      <div class="card panel scroll"><table class="t grid2"><tr>${gridHead()}</tr><tbody id="vbody">${gridBody()}</tbody></table></div>`;
+      <div class="muted gridhint">Click a heading to sort. Type in the box under it to filter: words, or for numbers <code>&gt;10</code>, <code>&lt;0</code>, <code>=5</code>.${Object.values(filters_()).some(Boolean) || X.sort[viewKey()] ? ' <button class="btn small" data-a="clearcols">Clear sort and filters</button>' : ''}</div>
+      <div class="card panel scroll"><table class="t grid2"><thead>${gridHead()}</thead><tbody id="vbody">${gridBody()}</tbody></table></div>`;
   },
   notfound() {
     const rows = notFound();
@@ -279,12 +284,17 @@ const VIEWS = {
       ${bayManager()}
       <div class="card panel"><h3>Book stock snapshot</h3><p>Taken ${e.snapshot_at ? stamp(e.snapshot_at) : 'never'} · Acumatica stock synced ${e.stock_synced_at ? stamp(e.stock_synced_at) : 'unknown'}</p>
         <button class="btn primary" data-a="snapshot" ${dis}>Get fresh stock and take snapshot</button> <span class="muted">Do this once closeouts and transfers are posted. Counts are not affected.</span></div>
-      <div class="card panel"><h3>Settings</h3><div class="bar2">
-        <label class="muted">Approve new devices <select class="inline" data-set="device_approval" ${dis}><option value="true" ${e.device_approval ? 'selected' : ''}>Yes</option><option value="false" ${e.device_approval ? '' : 'selected'}>No</option></select></label>
-        <label class="muted">Same person counts twice <select class="inline" data-set="overlap_rule" ${dis}><option value="flag" ${e.overlap_rule === 'flag' ? 'selected' : ''}>Warn and flag</option><option value="block" ${e.overlap_rule === 'block' ? 'selected' : ''}>Block</option></select></label>
-        <label class="muted">Counts agree within <input class="inline" style="width:70px" data-set="tolerance" value="${esc(e.tolerance)}" ${dis}></label>
-        <label class="muted">"Are you sure?" above <input class="inline" style="width:90px" data-set="qty_confirm_over" value="${esc(e.qty_confirm_over)}" ${dis}> cases</label></div></div>
-      <div class="card panel scroll"><h3>Sites</h3><table class="t"><tr><th>Warehouse</th><th>Name</th><th>How</th><th>Counts</th></tr>
+      <div class="card panel"><h3>Counting rules</h3>
+        ${setting('Approve new devices', 'Yes: a tablet that joins with the code and PIN waits until someone at the desk approves it (Issues tab). No: it can start counting at once.',
+          `<select class="inline" data-set="device_approval" ${dis}><option value="true" ${e.device_approval ? 'selected' : ''}>Yes</option><option value="false" ${e.device_approval ? '' : 'selected'}>No</option></select>`)}
+        ${setting('Same person counts twice', 'What happens when someone starts the next count of a bay they already counted. Warn and flag: they can carry on, and it shows under Issues. Block: a different person has to count.',
+          `<select class="inline" data-set="overlap_rule" ${dis}><option value="flag" ${e.overlap_rule === 'flag' ? 'selected' : ''}>Warn and flag</option><option value="block" ${e.overlap_rule === 'block' ? 'selected' : ''}>Block</option></select>`)}
+        ${setting('Counts agree within (cases)', 'How far apart two counts of an item can be and still agree. 0 means they must match exactly. At 1, counts of 40 and 41 agree and the later one is used. Changing this re-checks everything already counted.',
+          `<input class="inline" style="width:90px" inputmode="decimal" data-set="tolerance" value="${esc(e.tolerance)}" ${dis}>`)}
+        ${setting('Double-check big numbers (cases)', 'A tablet asks the counter to tap Save twice when a figure is above this. It catches typing slips and never blocks the figure.',
+          `<input class="inline" style="width:90px" inputmode="numeric" data-set="qty_confirm_over" value="${esc(e.qty_confirm_over)}" ${dis}>`)}
+      </div>
+      <div class="card panel scroll"><h3>Sites</h3><p class="muted"><b>How</b>: "By bay" counts each bay separately; "No bays" is one list for the whole warehouse. <b>Counts</b>: 2 means every item is counted twice and the two must agree; 1 takes the first figure.</p><table class="t"><tr><th>Warehouse</th><th>Name</th><th>How</th><th>Counts</th></tr>
         ${X.st.sites.map(s => `<tr><td>${esc(s.code)}</td><td>${esc(s.name)}</td><td><select class="inline" data-site="${s.id}" data-f="uses_bays" ${dis}><option value="true" ${s.uses_bays ? 'selected' : ''}>By bay</option><option value="false" ${s.uses_bays ? '' : 'selected'}>No bays</option></select></td><td><select class="inline" data-site="${s.id}" data-f="counts_required" ${dis}><option ${s.counts_required === 1 ? 'selected' : ''}>1</option><option ${s.counts_required === 2 ? 'selected' : ''}>2</option></select></td></tr>`).join('')}</table></div>
       <div class="card panel"><h3>Activity log</h3><button class="btn small" data-a="log">Show</button></div>`;
   },
@@ -398,40 +408,91 @@ const arrow = key => `<span class="tw">${X.open.has(key) ? '▾' : '▸'}</span>
 const moreRow = (total, cols) => total > LIMIT * X.more ? `<tr><td colspan="${cols}"><button class="btn small" data-a="more">Show more (${total - LIMIT * X.more} left)</button></td></tr>` : '';
 const emptyRow = cols => `<tr><td colspan="${cols}" class="muted">Nothing to show.</td></tr>`;
 
+function addNames(map, key, names) { map.set(key, [...new Set((map.get(key) || []).concat(names))]); }
+const viewKey = () => { const s = siteTab(); return !s ? 'all' : s.uses_bays && X.bymode === 'bay' ? 'bay' : 'item'; };
+const filters_ = () => (X.filt[viewKey()] = X.filt[viewKey()] || {});
+const words = () => X.vq.trim().toLowerCase().split(/\s+/).filter(Boolean);
+const has = (text, w) => { const t = text.toLowerCase(); return w.every(x => t.includes(x)); };
+// Everything a line can be searched by: bay, item, ID and who counted it.
+function lineText(l) {
+  const b = X.bayById.get(l.bay);
+  return `${b.hidden ? '' : b.name} ${lineName(l)} ${l.item || ''} ${(X.linePeople.get(l.id) || []).join(' ')}`;
+}
+const namesOf = lines => [...new Set(lines.flatMap(l => X.linePeople.get(l.id) || []))].sort().join(', ');
+
+// Column: [key, heading, type]. type 'n' = number, 's' = pick from a list, '' = text.
+function columns() {
+  const site = siteTab(), view = viewKey(), ns = site ? countNs(site).map(n => ['c' + n, 'Count ' + n, 'n']) : [];
+  if (view === 'bay') return [['bay', 'Bay', ''], ['status', 'Status', 's'], ['items', 'Items', 'n'], ...ns, ['final', 'Final', 'n'], ['who', 'Counted by', '']];
+  if (view === 'item') return [['name', 'Item', ''], ['book', 'Book', 'n'], ...ns, ['final', 'Final', 'n'], ['var', 'Variance', 'n'], ['value', 'Value', 'n'], ['who', 'Counted by', '']];
+  return [['name', 'Item', ''], ['book', 'Book', 'n'], ['final', 'Counted', 'n'], ['var', 'Variance', 'n'], ['value', 'Value', 'n'], ['sites', 'By site', '']];
+}
 function gridHead() {
-  const site = siteTab();
-  if (!site) return '<th>Item</th><th class="r">Book</th><th class="r">Counted</th><th class="r">Variance</th><th class="r">Value</th><th>By site</th><th></th>';
-  const counts = countNs(site).map(n => `<th class="r">Count ${n}</th>`).join('');
-  return site.uses_bays && X.bymode === 'bay'
-    ? `<th>Bay</th><th>Status</th><th class="r">Items</th>${counts}<th class="r">Final</th><th>Counted by</th>`
-    : `<th>Item</th><th class="r">Book</th>${counts}<th class="r">Final</th><th class="r">Variance</th><th class="r">Value</th><th></th>`;
+  const cols = columns(), sort = X.sort[viewKey()], f = filters_(), extra = viewKey() === 'bay' ? '' : '<th></th>';
+  const options = viewKey() === 'bay' ? [...new Set(bayData(siteTab()).map(r => r.v.status))].sort() : [];
+  return `<tr>${cols.map(([k, label, type]) => `<th class="${type === 'n' ? 'r ' : ''}sortable" data-a="sort" data-sort="${k}" ${type === 'n' ? 'data-num="1"' : ''}>${label} ${sort && sort.col === k ? (sort.dir > 0 ? '▲' : '▼') : '<span class="dim">↕</span>'}</th>`).join('')}${extra}</tr>
+    <tr class="filters">${cols.map(([k, label, type]) => `<th>${type === 's'
+      ? `<select data-col="${k}" aria-label="Filter ${label}"><option value="">All</option>${options.map(o => `<option ${f[k] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
+      : `<input data-col="${k}" aria-label="Filter ${label}" class="${type === 'n' ? 'r' : ''}" value="${esc(f[k] || '')}">`}</th>`).join('')}${extra}</tr>`;
+}
+// Apply the boxes under the headings, then the chosen sort. Blanks always sort last.
+function arrange(rows) {
+  const cols = columns(), f = filters_(), sort = X.sort[viewKey()];
+  const tests = cols.filter(([k]) => (f[k] || '').trim()).map(([k, , type]) => {
+    const q = f[k].trim().toLowerCase();
+    if (type === 's') return v => String(v[k]).toLowerCase() === q;
+    if (type !== 'n') return v => String(v[k] || '').toLowerCase().includes(q);
+    const m = q.replace(/,/g, '').match(/^(<=|>=|<|>|=)?\s*(-?\d*\.?\d+)$/);
+    if (!m) return () => true;   // half-typed, e.g. just ">"
+    const n = +m[2], op = m[1] || '=';
+    return v => v[k] != null && (op === '<' ? v[k] < n : op === '>' ? v[k] > n : op === '<=' ? v[k] <= n : op === '>=' ? v[k] >= n : v[k] === n);
+  });
+  const out = rows.filter(r => tests.every((t, i) => t(r.v)));
+  if (!sort || !cols.some(c => c[0] === sort.col)) return out;
+  const k = sort.col, blank = x => x == null || x === '';
+  return out.sort((a, b) => {
+    const x = a.v[k], y = b.v[k];
+    if (blank(x) || blank(y)) return blank(x) - blank(y);
+    return sort.dir * (typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'en', { numeric: true }));
+  });
 }
 function gridBody() {
   const site = siteTab();
-  return !site ? allRows() : site.uses_bays && X.bymode === 'bay' ? bayRows(site) : itemRows(site);
+  return !site ? allRows() : viewKey() === 'bay' ? bayRows(site) : itemRows(site);
 }
 
 // One row per bay; open it to see its items.
-function bayRows(site) {
-  const ns = countNs(site), cols = ns.length + 5, q = X.vq.trim().toLowerCase();
-  const out = X.st.bays.filter(b => b.site_id === site.id && !b.closed_at && !b.hidden).map(b => {
+function bayData(site) {
+  const ns = countNs(site);
+  return X.st.bays.filter(b => b.site_id === site.id && !b.closed_at && !b.hidden).map(b => {
     const lines = (X.linesByBay.get(b.id) || []).filter(l => l.status !== 'excluded');
     const bad = lines.filter(l => l.status === 'recount' || l.status === 'supervisor').length;
-    const nameHit = q && b.name.toLowerCase().includes(q);
-    const hits = q ? lines.filter(l => (lineName(l) + ' ' + (l.item || '')).toLowerCase().includes(q)) : [];
-    if (q ? !nameHit && !hits.length : X.bfilter === 'todo' ? b.status === 'done' : X.bfilter === 'recount' ? !bad : X.bfilter === 'done' ? b.status !== 'done' : false) return '';
-    const key = 'b:' + b.id, open = X.open.has(key) || hits.length > 0;
     const final = lines.length && lines.every(l => l.status === 'done') ? lines.reduce((a, l) => a + Number(l.final), 0) : null;
-    // A recount covers only the disputed items, so a total there would not compare: say how many instead.
-    const cells = ns.map(n => { const k = lines.filter(l => l.vals[n] != null).length; return `<td class="r">${n <= b.required ? n2(sumN(lines, n)) : k ? `<span class="muted">${k} item${k > 1 ? 's' : ''}</span>` : ''}</td>`; }).join('');
-    const who = ns.concat(ns.length + 1).map(n => { const p = X.people.get(b.id + '|' + n); return p ? `${n}: ${esc(p.join(', '))}` : ''; }).filter(Boolean).join(' · ');
+    const byCount = ns.concat(ns.length + 1).map(n => [n, X.people.get(b.id + '|' + n)]).filter(x => x[1]);
+    const v = { bay: b.name, status: bad ? 'To recount' : ST[b.status], items: lines.length || null, final, who: byCount.map(([n, p]) => `${n}: ${p.join(', ')}`).join(' · ') };
+    // A recount covers only the disputed items, so a total there would not compare.
+    ns.forEach(n => { v['c' + n] = n <= b.required ? sumN(lines, n) : null; });
+    return { b, lines, bad, v };
+  });
+}
+function bayRows(site) {
+  const ns = countNs(site), cols = ns.length + 5, w = words();
+  const rows = bayData(site).filter(r => {
+    r.hits = [];
+    if (!w.length) return X.bfilter === 'todo' ? r.b.status !== 'done' : X.bfilter === 'recount' ? r.bad : X.bfilter === 'done' ? r.b.status === 'done' : true;
+    if (has(r.b.name, w)) return true;   // the bay itself: show all of it
+    r.hits = r.lines.filter(l => has(lineText(l), w));
+    return r.hits.length || has(`${r.b.name} ${r.v.who}`, w);
+  });
+  return arrange(rows).map(({ b, lines, bad, hits, v }) => {
+    const key = 'b:' + b.id, open = X.open.has(key) || hits.length > 0;
+    const cells = ns.map(n => { const k = lines.filter(l => l.vals[n] != null).length; return `<td class="r">${n <= b.required ? n2(v['c' + n]) : k ? `<span class="muted">${k} item${k > 1 ? 's' : ''}</span>` : ''}</td>`; }).join('');
     const row = `<tr class="click bayrow" data-a="toggle" data-k="${key}"><td>${arrow(key)}<b>${esc(b.name)}</b> <button class="btn small" data-a="bay" data-id="${b.id}">Open</button></td>
       <td><span class="pill ${bad ? 'bad' : b.status === 'done' ? 'ok' : b.status === 'not_started' ? 'done' : 'info'}">${bad ? bad + ' to recount' : ST[b.status]}</span></td>
-      <td class="r">${lines.length || ''}</td>${cells}<td class="r">${n2(final)}</td><td class="muted">${who}</td></tr>`;
-    return row + (open ? (hits.length && !nameHit ? hits : lines).map(l => `<tr class="click sub" data-a="line" data-id="${l.id}"><td colspan="3">${esc(lineName(l))} <span class="muted">${esc(l.item || '')}</span> ${l.item ? nonActivePill(l.item) : ''}${Number(l.damaged) ? ` <span class="pill warn">${n2(l.damaged)} damaged</span>` : ''}</td>${lineCells(l, ns)}<td></td></tr>`).join('')
+      <td class="r">${lines.length || ''}</td>${cells}<td class="r">${n2(v.final)}</td><td class="muted">${esc(v.who)}</td></tr>`;
+    return row + (open ? (hits.length ? hits : lines).map(l => `<tr class="click sub" data-a="line" data-id="${l.id}"><td colspan="3">${esc(lineName(l))} <span class="muted">${esc(l.item || '')}</span> ${l.item ? nonActivePill(l.item) : ''}${Number(l.damaged) ? ` <span class="pill warn">${n2(l.damaged)} damaged</span>` : ''}</td>${lineCells(l, ns)}<td class="muted">${esc(namesOf([l]))}</td></tr>`).join('')
       || `<tr class="sub"><td colspan="${cols}" class="muted">Nothing counted yet.</td></tr>` : '');
-  }).filter(Boolean);
-  return out.join('') || emptyRow(cols);
+  }).join('') || emptyRow(cols);
 }
 
 // This warehouse's items against its book stock.
@@ -439,30 +500,47 @@ function siteRows(site) {
   return rollup().map(r => ({ r, c: r.sites.get(site.id) })).filter(x => x.c).map(x => ({ ...x, value: x.c.known ? x.c.var * x.r.cost : 0 }))
     .sort((a, b) => (b.c.known - a.c.known) || Math.abs(b.value) - Math.abs(a.value) || b.c.book * b.r.cost - a.c.book * a.r.cost);
 }
+// Search an item: by its own name and ID, or through any line (bay or counter). Returns null when it does not match.
+function itemHits(id, lines, w) {
+  if (!w.length || has(`${item(id).desc} ${id}`, w)) return [];
+  const hits = lines.filter(l => has(lineText(l), w));
+  return hits.length ? hits : null;
+}
 function itemRows(site) {
-  const ns = countNs(site), cols = ns.length + 6, q = X.vq.trim().toLowerCase();
-  const rows = siteRows(site).filter(({ r, c }) => q ? (item(r.id).desc + ' ' + r.id).toLowerCase().includes(q) : X.vonly === 'all' || (X.vonly === 'pending' ? c.pending : c.known && c.var !== 0));
-  return rows.slice(0, LIMIT * X.more).map(({ r, c, value }) => {
+  const ns = countNs(site), cols = ns.length + 7, w = words();
+  const rows = siteRows(site).map(x => {
+    const { r, c, value } = x, v = { name: `${item(r.id).desc} ${r.id}`, book: c.book, final: c.known ? c.final : null, var: c.known ? c.var : null, value: c.known ? value : null, who: namesOf(c.lines) };
+    ns.forEach(n => { v['c' + n] = sumN(c.lines, n); });
+    return { ...x, v, hits: itemHits(r.id, c.lines, w) };
+  }).filter(({ c, hits }) => w.length ? hits : X.vonly === 'all' || (X.vonly === 'pending' ? c.pending : c.known && c.var !== 0));
+  const out = arrange(rows);
+  return out.slice(0, LIMIT * X.more).map(({ r, c, v, value, hits }) => {
     const key = 'i:' + site.id + ':' + r.id, can = c.lines.some(l => l.status === 'done' && l.override == null);
+    const open = site.uses_bays && (X.open.has(key) || hits.length > 0);
     const click = !c.lines.length ? '' : site.uses_bays ? `class="click" data-a="toggle" data-k="${esc(key)}"` : `class="click" data-a="line" data-id="${c.lines[0].id}"`;
     const row = `<tr ${click}><td>${site.uses_bays && c.lines.length ? arrow(key) : ''}${esc(item(r.id).desc)}<div class="muted">${esc(r.id)} ${nonActivePill(r.id)} ${c.pending ? '<span class="pill bad">Unsettled</span>' : ''} ${c.zero ? '<span class="pill done">Confirmed zero</span>' : ''}</div></td>
-      <td class="r">${n2(c.book)}</td>${ns.map(n => `<td class="r">${n2(sumN(c.lines, n))}</td>`).join('')}<td class="r">${c.known ? n2(c.final) : '—'}</td>
-      <td class="r">${c.known ? signed(c.var) : ''}</td><td class="r">${c.known ? signed(value, jd) : ''}</td>
+      <td class="r">${n2(c.book)}</td>${ns.map(n => `<td class="r">${n2(v['c' + n])}</td>`).join('')}<td class="r">${c.known ? n2(c.final) : '—'}</td>
+      <td class="r">${c.known ? signed(c.var) : ''}</td><td class="r">${c.known ? signed(value, jd) : ''}</td><td class="muted">${esc(v.who)}</td>
       <td>${can ? `<button class="btn small" data-a="recount" data-item="${esc(r.id)}" data-site="${site.id}">Recount</button>` : ''}</td></tr>`;
-    return row + (site.uses_bays && X.open.has(key) ? c.lines.map(l => `<tr class="click sub" data-a="line" data-id="${l.id}"><td colspan="2">Bay ${esc(X.bayById.get(l.bay).name)}</td>${lineCells(l, ns)}<td colspan="3"></td></tr>`).join('') : '');
-  }).join('') + moreRow(rows.length, cols) || emptyRow(cols);
+    return row + (open ? (hits.length ? hits : c.lines).map(l => `<tr class="click sub" data-a="line" data-id="${l.id}"><td colspan="2">Bay ${esc(X.bayById.get(l.bay).name)}</td>${lineCells(l, ns)}<td colspan="2"></td><td class="muted">${esc(namesOf([l]))}</td><td></td></tr>`).join('') : '');
+  }).join('') + moreRow(out.length, cols) || emptyRow(cols);
 }
 
 // Every warehouse together, including items short in one place and over in another.
 function allRows() {
-  const q = X.vq.trim().toLowerCase();
-  const rows = rollup().filter(r => (q ? (item(r.id).desc + ' ' + r.id).toLowerCase().includes(q) : X.vonly === 'all' || (X.vonly === 'pending' ? r.pending : r.counted && r.var !== 0)))
-    .sort((a, b) => (b.counted - a.counted) || Math.abs(b.value) - Math.abs(a.value) || b.book * b.cost - a.book * a.cost);
-  return rows.slice(0, LIMIT * X.more).map(r => `<tr><td>${esc(item(r.id).desc)}<div class="muted">${esc(r.id)} ${nonActivePill(r.id)} ${r.offset ? '<span class="pill warn">Offset between sites</span>' : ''} ${r.pending ? '<span class="pill bad">Unsettled</span>' : r.counted && [...r.sites.values()].some(c => !c.known) ? '<span class="pill warn">Part counted</span>' : ''}</div></td>
+  const w = words();
+  const rows = rollup().map(r => {
+    const lines = [...r.sites.values()].flatMap(c => c.lines);
+    return { r, hits: itemHits(r.id, lines, w), v: { name: `${item(r.id).desc} ${r.id}`, book: r.book, final: r.counted ? r.final : null, var: r.counted ? r.var : null, value: r.counted ? r.value : null,
+      sites: [...r.sites.values()].map(c => `${c.site.code} ${c.site.name} ${c.lines.map(l => X.bayById.get(l.bay)).filter(b => !b.hidden).map(b => b.name).join(' ')}`).join(' ') } };
+  }).filter(({ r, hits }) => w.length ? hits : X.vonly === 'all' || (X.vonly === 'pending' ? r.pending : r.counted && r.var !== 0))
+    .sort((a, b) => (b.r.counted - a.r.counted) || Math.abs(b.r.value) - Math.abs(a.r.value) || b.r.book * b.r.cost - a.r.book * a.r.cost);
+  const out = arrange(rows);
+  return out.slice(0, LIMIT * X.more).map(({ r }) => `<tr><td>${esc(item(r.id).desc)}<div class="muted">${esc(r.id)} ${nonActivePill(r.id)} ${r.offset ? '<span class="pill warn">Offset between sites</span>' : ''} ${r.pending ? '<span class="pill bad">Unsettled</span>' : r.counted && [...r.sites.values()].some(c => !c.known) ? '<span class="pill warn">Part counted</span>' : ''}</div></td>
       <td class="r">${n2(r.book)}</td><td class="r">${r.counted ? n2(r.final) : '—'}</td><td class="r">${r.counted ? signed(r.var) : ''}</td><td class="r">${r.counted ? signed(r.value, jd) : ''}</td>
       <td>${[...r.sites.values()].map(c => `<div class="muted">${esc(c.site.code)}: ${n2(c.book)} → ${c.known ? n2(c.final) : c.pending ? '…' : '?'} ${c.lines.filter(l => !X.bayById.get(l.bay).hidden).map(l => `<a href="#" data-a="line" data-id="${l.id}">${esc(X.bayById.get(l.bay).name)}</a>`).join(' ')}${c.lines.filter(l => X.bayById.get(l.bay).hidden).map(l => `<a href="#" data-a="line" data-id="${l.id}">detail</a>`).join('')}</div>`).join('')}</td>
       <td>${[...r.sites.values()].some(c => c.lines.some(l => l.status === 'done' && l.override == null)) ? `<button class="btn small" data-a="recount" data-item="${esc(r.id)}">Recount</button>` : ''}</td></tr>`).join('')
-    + moreRow(rows.length, 7) || emptyRow(7);
+    + moreRow(out.length, 7) || emptyRow(7);
 }
 
 // ---------------------------------------------------------------- dialogs
@@ -729,6 +807,12 @@ document.addEventListener('click', async e => {
     else if (a === 'refresh') await refresh(true);
     else if (a === 'vonly') { X.vonly = d.k; X.more = 1; render(); }
     else if (a === 'bfilter') { X.bfilter = d.k; render(); }
+    else if (a === 'sort') {
+      const k = viewKey(), now = X.sort[k], first = d.num ? -1 : 1, col = d.sort;   // numbers start biggest first
+      if (!now || now.col !== col) X.sort[k] = { col, dir: first }; else if (now.dir === first) now.dir = -first; else delete X.sort[k];
+      render();
+    }
+    else if (a === 'clearcols') { delete X.sort[viewKey()]; delete X.filt[viewKey()]; render(); }
     else if (a === 'vsite') { X.vsite = d.id === 'all' ? 'all' : +d.id; X.vq = ''; X.more = 1; render(); }
     else if (a === 'bymode') { X.bymode = d.k; X.vq = ''; X.more = 1; render(); }
     else if (a === 'issue') { X.issue = d.k; render(); }

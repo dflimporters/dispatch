@@ -62,3 +62,14 @@ table.grid2 tr.sub td { background:var(--bg); font-size:12.5px; }
 table.grid2 tr.sub td:first-child { padding-left:28px; }
 table.grid2 tr.bayrow td { vertical-align:middle; }
 .tw { display:inline-block; width:16px; color:var(--text-muted); }
+.setting { display:flex; gap:14px; align-items:center; border-top:1px solid var(--border); padding:11px 0; }
+.setting:first-of-type { border-top:0; }
+.setting .grow { flex:1; max-width:640px; }
+.setting p { font-size:12.5px; margin-top:2px; }
+th.sortable { cursor:pointer; user-select:none; white-space:nowrap; }
+th.sortable:hover { color:var(--text); }
+th .dim { opacity:.45; }
+tr.filters th { padding:2px 4px 7px; }
+tr.filters input, tr.filters select { width:100%; min-width:52px; font:inherit; font-size:12px; text-transform:none; font-weight:400; padding:4px 6px; border:1px solid var(--border2); border-radius:6px; background:var(--surface); color:var(--text); }
+tr.filters input.r { text-align:right; }
+.gridhint { font-size:12px; margin-bottom:8px; }
