@@ -226,7 +226,8 @@ Closing locks the site. Reopening needs `stockcount_admin` and a reason.
   otherwise mark the file and sheets DRAFT.
 - **Full workbook:** summary like last year's `MainCount`, plus every line with all its counts, people and times,
   overrides, unknown items, damaged stock and the activity log.
-- **Backup:** the desk page downloads the full workbook hourly while it's open, and on demand.
+- **Backup:** download the full workbook on demand. An hourly download while the desk page is open is off unless
+  ticked on that computer (remembered there).
 
 ## 9. Data and access
 

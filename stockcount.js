@@ -2,7 +2,7 @@
 'use strict';
 const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, checked: new Set(), people: new Map(), varOk: new Map(), linePeople: new Map(), sort: {}, filt: {}, issue: 'attention', vsite: null, bymode: 'bay', bfilter: 'all', open: new Set(), more: 1, zsel: new Set(), showRemoved: false, tab: 'board', paper: { site: null, bay: null }, vq: '', vonly: 'all', bayFilter: '',
   baySite: null, bayText: '', sel: new Set(),
-  zeros: true, backup: true, lastBackup: 0, busy: false, photoUrls: {} };
+  zeros: true, backup: false, lastBackup: 0, busy: false, photoUrls: {} };
 const TABS = [['board', 'Board'], ['variance', 'Counts & variance'], ['issues', 'Issues'], ['paper', 'Paper entry'], ['setup', 'Settings'], ['finish', 'Finish']];
 const ST = { not_started: 'Not started', counting: 'Counting', ready: 'Ready for count 2', recount: 'Recount', supervisor: 'Supervisor', done: 'Done', closed: 'Closed' };
 const $ = id => document.getElementById(id);
@@ -31,6 +31,8 @@ async function start() {
   setInterval(() => { if (!document.hidden) refresh(); }, 5000);
   setInterval(() => { if (X.backup && X.st && Date.now() - X.lastBackup > 3600e3) exportFull(true).catch(() => {}); }, 60000);
   X.lastBackup = Date.now();
+  try { X.backup = localStorage.getItem('sc-backup') === '1'; } catch (e) {}
+  if (X.tab === 'finish') render();
 }
 async function loadEvents() {
   const r = await rpc('sc_desk_events');
@@ -925,7 +927,7 @@ document.addEventListener('click', async e => {
     else if (a === 'upload') await exportUpload();
     else if (a === 'full') await exportFull(false);
     else if (a === 'zeros') X.zeros = t.checked;
-    else if (a === 'backup') X.backup = t.checked;
+    else if (a === 'backup') { X.backup = t.checked; X.lastBackup = Date.now(); try { localStorage.setItem('sc-backup', t.checked ? '1' : '0'); } catch (e) {} }
   } catch (err) { toast(errMsg(err), true); }
 });
 document.addEventListener('change', async e => {
