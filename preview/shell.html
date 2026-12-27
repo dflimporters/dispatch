@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LMS screen preview</title>
+<meta name="claude:search" content="Clickable preview of restyled logistics screens: menu, coordinator and picking, filled with made-up data. Switch screen size, role, light or dark, and compare the new look with the old one.">
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { height:100%; }
+  body { display:flex; flex-direction:column; background:#dfe5ee; color:#1e293b; font:13px system-ui, sans-serif; }
+  header { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; padding:8px 10px; background:#fff; border-bottom:1px solid #cbd5e1; }
+  label { display:flex; align-items:center; gap:4px; font-weight:600; font-size:11px; color:#475569; }
+  select { font:inherit; font-size:13px; color:#1e293b; background:#fff; border:1px solid #cbd5e1; border-radius:6px; padding:5px 4px; min-height:32px; }
+  .note { font-size:11px; color:#64748b; }
+  main { flex:1; min-height:0; overflow:hidden; display:flex; justify-content:center; }
+  .stage { position:relative; flex:none; }
+  iframe { border:0; background:#fff; transform-origin:0 0; display:block; box-shadow:0 2px 16px rgba(15,32,68,.18); }
+  @media (max-width:600px) { .note { display:none; } label span { display:none; } header { gap:6px; } select { max-width:31vw; } }
+</style>
+</head>
+<body>
+<header>
+  <label><span>Look</span><select id="ver"><option value="new">New look</option><option value="old">Today's look</option></select></label>
+  <label><span>Screen</span><select id="page"><option value="batcher.html">Coordinator</option><option value="picking.html">Picking</option><option value="index.html">Home</option></select></label>
+  <label><span>Size</span><select id="size"><option value="">This device</option><option value="390x844">Phone</option><option value="820x1180">Tablet upright</option><option value="1180x820">Tablet sideways</option><option value="1440x900">Desktop</option></select></label>
+  <label><span>Signed in as</span><select id="role"><option value="all">All roles</option><option value="batcher">Coordinator</option><option value="picker">Picker</option><option value="supervisor">Supervisor</option></select></label>
+  <label><span>Theme</span><select id="theme"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+  <span class="note">Made-up data. Nothing is saved.</span>
+</header>
+<main id="main"><div class="stage" id="stage"><iframe id="frame" title="Screen preview"></iframe></div></main>
+<script>
+const PAGES = /*PAGES*/null;
+const ROLES = { all: ['batcher', 'clerk', 'picker', 'checker', 'supervisor'], batcher: ['batcher'], picker: ['picker'], supervisor: ['supervisor'] };
+const $ = id => document.getElementById(id);
+
+function fit() {
+  const box = $('main').getBoundingClientRect(), size = $('size').value;
+  const [w, h] = size ? size.split('x').map(Number) : [Math.floor(box.width), Math.floor(box.height)];
+  const k = size ? Math.min(1, (box.width - 16) / w, (box.height - 16) / h) : 1;
+  Object.assign($('frame').style, { width: w + 'px', height: h + 'px', transform: `scale(${k})` });
+  Object.assign($('stage').style, { width: w * k + 'px', height: h * k + 'px', marginTop: size ? '8px' : '0' });
+}
+// Runs inside the screen before its own scripts: who is signed in, the theme, and links that switch screens.
+function prelude(cfg) {
+  window.PREVIEW = { roles: cfg.roles, go: href => parent.postMessage({ go: href }, '*') };
+  const mem = { 'dispatch-theme': cfg.theme, 'dispatch-env': 'live' };
+  Object.defineProperty(window, 'localStorage', { value: { getItem: k => k in mem ? mem[k] : null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: k => { delete mem[k]; } } });
+  window.confirm = () => true;
+  window.prompt = () => null;
+  document.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (!a) return;
+    e.preventDefault();
+    window.PREVIEW.go(a.getAttribute('href'));
+  }, true);
+}
+function show() {
+  const cfg = { roles: ROLES[$('role').value], theme: $('theme').value };
+  const html = PAGES[$('ver').value][$('page').value];
+  const pre = `<script>(${prelude})(${JSON.stringify(cfg)})<\/script>`;
+  $('frame').srcdoc = html.replace('<head>', () => '<head>' + pre);
+  fit();
+}
+addEventListener('message', e => {
+  if (e.source !== $('frame').contentWindow || !e.data || typeof e.data.go !== 'string') return;
+  const page = e.data.go.split(/[?#]/)[0];
+  if (PAGES.new[page]) { $('page').value = page; show(); }
+  else $('frame').contentWindow.toast && $('frame').contentWindow.toast("That screen isn't in this preview yet");
+});
+$('ver').onchange = show;
+$('page').onchange = () => { const r = $('page').value === 'picking.html' ? 'picker' : $('page').value === 'batcher.html' ? 'batcher' : null; if (r && !ROLES[$('role').value].includes(r)) $('role').value = r; show(); };
+$('role').onchange = () => { const r = $('role').value; if (r === 'picker') $('page').value = 'picking.html'; else if (r === 'batcher') $('page').value = 'batcher.html'; else if (r === 'supervisor') $('page').value = 'index.html'; show(); };
+$('theme').onchange = show;
+$('size').onchange = fit;
+addEventListener('resize', fit);
+show();
+</script>
+</body>
+</html>

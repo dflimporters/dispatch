@@ -66,7 +66,40 @@
   .item .acts .btn[data-all] { flex:0 0 auto; font-size:16px; }
   .item .acts input { min-height:46px; width:84px; }
   @media (max-width:1100px) { .item { grid-template-columns:minmax(0,1fr) 70px; } .item .acts { grid-column:1 / -1; } }
-  @media (max-width:640px) { .kpis { display:none; } }
+  .item .acts .st:empty { display:none; }
+  .ghead { flex-wrap:nowrap; }
+  .ghead .gr { margin-left:auto; flex:none; }
+  .ghead .lnbr { color:#fff; }
+  .due:empty { display:none; }
+  .ghead .btn.primary { background:#fff; border-color:#fff; color:#0f2044; }
+  .ghead .btn:disabled, :root[data-theme=dark] .ghead .btn:disabled { opacity:1; background:transparent; border-color:rgba(255,255,255,.35); color:rgba(255,255,255,.65); }
+  @media (min-width:641px) and (max-width:1279px) { .kpi { padding:9px 14px; } .kpi .s { display:none; } .kpi .v { font-size:19px; } }
+  @media (max-width:900px) {
+    .areas { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+    .areas button { flex:none; font-size:15px; padding:8px 14px; min-height:44px; white-space:nowrap; }
+    .rail { padding-bottom:2px; scrollbar-width:none; }
+    :where(button).rl { min-width:200px; }
+  }
+  @media (max-width:640px) {
+    .kpis { display:none; }
+    .controls #datePick { flex:1; }
+    .controls .searchbox { flex:1 1 200px; }
+    .pkmain .fbar { flex-wrap:wrap; }
+    .item .acts { flex-wrap:wrap; }
+    .item .acts .btn[data-all] { flex:1 1 100%; }
+    .item .acts input { flex:1; width:auto; min-width:80px; }
+    .item .acts .got { margin-left:0; flex-basis:100%; }
+    .item .acts .got:empty { display:none; }
+    /* The header stays on screen while scrolling, so keep it short: the run, trucker and pickup time are on the load button above. */
+    .ghead { flex-wrap:nowrap; padding:6px 8px 6px 10px; }
+    .ghead .gl { min-width:0; gap:2px 8px; }
+    .ghead .gl .lnbr { font-size:12.5px; }
+    .ghead .due, .ghead .target, .ghead .tag.am, .ghead .tag.pm { display:none; }
+  }
+  :root[data-theme=dark] .areas button { background:var(--surface); }
+  :root[data-theme=dark] .areas button.on { background:#2f5fc4; border-color:#2f5fc4; color:#fff; }
+  :root[data-theme=dark] .ghead { background:#1a3260; }
+  :root[data-theme=dark] .rl.on { background:var(--accent-bg); }
 </style>
 </head>
 <body>
@@ -177,7 +210,7 @@
         + `<button class="btn small" data-reopen ${ids} ${locked ? 'disabled' : ''}>Reopen</button>`
       : `<button class="btn primary small" data-areadone ${ids} ${locked || every.some(x => x.picked_qty == null) ? 'disabled' : ''}>${areaName(a)} done</button>`;
     return `<section class="grp" data-item="g:${l.id}:${a}">
-      <div class="ghead"><div class="gl"><b>${areaName(a)}</b><span class="lnbr">${esc(l.load_nbr)}</span>${shipsTag(l)}${loadKindTags(l)}${waveTag(l.wave)}${loadOriginTags(l)}<span class="target">${esc(l.ship_via || '')}</span>${pickupTag(l, !!dn)}${truckerChgPill(l)}${l.check_status ? '<span class="pill info">Being checked</span>' : ''}${dn ? '<span class="pill ok">picked</span>' : ''}${stg ? '<span class="pill ok">staged</span>' : ''}</div><div class="gr">${btns}</div></div>
+      <div class="ghead"><div class="gl"><b>${areaName(a)}</b><span class="lnbr">${esc(l.load_nbr)}</span>${shipsTag(l)}${loadKindTags(l)}${waveTag(l.wave)}${loadOriginTags(l)}<span class="target">${esc(l.ship_via || '')}</span><span class="due">${pickupTag(l, !!dn)}</span>${truckerChgPill(l)}${l.check_status ? '<span class="pill info">Being checked</span>' : ''}${dn ? '<span class="pill ok">picked</span>' : ''}${stg ? '<span class="pill ok">staged</span>' : ''}</div><div class="gr">${btns}</div></div>
       ${lines.slice().sort(itemSorter()).map(x => itemRow(l, x, locked)).join('')}
     </section>`;
   }

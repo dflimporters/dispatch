@@ -237,6 +237,7 @@ const MS_LOGO = '<svg class="ms-logo" viewBox="0 0 21 21" aria-hidden="true"><pa
 // Full-screen card: DFL logo above the system name, then the message.
 function gate(html) {
   document.body.classList.add('is-gate');
+  document.body.classList.remove('has-side', 'menu-open');
   const old = document.getElementById('chrome'); if (old) old.remove();
   document.getElementById('app').innerHTML = `<div class="gate-wrap"><div class="gate">
     <div class="gbrand"><img src="assets/dfl-logo-color.png" alt="DFL Importers"><span>${LMS_NAME}</span></div>
@@ -248,33 +249,90 @@ function initials(name) {
   return ((p[0] || '?')[0] + (p.length > 1 ? p[1][0] : '')).toUpperCase();
 }
 
-// Top bar (logo over system name), tab strip, page title. Drawn into #chrome,
-// a sibling above .page, so it spans the full width. `nav` is [[href, label, on]].
-function drawChrome({ title, nav, name, roles, crumb: showCrumb }) {
+// Every page in the menu, grouped by where it sits in the day: [href, label, role(s), page key].
+// The menu shows only what the signed-in person's roles allow.
+const MENU = [
+  ['Plan', [['batcher.html', 'Coordinator', 'batcher', 'batcher'], ['salesorders.html', 'Sales Orders', 'batcher', 'salesorders'], ['transfers.html', 'Transfers', 'batcher', 'transfers']]],
+  ['Dispatch', [['clerk.html', 'Trucker Liaison', 'clerk', 'clerk'],
+    ['tower.html', 'Control Tower', ['supervisor', 'manager'], 'tower'],
+    ['loadsheet.html', 'Load sheets', ['supervisor', 'manager', 'invoicer', 'checker'], 'loadsheet'],
+    ['security.html', 'Security check', ['security', 'supervisor', 'manager'], 'security'],
+    ['contacts.html', 'Contacts', ['supervisor', 'manager'], 'contacts'],
+    ['returns.html', 'Returns', ['supervisor', 'manager'], 'returns']]],
+  ['Warehouse', [['picking.html', 'Picking', 'picker', 'picker'], ['checker.html', 'Checker', 'checker', 'checker'],
+    ['stockcount.html', 'Stock count', ['stockcount', 'stockcount_admin'], 'stockcount']]],
+  ['Projects', [['build.html', 'Build progress', ['projects', 'projects_team', 'admin'], 'build']]],
+  ['Finish and monitor', [['invoicing.html', 'Invoicing', ['supervisor', 'invoicer'], 'supervisor'],
+    ['dashboard.html', 'Dashboard', ['manager', 'supervisor'], 'dashboard'],
+    ['exceptions.html', 'Exceptions', ['supervisor', 'manager', 'admin', 'batcher'], 'exceptions'],
+    ['admin.html', 'Admin', ['admin', 'supervisor'], 'admin']]],
+];
+function menuFor(roles) {
+  return MENU.map(([g, items]) => [g, items.filter(([, , r]) => [].concat(r).some(x => (roles || []).includes(x)))]).filter(([, items]) => items.length);
+}
+const MENU_ICON = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+
+// Top bar, menu and page title. Drawn into #chrome, a sibling above .page, so it spans the full width.
+// The menu is a side column on wide screens (side !== false) and slides out on tablets and phones.
+// `page` marks the current menu entry; `nav` is an optional tab strip within a page, [[href, label, on]].
+function drawChrome({ title, nav, name, roles, page, side }) {
   let el = document.getElementById('chrome');
   if (!el) { el = document.createElement('div'); el.id = 'chrome'; el.className = 'hdr'; document.body.insertBefore(el, document.body.firstChild); }
   document.body.classList.remove('is-gate');
-  const tabs = nav && nav.length ? `<div class="lms-tabs"><nav class="lms-tabs-in" aria-label="Pages">${
+  const groups = menuFor(roles);
+  const count = groups.reduce((n, [, items]) => n + items.length, 0);
+  const hasSide = side !== false && count > 1;
+  document.body.classList.toggle('has-side', hasSide);
+  const tabs = nav && nav.length ? `<div class="lms-tabs"><nav class="lms-tabs-in" aria-label="Sections">${
     nav.map(([href, label, on]) => `<a href="${href}" class="${on ? 'on' : ''}"${on ? ' aria-current="page"' : ''}>${esc(label)}</a>`).join('')}</nav></div>` : '';
-  const crumb = title && showCrumb !== false ? `<div class="crumb"><a href="index.html">${LMS_NAME}</a> / ${esc(title)}</div>` : '';
+  const roleText = roles && roles.length ? roles.map(r => ROLE_NAMES[r] || r).join(' · ') : '';
+  const dark = () => document.documentElement.getAttribute('data-theme') === 'dark';
   el.innerHTML = `
     <div class="lms-pin"><div class="lms-top"><div class="lms-top-in">
+      <button class="hbtn menubtn" id="menubtn" aria-label="Menu" aria-expanded="false" aria-controls="lmsMenu">${MENU_ICON}</button>
       <a class="lms-brand" href="index.html" title="${LMS_NAME}"><img src="assets/dfl-logo-white.png" alt="DFL Importers"><span>${LMS_NAME}</span></a>
-      <div class="lms-who"><a class="home" href="index.html?all=1" title="All my pages" aria-label="All my pages">${ICON.grid}</a><button class="thm" id="thmbtn" title="Dark mode" aria-label="Toggle dark mode">${ICON.moon2}</button><button class="snd${FB.sound ? ' on' : ''}" id="sndbtn" title="Sound on pick and check" aria-label="Sound feedback" aria-pressed="${FB.sound}">${ICON.speaker}</button><div class="av">${esc(initials(name))}</div><div class="nm"><b>${esc(name)}</b>${roles && roles.length ? `<span>${esc(roles.map(r => ROLE_NAMES[r] || r).join(' · '))}</span>` : ''}</div><button class="btn small" id="signout">Sign out</button></div>
+      <div class="lms-who"><button class="hbtn thm" id="thmbtn" title="Dark mode" aria-label="Toggle dark mode">${ICON.moon2}</button><button class="hbtn snd${FB.sound ? ' on' : ''}" id="sndbtn" title="Sound on pick and check" aria-label="Sound feedback" aria-pressed="${FB.sound}">${ICON.speaker}</button><div class="av" title="${esc(name)}">${esc(initials(name))}</div><div class="nm"><b>${esc(name)}</b>${roleText ? `<span title="${esc(roleText)}">${esc(roleText)}</span>` : ''}</div><button class="btn small" id="signout">Sign out</button></div>
     </div></div>
     ${tabs}</div>
-    ${title ? `<div class="lms-title"><div>${crumb}<h1>${esc(title)}</h1></div><div class="chips-r"><span class="saved" id="savedchip" aria-live="polite">✓ Saved</span><span class="fresh" id="freshchip"></span></div></div>` : ''}`;
+    <div class="lms-shade" id="lmsShade"></div>
+    <aside class="lms-menu" id="lmsMenu" aria-label="Pages">
+      <div class="lms-menu-who"><div class="av">${esc(initials(name))}</div><div><b>${esc(name)}</b><span>${esc(roleText)}</span></div></div>
+      <nav>
+        <a class="mi" href="index.html?all=1"${title ? '' : ' aria-current="page"'}>Home</a>
+        ${groups.map(([g, items]) => `<div class="mg">${esc(g)}</div>${items.map(([href, label, , key]) => `<a class="mi" href="${href}"${key === page ? ' aria-current="page"' : ''}>${esc(label)}</a>`).join('')}`).join('')}
+      </nav>
+      <div class="lms-menu-foot"><button class="btn" data-menu="thm">Light / dark</button><button class="btn" data-menu="snd">Sound on / off</button><button class="btn" data-menu="out">Sign out</button></div>
+    </aside>
+    ${title ? `<div class="lms-title"><h1>${esc(title)}</h1><div class="chips-r"><span class="saved" id="savedchip" aria-live="polite">✓ Saved</span><span class="fresh" id="freshchip"></span></div></div>` : ''}`;
   if (title) document.title = title + ' — ' + LMS_NAME;
   paintFresh();
-  // Pin the top bar and tab strip; pages that stick things below it read --pin-h.
+  // Pin the top bar; the side menu and pages that stick things below it read --pin-h.
   const pin = el.querySelector('.lms-pin');
   const setPin = () => document.documentElement.style.setProperty('--pin-h', (pin ? pin.offsetHeight : 0) + 'px');
   setPin(); window.addEventListener('resize', setPin);
-  document.getElementById('thmbtn').onclick = () => { const t = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; applyTheme(t); try { localStorage.setItem('dispatch-theme', t); } catch (e) {} };
+
+  const menubtn = document.getElementById('menubtn');
+  const openMenu = open => {
+    document.body.classList.toggle('menu-open', open);
+    menubtn.setAttribute('aria-expanded', open);
+    if (open) el.querySelector('.lms-menu a').focus({ preventScroll: true });
+  };
+  menubtn.onclick = () => openMenu(!document.body.classList.contains('menu-open'));
+  document.getElementById('lmsShade').onclick = () => openMenu(false);
+  el.onkeydown = e => { if (e.key === 'Escape' && document.body.classList.contains('menu-open')) { openMenu(false); menubtn.focus(); } };
+  openMenu(false);
+
   const snd = document.getElementById('sndbtn');
-  snd.onclick = () => { setSound(!FB.sound); snd.classList.toggle('on', FB.sound); snd.setAttribute('aria-pressed', FB.sound); toast(FB.sound ? 'Sound on' : 'Sound off'); if (FB.sound) feedback('ok'); };
+  const flipTheme = () => { const t = dark() ? 'light' : 'dark'; applyTheme(t); try { localStorage.setItem('dispatch-theme', t); } catch (e) {} };
+  const flipSound = () => { setSound(!FB.sound); snd.classList.toggle('on', FB.sound); snd.setAttribute('aria-pressed', FB.sound); toast(FB.sound ? 'Sound on' : 'Sound off'); if (FB.sound) feedback('ok'); };
+  document.getElementById('thmbtn').onclick = flipTheme;
+  snd.onclick = flipSound;
   document.getElementById('signout').onclick = signOut;
-  // On a phone the strip scrolls sideways; keep the current page's tab in view.
+  el.querySelector('.lms-menu-foot').onclick = e => {
+    const b = e.target.closest('[data-menu]');
+    if (b) ({ thm: flipTheme, snd: flipSound, out: signOut })[b.dataset.menu]();
+  };
+  // A tab strip scrolls sideways on a phone; keep the current tab in view.
   const on = el.querySelector('.lms-tabs a.on'), strip = el.querySelector('.lms-tabs-in');
   if (on && strip) strip.scrollLeft = on.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2;
 }
@@ -314,22 +372,7 @@ async function startPage({ page, role, title, onReady, onEnvChange }) {
     return;
   }
 
-  // index.html is just a landing page that links to these, so it isn't in the nav.
-  const links = [['batcher.html', 'Coordinator', 'batcher'], ['salesorders.html', 'Sales Orders', 'batcher', 'salesorders'], ['transfers.html', 'Transfers', 'batcher', 'transfers'],
-                 ['clerk.html', 'Trucker Liaison', 'clerk'], ['picking.html', 'Picking', 'picker'], ['checker.html', 'Checker', 'checker'],
-                 ['tower.html', 'Control Tower', ['supervisor', 'manager'], 'tower'],
-                 ['loadsheet.html', 'Load sheets', ['supervisor', 'manager', 'invoicer', 'checker'], 'loadsheet'],
-                 ['returns.html', 'Returns', ['supervisor', 'manager'], 'returns'],
-                 ['exceptions.html', 'Exceptions', ['supervisor', 'manager', 'admin', 'batcher'], 'exceptions'],
-                 ['security.html', 'Security check', ['security', 'supervisor', 'manager'], 'security'],
-                 ['contacts.html', 'Contacts', ['supervisor', 'manager'], 'contacts'],
-                 ['invoicing.html', 'Invoicing', ['supervisor', 'invoicer'], 'supervisor'], ['dashboard.html', 'Dashboard', ['manager', 'supervisor'], 'dashboard'],
-                 ['build.html', 'Build progress', ['projects', 'projects_team', 'admin'], 'build'],
-                 ['stockcount.html', 'Stock count', ['stockcount', 'stockcount_admin'], 'stockcount'],
-                 ['admin.html', 'Admin', ['admin', 'supervisor']]]
-    .filter(([, , r]) => [].concat(r).some(x => me.roles.includes(x)))
-    .map(([href, label, r, key]) => [href, label, (key || r) === page]);
-  drawChrome({ title, nav: links, name: me.name || session.user.email, roles: me.roles });
+  drawChrome({ title, page, name: me.name || session.user.email, roles: me.roles });
   document.getElementById('app').innerHTML = `
     <div id="envbar"></div>
     <div id="main">${skeleton(3)}</div>`;
@@ -604,7 +647,7 @@ const isSpecialLoad = l => loadKinds_(l).length > 0;
 function kindTabsHtml(cur, counts) {
   return `<div class="seg kindtabs" role="tablist" aria-label="Order type">
     <button role="tab" data-ktab="delivery" class="${cur === 'delivery' ? 'on' : ''}">Delivery · ${counts.delivery}</button>
-    <button role="tab" data-ktab="special" class="${cur === 'special' ? 'on' : ''}">Pickup / Donation / Promotion · ${counts.special}</button></div>`;
+    <button role="tab" data-ktab="special" class="${cur === 'special' ? 'on' : ''}" aria-label="Pickup, donation and promotion: ${counts.special}"><span class="lg">Pickup / Donation / Promotion</span><span class="sm">Pickup &amp; other</span> · ${counts.special}</button></div>`;
 }
 // Sales Orders tab switch: Delivery plus one tab per kind. counts = {delivery, pickup, donation, promotion, office}.
 const SO_TABS = ['all', ...Object.keys(KINDS)];

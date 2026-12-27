@@ -88,7 +88,56 @@
   .kpi.clk:hover { border-color:var(--accent); }
   @media (max-width:1100px) { .cols.one .lgrid { grid-template-columns:1fr; } }
 
-  @media (max-width:900px) { .cols { grid-template-columns:1fr; } }
+
+  /* Below a wide screen, the two columns become two switchable lists. */
+  .panes { display:none; }
+  @media (max-width:1279px) {
+    .panes { display:flex; margin-bottom:12px; }
+    .panes button { flex:1; min-height:44px; font-size:14px; font-weight:600; }
+    .cols { grid-template-columns:minmax(0,1fr); }
+    .cols[data-pane=free] > .lcol, .cols[data-pane=loads] > .fcol { display:none; }
+    .cols h2 { display:none; }
+  }
+  .dates .chips { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; white-space:nowrap; max-width:100%; }
+  .dates .chip { flex:none; }
+  @media (max-width:640px) {
+    .bar1 #datePick { flex:1; }
+    .bar1 .spacer { display:none; }
+    .bar1 [data-act=suggest] { flex:1; }
+    .bar1 .sync { order:1; flex:1; }
+    .bar1 [data-act=sync_live], .bar1 [data-act=sync_test] { order:1; }
+    .kpis { grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+    .kpi { padding:9px 6px 8px; text-align:center; border-radius:10px; }
+    .kpi .l { font-size:11px; line-height:1.2; min-height:2.4em; }
+    .kpi .s { display:none; }
+    .warnbox.info { font-size:12px; }
+    /* Each shipment becomes a small card: number and value, customer, then quantity and volume. */
+    .cols table.ships, .cols table.ships tbody { display:block; }
+    .cols table.ships thead { display:none; }
+    .cols table.ships tr:not(.lines-row) { display:grid; grid-template-columns:34px auto auto minmax(0,1fr) auto; column-gap:8px; align-items:center; border-top:1px solid var(--border); padding:8px 10px; }
+    .cols table.ships tr.sel { background:var(--accent-bg); }
+    .cols table.ships tr:not(.lines-row) td { border:0; padding:0; background:none; text-align:left; }
+    .cols table.ships td.cb { grid-column:1; grid-row:1 / span 3; width:auto; align-self:start; }
+    .cols table.ships td.c-nbr { grid-column:2 / 5; grid-row:1; font-weight:600; }
+    .cols table.ships td.c-val { grid-column:5; grid-row:1; text-align:right; font-weight:600; }
+    .cols table.ships td.c-cust { grid-column:2 / -1; grid-row:2; max-width:none; white-space:normal; font-size:13.5px; padding:2px 0; }
+    .cols table.ships td.c-qty { grid-column:2; grid-row:3; }
+    .cols table.ships td.c-vol { grid-column:3; grid-row:3; }
+    .cols table.ships td.c-qty::after { content:' qty'; color:var(--text-muted); }
+    .cols table.ships td.c-vol::after { content:' vol'; color:var(--text-muted); }
+    .cols table.ships td.c-qty, .cols table.ships td.c-vol { color:var(--text-muted); }
+    .cols table.ships td.c-extra { grid-column:2 / -1; }
+    .cols table.ships tr.lines-row, .cols table.ships tr.lines-row > td { display:block; width:100%; overflow-x:auto; }
+    .zhead { flex-wrap:wrap; }
+    .selbar { gap:6px 8px; padding:8px 10px; }
+    .selbar .spacer { display:none; }
+    .selbar > span { font-size:12px; }
+    .selbar select { flex:1 1 130px; }
+    .lctl .field, .lctl .txt { flex:1 1 130px; }
+    .lctl select { flex:1; }
+  }
+  :root[data-theme=dark] .lsum:hover { background:#1b2740; }
+  :root[data-theme=dark] .pkbox { border-color:var(--border2); }
 </style>
 </head>
 <body>
@@ -99,7 +148,7 @@
 <script src="common.js"></script>
 <script src="audit-tag.js"></script>
 <script>
-  const B = { date: jmDate(0), free: [], hasSv: [], loads: [], dates: [], sel: new Set(), sync: null, busy: false, wave: loadWaveFilter('batcher'), tab: loadKindTab(),
+  const B = { date: jmDate(0), free: [], hasSv: [], loads: [], dates: [], sel: new Set(), sync: null, busy: false, wave: loadWaveFilter('batcher'), tab: loadKindTab(), pane: 'free',
     ltab: new Map(), pk: new Map(),   // pk: pickup day/time typed but not saved, per load id
     drafts: new Map(), returning: new Set(), changing: new Set(), was: new Map(), poll: null, open: new Set(), seen: new Set(),
     cycle: null, cycMap: new Map(), cycleOnly: false, ordAt: new Map(), focusOnly: false,
@@ -287,14 +336,14 @@
     const written = loads.filter(l => ['confirmed', 'writing', 'done', 'partial'].includes(l.status));
     const fs_ = loadStats(free);
 
-    const chips = B.dates.length
+    const chips = B.dates.some(([d]) => d !== B.date)   // no row when the only date is the one already shown
       ? `<span class="chips">Unloaded on: ${B.dates.map(([d, n]) => `<button class="chip ${d === B.date ? 'on' : ''}" data-date="${d}">${esc(niceDate(d))} · ${n}</button>`).join('')}</span>` : '';
 
     const kc = { special: B.free.filter(r => kindOf(r)).length + B.loads.filter(isSpecialLoad).length };
     kc.delivery = B.free.length + B.loads.length - kc.special;
     document.getElementById('main').innerHTML = `
       ${kindTabsHtml(B.tab, kc)}
-      <div class="controls">
+      <div class="controls bar1">
         <div class="seg" id="daySeg">
           <button data-day="0" class="${B.date === jmDate(0) ? 'on' : ''}">Today</button>
           <button data-day="1" class="${B.date === jmDate(1) ? 'on' : ''}">Tomorrow</button>
@@ -308,7 +357,7 @@
         ${waveFilterHtml(B.wave)}
         <button class="btn primary" data-act="suggest" ${free.length ? '' : 'disabled'}>Suggest loads${B.sel.size && [...B.sel].every(freeByNbr) ? ' for selected' : B.wave !== 'all' ? ' (' + B.wave + ')' : ''}</button>
       </div>
-      ${chips ? `<div class="controls">${chips}</div>` : ''}
+      ${chips ? `<div class="controls dates">${chips}</div>` : ''}
       ${focusBanner()}
       ${cycleBanner()}
       <div class="kpis">
@@ -318,8 +367,12 @@
         <div class="kpi"><div class="l">Trucker confirmed</div><div class="v">${written.length}</div><div class="s">${written.filter(l => l.status === 'done').length} written to Acumatica</div></div>
       </div>
       ${resendPanel()}
-      <div class="cols">
-        <div>
+      <div class="seg panes" role="group" aria-label="Show">
+        <button data-pane="free" class="${B.pane === 'free' ? 'on' : ''}" aria-pressed="${B.pane === 'free'}">Not on a load · ${free.length}</button>
+        <button data-pane="loads" class="${B.pane === 'loads' ? 'on' : ''}" aria-pressed="${B.pane === 'loads'}">Loads · ${loads.length}</button>
+      </div>
+      <div class="cols" data-pane="${B.pane}">
+        <div class="fcol">
           <h2>Not on a load <span class="muted">${esc(niceDate(B.date))}${free.some(r => r.shipment_date < B.date) ? ' and earlier' : ''}${B.wave !== 'all' ? ' · ' + B.wave + ' only' : ''}</span></h2>
           <div class="card">${renderPool(free)}</div>
           ${B.hasSv.length ? `<details class="has-sv" ${keep('has-sv')}><summary>${plural(B.hasSv.length, 'shipment')} on this date already have a Ship Via in Acumatica (not loadable here)</summary>
@@ -393,14 +446,14 @@
         const w = !r.missing && suggestWave(r, B.date);
         return `<tr class="${sel ? 'sel' : ''}">
           ${cb ? `<td class="cb">${pickable(n) ? `<input type="checkbox" data-pick="${esc(n)}" ${sel ? 'checked' : ''} aria-label="Select ${esc(n)}">` : ''}</td>` : ''}
-          <td class="num">${shipToggle(n)} ${w ? waveTag(w, 'Suggested run') : ''}</td>
-          <td class="cust" title="${esc(r.customer_name || '')}">${kindTag(kindOf(r))}${esc(r.customer_name || r.customer_id || '—')} ${tags.join(' ')}${addrHtml(r.customer_id)}</td>
+          <td class="num c-nbr">${shipToggle(n)} ${w ? waveTag(w, 'Suggested run') : ''}</td>
+          <td class="cust c-cust" title="${esc(r.customer_name || '')}">${kindTag(kindOf(r))}${esc(r.customer_name || r.customer_id || '—')} ${tags.join(' ')}${addrHtml(r.customer_id)}</td>
           ${zone ? `<td class="hide-m">${esc(r.shipping_zone || '—')}</td>` : ''}
-          <td class="r num">${fmt(qty(r))}</td>
-          <td class="r num">${fmt(vol(r))}</td>
-          <td class="r num">${r.shipment_value == null ? '<span class="muted">—</span>' : money(val(r))}</td>
-          ${sv ? `<td>${esc(r.ship_via || '')}</td>` : ''}
-          ${results ? `<td>${res ? resultPill(res) + (res.result_detail ? `<div class="muted">${esc(res.result_detail)}</div>` : '') : ''}</td>` : ''}
+          <td class="r num c-qty">${fmt(qty(r))}</td>
+          <td class="r num c-vol">${fmt(vol(r))}</td>
+          <td class="r num c-val">${r.shipment_value == null ? '<span class="muted">—</span>' : money(val(r))}</td>
+          ${sv ? `<td class="c-extra">${esc(r.ship_via || '')}</td>` : ''}
+          ${results ? `<td class="c-extra">${res ? resultPill(res) + (res.result_detail ? `<div class="muted">${esc(res.result_detail)}</div>` : '') : ''}</td>` : ''}
         </tr>${linesRow(n, cols)}`;
       }).join('')}</tbody></table>`;
   }
@@ -729,7 +782,9 @@
     const pc = e.target.closest('[data-pkday]');
     if (pc) { const l = B.loads.find(x => x.id === Number(pc.closest('[data-load]').dataset.load)); if (l) { pkDraft(l).day = pc.dataset.pkday; render(); } return; }
     const kp = e.target.closest('.kpi[data-status]');
-    if (kp) { B.status = B.status === kp.dataset.status ? 'all' : kp.dataset.status; render(); return; }
+    if (kp) { B.status = B.status === kp.dataset.status ? 'all' : kp.dataset.status; B.pane = 'loads'; render(); return; }
+    const pane = e.target.closest('.panes [data-pane]');
+    if (pane) { B.pane = pane.dataset.pane; render(); return; }
     const chip = e.target.closest('[data-date]');
     if (chip) { setDate(chip.dataset.date); return; }
     const day = e.target.closest('#daySeg button');

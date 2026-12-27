@@ -476,7 +476,7 @@
     }
     const h0 = (location.hash || '').slice(1); if (TABS.some(([k]) => k === h0)) X.tab = h0;
     const nav = [['build-dashboard.html', 'Dashboard'], ...TABS.map(([k, l]) => ['#' + k, l])];
-    drawChrome({ title: 'Ashenheim Project', crumb: false, nav, name: me.name || session.user.email, roles: me.roles });
+    drawChrome({ title: 'Ashenheim Project', crumb: false, nav, name: me.name || session.user.email, roles: me.roles, page: 'build', side: false });
     { const h1 = document.querySelector('.lms-title h1'); if (h1) h1.insertAdjacentHTML('beforeend', '<span class="fit">Warehouse fit-out</span>'); }
     const h = (location.hash || '').slice(1); if (TABS.some(([k]) => k === h)) X.tab = h;
     render();

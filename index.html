@@ -135,7 +135,7 @@ const GROUPS = [
   const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const today = new Date().toLocaleDateString('en-JM', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
-  drawChrome({ title: '', nav: [], name });
+  drawChrome({ title: '', name, roles: me.roles, side: false });
   document.getElementById('app').innerHTML = `
     <div class="hero">
       <div class="date">${esc(today)}</div>
