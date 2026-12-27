@@ -56,3 +56,9 @@ textarea.inline { min-width:240px; resize:vertical; }
 .btn.kind.live { border-color:var(--bad-text); background:var(--bad-bg); color:var(--bad-text); }
 .btn.kind:hover:not(:disabled) { background:var(--warn-bg); filter:brightness(.97); } .btn.kind.live:hover:not(:disabled) { background:var(--bad-bg); }
 .btn.kind b { display:block; font-size:15px; } .btn.kind span { display:block; font-weight:500; font-size:12px; margin-top:3px; }
+.subtabs { gap:6px; }
+.subtabs .chip { font-size:13px; padding:5px 13px; }
+table.grid2 tr.sub td { background:var(--bg); font-size:12.5px; }
+table.grid2 tr.sub td:first-child { padding-left:28px; }
+table.grid2 tr.bayrow td { vertical-align:middle; }
+.tw { display:inline-block; width:16px; color:var(--text-muted); }

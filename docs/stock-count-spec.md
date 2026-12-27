@@ -175,12 +175,10 @@ into a new `sc-upload` function with a private `sc-photos` bucket.
 | Tab | What it does |
 |---|---|
 | **Board** | Tiles per site; bay grid by aisle coloured by status (with text, not colour only); who is where; each device's last contact and unsent entries |
-| **Needs attention** | One queue: supervisor lines, collisions, late entries, same-person counts, recounts by value, ready for Count 2, bays idle over 30 minutes, devices silent over 15 minutes |
-| **Unknown items** | Section 6 |
-| **Items & variance** | Per item: book, final, variance in units and J$, by site and in total, with counts and bays behind it. Sort by J$. **Recount** sends every bay holding that item. Show when a variance is offset at another site. |
-| **Not found yet** | Items with book stock at a site that no one has counted there. Clear by finding them or by **Confirm zero** (one or many) with a reason. |
+| **Counts & variance** | A tab per warehouse, laid out by how it is counted: by bay (rows expand to items; switch to **By item** for variance) or a plain item list. **All warehouses** shows each item across sites with offsets. Final, variance units and J$; **Recount** sends every bay holding that item. View only: open a line to change it. |
+| **Issues** | Three sections. *Needs attention*: one queue (supervisor lines, collisions, late entries, same-person counts, non-active items, recounts by value, ready for Count 2, bays idle over 30 minutes, devices silent over 15 minutes). *Unknown items*: section 6. *Not found yet*: items with book stock at a site that no one has counted there; clear by finding them or **Confirm zero** with a reason. |
 | **Paper entry** | Below |
-| **Setup** | Sites, bays, people, join QR/PIN, settings, snapshot, activity log |
+| **Settings** | Sites, bays, people, join QR/PIN, settings, snapshot, activity log |
 | **Finish** | Section 8 |
 
 **Bay admin:** add, rename, reorder, merge, and close or reopen. Renaming keeps its counts. A bay with counts can be
