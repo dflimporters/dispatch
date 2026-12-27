@@ -11,7 +11,7 @@ const fakes = () => ['fake.js', ...(fs.existsSync(dataDir) ? fs.readdirSync(data
   .map(f => inline(fs.readFileSync(path.join(__dirname, f), 'utf8'))).join('\n');
 
 // Pages that live on a branch that isn't merged yet: shown in the preview, not part of this one.
-const ELSEWHERE = { 'measure.html': 'origin/claude/sku-capture' };
+const ELSEWHERE = {};
 const show = (ref, f) => execSync(`git show ${ref}:${f}`, { cwd: root, maxBuffer: 1 << 26 });
 const read = (ver, f) => ELSEWHERE[f] ? show(ELSEWHERE[f], f) : ver === 'new' ? fs.readFileSync(path.join(root, f)) : show('origin/main', f);
 const text = (ver, f) => read(ver, f).toString('utf8');

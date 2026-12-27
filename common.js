@@ -302,12 +302,11 @@ const MENU = [
     ['admin.html', 'Admin', ['admin', 'supervisor'], 'admin']]],
 ];
 // Tools: small jobs that open in a panel over whatever screen you are on, so closing it puts you straight back.
-// Add the next one to TOOLS. SKU capture (measure.html) stays off until that page is released.
-const SKU_CAPTURE_READY = false;
-const TOOLS = SKU_CAPTURE_READY || (window.PREVIEW && window.PREVIEW.tools) ? [
+// Add the next one to TOOLS. SKU capture (measure.html) is the first.
+const TOOLS = [
   { href: 'measure.html', label: 'SKU capture', key: 'measure', hint: 'Scan case barcodes and record case sizes',
     roles: ['batcher', 'clerk', 'picker', 'checker', 'supervisor', 'manager', 'security', 'admin', 'invoicer'] },
-] : [];
+];
 const toolsFor = roles => TOOLS.filter(t => t.roles.some(r => (roles || []).includes(r)));
 // Inside a tool panel the page shows without its own top bar and menu.
 const EMBED = !!(window.PREVIEW && window.PREVIEW.embed) || /[?&]embed=1\b/.test(location.search);
