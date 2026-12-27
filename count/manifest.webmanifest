@@ -4,7 +4,7 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f0f4f8",
+  "background_color": "#ffffff",
   "theme_color": "#0f2044",
   "icons": [
     { "src": "../driver/icon-192.png", "sizes": "192x192", "type": "image/png" },
