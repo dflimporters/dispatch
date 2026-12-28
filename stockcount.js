@@ -218,6 +218,12 @@ function attention() {
 // ---------------------------------------------------------------- render
 const attRow = a => `<div class="att"><div class="grow"><b>${esc(a.title)}</b><div class="muted">${esc(a.sub)}</div></div><button class="btn small" ${a.data}>${a.btn}</button></div>`;
 const whSelect = (id, cur) => `<select id="${id}" class="inline" aria-label="Warehouse"><option value="">Any warehouse</option>${X.st.sites.filter(x => x.uses_bays).map(x => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
+// QR and code a tablet or phone needs to join; shown on Teams and Settings.
+function joinCard() {
+  const e = X.st.event, url = location.href.replace(/stockcount\.html.*$/, 'count/?code=' + e.code + (e.login_mode === 'names' ? '&by=names' : ''));
+  let qr = ''; if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(url); q.make(); qr = `<span class="qr">${q.createSvgTag(4, 0)}</span>`; }
+  return `<div class="card panel"><h3>Join this count</h3><div class="bar2">${qr}<div><div>Code <span class="code">${esc(e.code)}</span></div>${e.login_mode === 'pin' ? '<div class="muted">Then each lead types their team PIN (Teams tab).</div>' : `<div>PIN <span class="code">${esc(e.pin)}</span></div>`}<div class="muted">${esc(url)}</div></div></div></div>`;
+}
 function teamDialog(id) {
   const t = X.x.teams.find(x => x.id === id);
   const d = dialog(`<h2>Change team</h2><label>Count lead</label><input id="el" list="staff" value="${esc(t.lead)}" maxlength="40"><label>Partner</label><input id="ep" list="staff" value="${esc(t.partner || '')}" maxlength="40">
@@ -309,6 +315,7 @@ const VIEWS = {
   teams() {
     const t = X.x.teams, dev = id => X.st.devices.find(d => d.id === id);
     return `<datalist id="staff">${X.x.staff.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      ${joinCard()}
       ${X.st.event.login_mode === 'names' ? '<div class="warnbox">Tablets are set to join with typed names (Settings), so these PINs are not being asked for.</div>' : ''}
       <div class="card panel"><h3>Add a team</h3><div class="bar2"><input id="tlead" class="inline" list="staff" placeholder="Count lead" maxlength="40" autocomplete="off">
         <input id="tpartner" class="inline" list="staff" placeholder="Partner" maxlength="40" autocomplete="off">
@@ -379,10 +386,9 @@ const VIEWS = {
         <span class="muted">Nothing is compared until a count is finished. A blank box is not zero: type 0.</span></div></div>`}`;
   },
   setup() {
-    const e = X.st.event, url = location.href.replace(/stockcount\.html.*$/, 'count/?code=' + e.code + (e.login_mode === 'names' ? '&by=names' : ''));
-    let qr = ''; if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(url); q.make(); qr = `<span class="qr">${q.createSvgTag(4, 0)}</span>`; }
+    const e = X.st.event;
     const dis = X.admin ? '' : 'disabled';
-    return `<div class="card panel"><h3>Join this count</h3><div class="bar2">${qr}<div><div>Code <span class="code">${esc(e.code)}</span></div>${e.login_mode === 'pin' ? '<div class="muted">Then each lead types their team PIN (Teams tab).</div>' : `<div>PIN <span class="code">${esc(e.pin)}</span></div>`}<div class="muted">${esc(url)}</div></div></div></div>
+    return `${joinCard()}
       ${bayManager()}
       <div class="card panel"><h3>Book stock snapshot</h3><p>Taken ${e.snapshot_at ? stamp(e.snapshot_at) : 'never'} · Acumatica stock synced ${e.stock_synced_at ? stamp(e.stock_synced_at) : 'unknown'}</p>
         <button class="btn primary" data-a="snapshot" ${dis}>Get fresh stock and take snapshot</button> <span class="muted">Do this once closeouts and transfers are posted. Counts are not affected.</span></div>
