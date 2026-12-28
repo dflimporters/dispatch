@@ -315,3 +315,13 @@ paper** with the printed sheets and the Paper entry tab. Print blank sheets for 
 | Is damaged stock part of the uploaded count? | Yes, and reported separately |
 | 2C transfer posted, Clarendon Park explained? | Closing warning stays on |
 | Who works the desk besides the five override users? | Joel to name |
+
+## Teams, approvals and issue reports (added 28 December 2026)
+
+- Tablets sign in with the count code and a 4-digit **team PIN** made at the desk (lead, plus partner). Typed names
+  remain as a fallback setting. A team on a second tablet signs the first out.
+- The desk approves every exception: joining a bay another team is counting, and counting a bay a team member has
+  counted before. Supervisor teams need no approval and get a link to the desk (which still needs Microsoft sign-in).
+- Desk tabs: **Approvals** (someone is waiting), **Teams**, and **Issues** split into *Products*, *Counts* and *Not found yet*.
+- **Report issue** on the tablet: bay missing or mislabelled, can't reach stock, send a supervisor, other. Queued offline.
+- "Wrong item" was removed: tap **Not here**, then add the item that is there.

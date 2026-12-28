@@ -73,3 +73,5 @@ tr.filters th { padding:2px 4px 7px; }
 tr.filters input, tr.filters select { width:100%; min-width:52px; font:inherit; font-size:12px; text-transform:none; font-weight:400; padding:4px 6px; border:1px solid var(--border2); border-radius:6px; background:var(--surface); color:var(--text); }
 tr.filters input.r { text-align:right; }
 .gridhint { font-size:12px; margin-bottom:8px; }
+.att.ask { padding:13px 0; font-size:14px; }
+.sech { font-size:14px; color:var(--navy); margin:4px 0 8px; }

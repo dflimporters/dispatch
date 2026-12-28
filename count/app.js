@@ -65,6 +65,12 @@ async function sync() {
     if (sent.length) await tx('queue', 'readwrite', s => { sent.forEach(k => s.delete(k)); });
     S.queue = await allOf('queue');
     S.state = state; S.offline = false; S.err = '';
+    if (state.device.team) { S.people = state.device.people; await kvSet('people', S.people); }
+    (state.requests || []).forEach(q => {
+      const k = q.bay + '|' + q.n + '|' + q.kind, name = ((state.bays || []).find(b => b.id === q.bay) || {}).name;
+      if (S.seen[k] === 'pending' && q.status !== 'pending') toast(q.status === 'approved' ? `The desk approved bay ${name}. Tap it to start.` : `The desk said no to bay ${name}.`, q.status !== 'approved');
+      S.seen[k] = q.status;
+    });
     if (state.event) { S.event = state.event; await kvSet('state', state); await kvSet('event', state.event); }
     if (state.device.approved && !state.device.revoked && !S.catalog) await loadCatalog();
     await uploadPhotos();
@@ -170,6 +176,7 @@ function toast(msg, bad) {
 function paintTop() {
   const n = S.queue.length + S.photos.length, s = $('sync'), w = $('who');
   s.hidden = w.hidden = !S.token;
+  $('report').hidden = !(S.token && S.state && S.state.device && S.state.device.approved && !S.state.device.revoked);
   s.textContent = n ? `${n} not sent yet` : (S.offline ? 'No signal' : 'All sent');
   s.className = 'pill' + (n || S.offline ? ' warn' : '');
   w.textContent = S.people.join(', ') || "Who's counting?";
@@ -196,7 +203,10 @@ function render(background) {
   if (!S.token) return renderJoin();
   const d = S.state && S.state.device;
   if (!d) { app.innerHTML = '<p class="lead">Connecting…</p>'; return; }
-  if (d.revoked) { app.innerHTML = '<h1>Removed by the desk</h1><p class="lead">This device can no longer count. Ask at the desk.</p>'; return; }
+  if (d.revoked) {
+    app.innerHTML = '<h1>Signed out by the desk</h1><p class="lead">Ask the desk, then sign in again.</p><button class="btn primary wide" id="again">Sign in again</button>';
+    $('again').onclick = signOutTablet; return;
+  }
   if (!d.approved) { app.innerHTML = `<h1>Waiting for the desk</h1><p class="lead">Ask the desk to approve this tablet. Show them these names:</p><div class="card"><b>${esc(S.people.join(', '))}</b></div>`; return; }
   if (!S.catalog) { app.innerHTML = '<p class="lead">Downloading the item list…</p>'; return; }
   if (S.screen === 'bay' && curBay()) return renderBay(curBay());
@@ -207,42 +217,63 @@ function renderJoin() {
   const app = $('app');
   if (S.screen === 'join' && app.querySelector('#jcode')) return;
   S.screen = 'join';
-  const code = new URLSearchParams(location.search).get('code') || '';
-  const names = S.people.slice();
+  const url = new URLSearchParams(location.search), code = url.get('code') || '';
+  if (url.get('by') === 'names') S.joinMode = 'names'; else if (url.get('code')) S.joinMode = 'pin';   // what the desk's QR code says
+  const names = S.joinMode === 'names' ? S.people.slice() : [];
+  const byPin = S.joinMode !== 'names';
   app.innerHTML = `<h1>Join the count</h1>
-    <label for="jcode">Code or PIN from the desk</label><input id="jcode" value="${esc(code)}" autocomplete="off" autocapitalize="characters">
-    <label for="jname">Who is on this tablet? Add each person.</label>
+    <label for="jcode">Count code from the desk</label><input id="jcode" value="${esc(code || S.code || '')}" autocomplete="off" autocapitalize="characters">
+    ${byPin ? '<label for="jpin">Your team PIN</label><input id="jpin" class="qty" inputmode="numeric" maxlength="4" autocomplete="off">'
+      : `<label for="jname">Who is on this tablet? Add each person.</label>
     <div class="row"><input id="jname" class="grow" autocomplete="off" placeholder="First name and initial"><button class="btn" id="jadd">Add</button></div>
-    <div class="chips" id="jchips"></div>
-    <button class="btn primary wide" id="jgo">Start counting</button><div id="jerr"></div>`;
-  const paint = () => { $('jchips').innerHTML = names.map((n, i) => `<span class="chip">${esc(n)}<button data-i="${i}" aria-label="Remove">×</button></span>`).join(''); };
-  const add = () => { const v = $('jname').value.trim(); if (v && !names.some(n => n.toLowerCase() === v.toLowerCase())) names.push(v); $('jname').value = ''; paint(); $('jname').focus(); };
-  $('jadd').onclick = add;
-  $('jname').onkeydown = e => { if (e.key === 'Enter') add(); };
-  $('jchips').onclick = e => { const i = e.target.dataset.i; if (i !== undefined) { names.splice(+i, 1); paint(); } };
+    <div class="chips" id="jchips"></div>`}
+    <button class="btn primary wide" id="jgo">Start counting</button><div id="jerr"></div>
+    <button class="btn wide" id="jswap">${byPin ? 'Desk said use names instead' : 'Use a team PIN instead'}</button>`;
+  $('jswap').onclick = () => { S.joinMode = byPin ? 'names' : 'pin'; S.code = $('jcode').value.trim(); S.screen = ''; history.replaceState(null, '', location.pathname); renderJoin(); };
+  const paint = () => { if (!byPin) $('jchips').innerHTML = names.map((n, i) => `<span class="chip">${esc(n)}<button data-i="${i}" aria-label="Remove">×</button></span>`).join(''); };
+  const add = () => { if (byPin) return; const v = $('jname').value.trim(); if (v && !names.some(n => n.toLowerCase() === v.toLowerCase())) names.push(v); $('jname').value = ''; paint(); $('jname').focus(); };
+  if (!byPin) {
+    $('jadd').onclick = add;
+    $('jname').onkeydown = e => { if (e.key === 'Enter') add(); };
+    $('jchips').onclick = e => { const i = e.target.dataset.i; if (i !== undefined) { names.splice(+i, 1); paint(); } };
+  } else $('jpin').onkeydown = e => { if (e.key === 'Enter') $('jgo').click(); };
   $('jgo').onclick = async () => {
     add();
     const err = m => { $('jerr').innerHTML = `<div class="banner bad" style="margin-top:10px">${esc(m)}</div>`; };
-    if (!$('jcode').value.trim()) return err('Type the code or PIN.');
-    if (!names.length) return err('Add the names of the people on this tablet.');
+    const typed = $('jcode').value.trim();
+    if (!typed) return err('Type the count code.');
+    if (byPin && !/^\d{4}$/.test($('jpin').value.trim())) return err('Type your 4-digit team PIN.');
+    if (!byPin && !names.length) return err('Add the names of the people on this tablet.');
     try {
-      const r = await rpc('sc_join', { p_code: $('jcode').value, p_client: S.client, p_people: names });
-      if (!r.ok) return err(r.error);
+      const r = byPin ? await rpc('sc_join_pin', { p_code: typed, p_client: S.client, p_pin: $('jpin').value.trim() })
+        : await rpc('sc_join', { p_code: typed, p_client: S.client, p_people: names });
+      if (!r.ok) {
+        if (r.mode && r.mode !== (byPin ? 'pin' : 'names')) { S.joinMode = r.mode; S.code = typed; S.screen = ''; await kvSet('joinMode', r.mode); renderJoin(); }
+        return $('jerr').innerHTML = `<div class="banner ${r.mode ? 'info' : 'bad'}" style="margin-top:10px">${esc(r.error)}</div>`;
+      }
       // Practice figures are thrown away rather than blocking the tablet (the rehearsal may have been deleted).
       if (S.event && S.event.id !== r.event.id && S.event.kind === 'rehearsal') {
         await tx('queue', 'readwrite', s => { s.clear(); }); await tx('photos', 'readwrite', s => { s.clear(); });
         S.queue = []; S.photos = [];
       }
       if (S.queue.length && S.event && S.event.id !== r.event.id) return err('This tablet still has unsent counts from another count. Ask the desk before joining a new one.');
-      if (!S.event || S.event.id !== r.event.id) { S.catalog = null; S.state = null; S.modes = {}; await kvSet('catalog', null); await kvSet('state', null); await kvSet('modes', {}); }
-      S.token = r.token; S.event = r.event; S.people = names; S.screen = 'bays';
-      await kvSet('token', r.token); await kvSet('event', r.event); await kvSet('people', names);
+      if (!S.event || S.event.id !== r.event.id) { S.catalog = null; await kvSet('catalog', null); }
+      // Whoever signs in now starts clean: no bay or approval is carried over from the last team.
+      S.state = null; S.modes = {}; S.seen = {}; await kvSet('state', null); await kvSet('modes', {});
+      const people = byPin ? r.people : names;
+      S.token = r.token; S.event = r.event; S.people = people; S.screen = 'bays'; S.code = typed;
+      await kvSet('token', r.token); await kvSet('event', r.event); await kvSet('people', people); await kvSet('code', typed);
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
       history.replaceState(null, '', location.pathname);
       paintTop(); render(); sync();
     } catch (e) { err("Can't reach the server. Check the Wi-Fi and try again."); }
   };
   paint();
+}
+
+// Signed out or removed: get back to the join screen. Unsent counts stay on the tablet.
+async function signOutTablet() {
+  S.token = null; S.state = null; S.screen = ''; await kvSet('token', null); await kvSet('state', null); render();
 }
 
 function renderBays() {
@@ -256,29 +287,50 @@ function renderBays() {
   const left = rows.filter(r => r.s.todo).length;
   $('app').innerHTML = `
     ${S.state.event.closed ? '<div class="banner warn">The desk has closed this count.</div>' : ''}
+    ${S.state.device.supervisor ? '<a class="btn wide" href="../stockcount.html" target="_blank" rel="noopener">Open the desk</a>' : ''}
     ${wanted.map(({ b, p }) => `<div class="banner warn row"><span class="grow">Another photo needed: ${esc(p.tag)} in bay ${esc(b.name)}</span><button class="btn small" data-a="retake" data-u="${esc(p.id)}" data-b="${b.id}">Take photo</button></div>`).join('')}
     <div class="row"><input id="bq" class="grow" placeholder="Find a bay" value="${esc(S.q)}">
       <button class="btn small" data-a="filter">${S.filter === 'todo' ? 'Show all' : 'Only to count'}</button></div>
     <p class="lead">${left} of ${rows.length} bays still to count</p>
-    ${Object.entries(groups).map(([k, list]) => `<h2>${esc(k)}</h2><div class="bays">${list.map(({ b, s }) => `<button class="bay ${s.cls}" data-a="bay" data-b="${b.id}"><b>${esc(b.name)}</b><span>${esc(s.text)}</span></button>`).join('')}</div>`).join('') || '<p class="lead">Nothing to show.</p>'}`;
+    ${Object.entries(groups).map(([k, list]) => `<h2>${esc(k)}</h2><div class="bays">${list.map(({ b, s }) => `<button class="bay ${s.cls}" data-a="bay" data-b="${b.id}"><b>${esc(b.name)}</b><span>${esc(askText(b) || s.text)}</span></button>`).join('')}</div>`).join('') || '<p class="lead">Nothing to show.</p>'}`;
   const inp = $('bq');
   inp.oninput = () => { S.q = inp.value; renderBays(); const n = $('bq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
 }
 
 const aisleName = a => !a || a === 'Other' ? 'Other' : a === 'LO' ? 'Lower racks' : a === 'UP' ? 'Upper racks' : 'Aisle ' + a;
+const askFor = (b, kind) => ((S.state && S.state.requests) || []).find(r => r.bay === b.id && r.n === b.n && (!kind || r.kind === kind));
+const askText = b => { const r = b.n != null && !S.modes[b.id + '|' + b.n] && askFor(b); return !r ? '' : r.status === 'approved' ? 'Approved. Tap to open' : r.status === 'pending' ? 'Waiting for the desk' : 'Desk said no'; };
+
+// The desk has to say yes. Returns true once it has; otherwise asks and returns false.
+async function needDesk(b, kind, title, body) {
+  const r = askFor(b, kind);
+  if (r && r.status === 'approved') return true;
+  if (r && r.status === 'pending') { toast('Still waiting for the desk'); return false; }
+  if (!await ask(title, body + (r ? '<div class="banner bad">The desk said no last time.</div>' : ''), 'Ask the desk', 'Pick another bay')) return false;
+  try {
+    await rpc('sc_request', { p_token: S.token, p_bay: b.id, p_n: b.n, p_kind: kind });
+    toast('Sent to the desk. Open the bay once it is approved.'); sync();
+  } catch (e) { toast('This needs signal to reach the desk. Try again.', true); }
+  return false;
+}
+
 async function openBay(id) {
   const b = S.state.bays.find(x => x.id === id), s = bayState(b);
   if (b.n == null || s.v.submitted) return toast(s.text);
   const key = b.id + '|' + b.n;
   if (!S.modes[key]) {
-    const mine = b.mine || b.entries.some(e => e.mine);
-    if (b.n > 1) {
+    const mine = b.mine || b.entries.some(e => e.mine), boss = S.state.device.supervisor, rule = S.state.event.overlap_rule;
+    if (b.n > 1 && !mine && !boss) {
       const me = S.people.map(p => p.toLowerCase()), again = b.before.filter(p => me.includes(p.toLowerCase()));
-      if (again.length && S.state.event.overlap_rule === 'block') return toast(`${again.join(', ')} already counted this bay. Someone else must do this count.`, true);
-      if (again.length && !await ask('Same person twice?', `<p class="lead">${esc(again.join(', '))} counted bay ${esc(b.name)} already. A different person should do the next count.</p>`, 'Count it anyway')) return;
+      const who = `<p class="lead">${esc(again.join(', '))} counted bay ${esc(b.name)} already.</p>`;
+      if (again.length && rule === 'block') return toast(`${again.join(', ')} already counted this bay. Someone else must do this count.`, true);
+      if (again.length && rule === 'approve' && !await needDesk(b, 'again', 'Counted by you before', who)) return;
+      if (again.length && rule === 'flag' && !await ask('Same person twice?', who + '<p class="lead">A different person should do the next count.</p>', 'Count it anyway')) return;
     }
     if (!mine && b.active.length) {
-      if (!await ask('Being counted', `<p class="lead">Counting now: <b>${esc(b.active.join(', '))}</b></p>`, 'Help them', 'Pick another bay')) return;
+      const who = `<p class="lead">Counting now: <b>${esc(b.active.join(', '))}</b></p>`;
+      if (boss) { if (!await ask('Being counted', who, 'Help them', 'Pick another bay')) return; }
+      else if (!await needDesk(b, 'join', 'Being counted', who)) return;
       S.modes[key] = 'help';
     } else if (!mine && b.entries.length) {
       if (!await ask('Already started', `<p class="lead">Someone started bay ${esc(b.name)} and left it. What they counted is kept.</p>`, 'Carry on')) return;
@@ -315,7 +367,7 @@ function renderBay(b) {
     ${b.list.length ? `<h2>${b.recount ? 'Count these' : 'On the list'}${missing ? ` · ${missing} to answer` : ''}</h2>` : ''}
     ${b.list.map(x => { const es = byKey.get(x.key); return `<div class="card ${es ? 'answered' : ''}">${nameHtml(x)}${es ? piles(es) : ''}
       <div class="acts"><button class="btn small primary" data-a="qty" data-k="${esc(x.key)}">${es ? 'Add a pile' : 'Enter cases'}</button>
-      ${es ? '' : `<button class="btn small" data-a="nothere" data-k="${esc(x.key)}">Not here</button><button class="btn small" data-a="wrong" data-k="${esc(x.key)}">Wrong item</button>`}</div></div>`; }).join('')}
+      ${es ? '' : `<button class="btn small" data-a="nothere" data-k="${esc(x.key)}">Not here</button>`}</div></div>`; }).join('')}
     ${extra.length ? `<h2>${b.n > 1 ? 'Added by you' : 'Counted'}</h2>` : ''}
     ${extra.map(k => { const es = byKey.get(k); return `<div class="card answered">${nameHtml(es[0])}${piles(es)}<div class="acts"><button class="btn small" data-a="qty" data-k="${esc(k)}">Add a pile</button></div></div>`; }).join('')}
     <button class="btn primary wide" data-a="add">+ Add item</button>
@@ -437,15 +489,6 @@ async function action(a, el) {
     await enqueue([{ type: 'void', entry_id: el.dataset.e, bay_id: b.id }]); return render();
   }
   if (a === 'nothere') { await enqueue([entryEv(b, el.dataset.k, 0, { not_here: true })]); render(); return toast('Marked not here'); }
-  if (a === 'wrong') {
-    const from = el.dataset.k;
-    return searchSheet('What is it really?', to => {
-      if (to === from) return toast('That is the same item', true);
-      const it = S.catalog.byId.get(to);
-      quantity(to, [entryEv(b, from, 0, { not_here: true, note: 'Wrong item. It is ' + (it ? it.desc : to) }),
-                    { type: 'wrong', id: uuid(), from_key: from, to_key: to, ...base(b) }]);
-    });
-  }
   if (a === 'leave') {
     await enqueue([{ type: 'leave', ...base(b) }]);
     delete S.modes[b.id + '|' + b.n]; await kvSet('modes', S.modes);
@@ -465,6 +508,7 @@ async function action(a, el) {
 }
 
 function peopleSheet(prompt) {
+  if (S.state && S.state.device && S.state.device.team) return teamSheet(prompt);
   const names = S.people.slice(), used = (S.state && S.state.people_used) || [];
   const el = sheet(`${head(prompt ? 'Still counting?' : "Who's counting?")}<p class="lead">Add or remove people on this tablet.</p>
     <div class="row"><input id="pn" class="grow" list="pl" placeholder="Name"><datalist id="pl">${used.map(n => `<option value="${esc(n)}">`).join('')}</datalist><button class="btn" data-add>Add</button></div>
@@ -482,6 +526,31 @@ function peopleSheet(prompt) {
   paint();
 }
 
+function teamSheet(prompt) {
+  const el = sheet(`${head(prompt ? 'Still counting?' : 'Your team')}<p class="lead"><b>${esc(S.people.join(' and '))}</b></p><p class="lead">The desk changes who is in a team.</p>
+    <button class="btn primary wide" data-ok>${prompt ? 'Yes, carry on' : 'Done'}</button><button class="btn wide" data-out>Sign out of this tablet</button>`);
+  el.querySelector('[data-ok]').onclick = el.querySelector('[data-a=close]').onclick = closeSheet;
+  el.querySelector('[data-out]').onclick = async () => { closeSheet(); await signOutTablet(); };
+}
+
+const ISSUES = ['Bay missing or mislabelled', "Can't reach stock", 'Send a supervisor', 'Other'];
+function issueSheet() {
+  const b = S.screen === 'bay' ? curBay() : null;
+  const el = sheet(`${head('Report an issue')}<p class="lead">${b ? 'About bay ' + esc(b.name) + '. ' : ''}For an item you cannot find on the list, use "Can't find this item" inside the bay.</p>
+    ${ISSUES.map(k => `<button class="btn wide pick" data-kind="${esc(k)}">${esc(k)}</button>`).join('')}
+    <label for="in">Details</label><textarea id="in" rows="3" maxlength="300"></textarea><button class="btn primary wide" data-send>Send to the desk</button>`);
+  let kind = null;
+  el.querySelectorAll('[data-kind]').forEach(x => x.onclick = () => { kind = x.dataset.kind; el.querySelectorAll('[data-kind]').forEach(y => y.classList.toggle('primary', y === x)); });
+  el.querySelector('[data-a=close]').onclick = closeSheet;
+  el.querySelector('[data-send]').onclick = async () => {
+    const note = el.querySelector('#in').value.trim();
+    if (!kind) return toast('Pick what it is about', true);
+    if (kind === 'Other' && !note) return toast('Type a few words about it', true);
+    await enqueue([{ type: 'issue', id: uuid(), kind, note, bay_id: b ? b.id : undefined }]);
+    closeSheet(); toast(S.offline ? 'Saved. It sends when there is signal.' : 'Sent to the desk');
+  };
+}
+
 function unsentSheet() {
   const bays = new Map(((S.state && S.state.bays) || []).map(b => [b.id, b.name]));
   const rows = S.queue.map(x => x.ev).filter(e => e.type === 'entry' || e.type === 'submit').map(e => e.type === 'submit'
@@ -495,6 +564,7 @@ function unsentSheet() {
 document.addEventListener('click', e => { const t = e.target.closest('#app [data-a]'); if (t) action(t.dataset.a, t); });
 $('who').onclick = () => peopleSheet(false);
 $('sync').onclick = unsentSheet;
+$('report').onclick = issueSheet;
 ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => {
   const idle = Date.now() - S.lastTouch > IDLE_MS; S.lastTouch = Date.now();
   if (idle && S.token && $('sheet').hidden) setTimeout(() => peopleSheet(true), 300);
@@ -508,6 +578,7 @@ window.addEventListener('beforeunload', e => { if (S.queue.length || S.photos.le
   if (!S.client) { S.client = uuid(); await kvSet('client', S.client); }
   S.token = await kvGet('token'); S.event = await kvGet('event'); S.people = (await kvGet('people')) || [];
   S.state = await kvGet('state'); S.modes = (await kvGet('modes')) || {};
+  S.joinMode = (await kvGet('joinMode')) || 'pin'; S.code = (await kvGet('code')) || ''; S.seen = {};
   const c = await kvGet('catalog'); if (c) S.catalog = prepCatalog(c);
   S.queue = await allOf('queue'); S.photos = await allOf('photos');
   if (new URLSearchParams(location.search).get('code') && !S.queue.length) S.token = null;

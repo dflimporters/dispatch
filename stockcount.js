@@ -1,9 +1,9 @@
 // Stock count control desk. See docs/stock-count-spec.md.
 'use strict';
-const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, checked: new Set(), people: new Map(), varOk: new Map(), linePeople: new Map(), sort: {}, filt: {}, issue: 'attention', vsite: null, bymode: 'bay', bfilter: 'all', open: new Set(), more: 1, zsel: new Set(), showRemoved: false, tab: 'board', paper: { site: null, bay: null }, vq: '', vonly: 'all', bayFilter: '',
+const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, checked: new Set(), people: new Map(), varOk: new Map(), linePeople: new Map(), sort: {}, filt: {}, issue: 'counts', x: { staff: [], teams: [], counting: {}, requests: [], issues: [] }, knownReq: null, vsite: null, bymode: 'bay', bfilter: 'all', open: new Set(), more: 1, zsel: new Set(), showRemoved: false, tab: 'board', paper: { site: null, bay: null }, vq: '', vonly: 'all', bayFilter: '',
   baySite: null, bayText: '', sel: new Set(),
   zeros: true, backup: false, lastBackup: 0, busy: false, photoUrls: {} };
-const TABS = [['board', 'Board'], ['variance', 'Counts & variance'], ['issues', 'Issues'], ['paper', 'Paper entry'], ['setup', 'Settings'], ['finish', 'Finish']];
+const TABS = [['board', 'Board'], ['approvals', 'Approvals'], ['teams', 'Teams'], ['variance', 'Counts & variance'], ['issues', 'Issues'], ['paper', 'Paper entry'], ['setup', 'Settings'], ['finish', 'Finish']];
 const ST = { not_started: 'Not started', counting: 'Counting', ready: 'Ready for count 2', recount: 'Recount', supervisor: 'Supervisor', done: 'Done', closed: 'Closed' };
 const $ = id => document.getElementById(id);
 const rpc = async (fn, args) => { const { data, error } = await sb.rpc(fn, args || {}); if (error) throw error; return data; };
@@ -52,13 +52,14 @@ async function refresh(force) {
       X.itemMap = new Map(X.items.map(i => [i[0], { id: i[0], desc: i[1], status: i[2], cost: Number(i[3]), cls: i[4] }]));
       X.itemsFor = X.ev + '|' + st.event.snapshot_at;
     }
-    const [checked, people, varOk] = await Promise.all([rpc('sc_checked_items', { p_event: X.ev }), rpc('sc_bay_people', { p_event: X.ev }), rpc('sc_var_accepted', { p_event: X.ev })]);
+    const [checked, people, varOk, extra] = await Promise.all([rpc('sc_checked_items', { p_event: X.ev }), rpc('sc_bay_people', { p_event: X.ev }), rpc('sc_var_accepted', { p_event: X.ev }), rpc('sc_desk_extra', { p_event: X.ev })]);
+    X.x = extra;
     X.varOk = new Map(varOk.map(([s, i, f]) => [s + '|' + i, Number(f)]));
     X.checked = new Set(checked); X.people = new Map(); X.linePeople = new Map();
     people.forEach(([b, n, p, line]) => { addNames(X.people, b + '|' + n, p); addNames(X.linePeople, line, p); });
-    X.st = st; prepare();
+    X.st = st; prepare(); announce();
     // A tablet's "last seen" moves on every check-in; compare it to the minute.
-    const sig = JSON.stringify([X.ev, { ...st, devices: st.devices.map(d => ({ ...d, last_seen: String(d.last_seen).slice(0, 16) })) }, checked, people, varOk]);
+    const sig = JSON.stringify([X.ev, { ...st, devices: st.devices.map(d => ({ ...d, last_seen: String(d.last_seen).slice(0, 16) })) }, checked, people, varOk, extra]);
     if (force || sig !== X.sig) { X.sig = sig; render(); }
     else { const u = $('updated'); if (u) u.textContent = updatedText(); }
   } catch (e) {
@@ -129,6 +130,16 @@ async function reloadEvents() {
   await refresh(true);
 }
 
+// ---------------------------------------------------------------- approvals
+// Tablets waiting on the desk: bay requests, and new devices when joining by name.
+const waiting = () => X.x.requests.length + X.st.devices.filter(d => !d.approved && !d.revoked).length;
+function announce() {
+  const ids = X.x.requests.map(r => 'r' + r.id).concat(X.st.devices.filter(d => !d.approved && !d.revoked).map(d => 'd' + d.id));
+  if (X.knownReq && ids.some(i => !X.knownReq.has(i))) toast('A team is waiting for approval');
+  X.knownReq = new Set(ids);
+  document.title = (ids.length ? `(${ids.length}) ` : '') + 'Stock count';
+}
+
 // ---------------------------------------------------------------- needs attention
 // Over or short by more than the set value and not yet accepted. A bay warehouse looks short until every bay is
 // done, so shortages there wait until then; anything over is raised at once.
@@ -184,8 +195,10 @@ function nonActiveDialog(id) {
 
 function attention() {
   const s = X.st, out = [];
-  const add = (rank, title, sub, btn, data) => out.push({ rank, title, sub, btn, data });
-  s.devices.filter(d => !d.approved && !d.revoked).forEach(d => add(0, `A device is waiting: ${d.people.join(', ')}`, 'Approve it so they can start', 'Approve', `data-a="device" data-id="${d.id}"`));
+  // Anything about which product it is goes to the Products list; the rest is about the counting.
+  const add = (rank, title, sub, btn, data) => out.push({ rank, title, sub, btn, data, products: /data-a="(nonactive|report)"/.test(data) });
+  X.x.issues.forEach(i => { const b = X.bayById.get(i.bay); add(i.kind === 'Send a supervisor' ? 0 : 1, `${i.kind}${b ? ': bay ' + bayName(b) : ''}`,
+    `${i.note ? i.note + ' · ' : ''}${i.people.join(', ')} · ${ago(i.at)}`, 'Done', `data-a="resolve" data-id="${i.id}"`); });
   s.held.forEach(h => add(1, `Two tablets counted bay ${bayName(X.bayById.get(h.bay))} (count ${h.n}) without seeing each other`, `${h.people.join(', ')} · ${h.entries} figures on hold`, 'Sort out', `data-a="held" data-round="${h.round}" data-dev="${h.device}"`));
   s.rejects.forEach(r => add(1, `An action from ${r.device || 'a tablet'} could not be saved`, `${r.error} · ${JSON.stringify({ type: r.payload.type, key: r.payload.key, qty: r.payload.qty, bay: (X.bayById.get(+r.payload.bay_id) || {}).name })}`, 'Dismiss all', 'data-a="ack" data-w="rejects"'));
   s.lines.filter(l => l.status === 'supervisor').forEach(l => add(2, `No two counts agree: ${lineName(l)}`, `Bay ${bayName(X.bayById.get(l.bay))} · counts ${Object.values(l.vals).join(', ')}`, 'Decide', `data-a="line" data-id="${l.id}"`));
@@ -203,6 +216,14 @@ function attention() {
 }
 
 // ---------------------------------------------------------------- render
+const attRow = a => `<div class="att"><div class="grow"><b>${esc(a.title)}</b><div class="muted">${esc(a.sub)}</div></div><button class="btn small" ${a.data}>${a.btn}</button></div>`;
+function teamDialog(id) {
+  const t = X.x.teams.find(x => x.id === id);
+  const d = dialog(`<h2>Change team</h2><label>Count lead</label><input id="el" list="staff" value="${esc(t.lead)}" maxlength="40"><label>Partner</label><input id="ep" list="staff" value="${esc(t.partner || '')}" maxlength="40">
+    <label><input type="checkbox" id="es" ${t.supervisor ? 'checked' : ''}> Supervisor (needs no approvals)</label><p class="muted">The PIN stays the same. The tablet shows the new names within a few seconds.</p>
+    <div class="btns"><button class="btn primary" id="ok">Save</button><button class="btn" data-x>Close</button></div>`);
+  d.querySelector('#ok').onclick = () => run('sc_team_save', { p_event: X.ev, p: { id, lead: d.querySelector('#el').value, partner: d.querySelector('#ep').value, supervisor: d.querySelector('#es').checked } }, 'Saved');
+}
 const updatedText = () => 'Updated ' + new Date().toLocaleTimeString('en-GB');
 const setting = (name, help, control) => `<div class="setting"><div class="grow"><b>${name}</b><p class="muted">${help}</p></div>${control}</div>`;
 const kindPill = k => k === 'live' ? '<span class="pill bad">LIVE COUNT</span>' : '<span class="pill warn">REHEARSAL</span>';
@@ -214,7 +235,7 @@ function render() {
   if (!X.ev) { m.innerHTML = picker + emptyState('No count set up yet', 'Create one to start.'); bind(); return; }
   if (!X.st) return;
   const att = attention(), unk = X.st.unknowns.filter(u => u.status === 'open').length;
-  const badge = { issues: att.length + unk };
+  const badge = { approvals: waiting(), issues: att.length + unk };
   const y = window.scrollY;
   m.innerHTML = picker + `<div class="seg tabs">${TABS.map(([k, l]) => `<button data-a="tab" data-k="${k}" class="${X.tab === k ? 'on' : ''}">${l}${badge[k] ? `<span class="n">${badge[k]}</span>` : ''}</button>`).join('')}</div>
     <div id="view">${VIEWS[X.tab](att)}</div>`;
@@ -255,18 +276,48 @@ const VIEWS = {
     }).join('');
     return `${pend.length ? `<div class="warnbox">${pend.map(d => `New device: <b>${esc(d.people.join(', '))}</b> <button class="btn small primary" data-a="device" data-id="${d.id}">Approve</button>`).join(' &nbsp; ')}</div>` : ''}
       <div class="tiles">${tiles}</div>${grids || '<p class="muted">No bays yet. Add them in Settings, under Bays.</p>'}
-      <div class="card panel"><h3>Tablets and phones</h3><div class="scroll"><table class="t"><tr><th>Device</th><th>People</th><th>Last contact</th><th class="r">Not sent</th><th></th></tr>
-      ${s.devices.map(d => `<tr><td>${esc(d.name || '(unnamed)')} ${d.revoked ? '<span class="pill bad">Removed</span>' : d.approved ? '' : '<span class="pill warn">Waiting</span>'}</td><td>${esc(d.people.join(', '))}</td><td>${ago(d.last_seen)}</td><td class="r">${d.unsent || ''}</td><td><button class="btn small" data-a="device" data-id="${d.id}">${d.approved ? 'Edit' : 'Approve'}</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No devices have joined yet.</td></tr>'}</table></div></div>`;
+      <div class="card panel"><h3>Tablets and phones</h3><div class="scroll"><table class="t"><tr><th>Device</th><th>People</th><th>Counting now</th><th>Last contact</th><th class="r">Not sent</th><th></th></tr>
+      ${s.devices.map(d => `<tr><td>${esc(d.name || '(unnamed)')} ${d.revoked ? '<span class="pill bad">Removed</span>' : d.approved ? '' : '<span class="pill warn">Waiting</span>'}</td><td>${esc(d.people.join(', '))}</td><td>${esc(X.x.counting[d.id] || '')}</td><td>${ago(d.last_seen)}</td><td class="r">${d.unsent || ''}</td><td><button class="btn small" data-a="device" data-id="${d.id}">${d.approved ? 'Edit' : 'Approve'}</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">No devices have joined yet.</td></tr>'}</table></div></div>`;
   },
   issues(att) {
+    const products = att.filter(a => a.products), counts = att.filter(a => !a.products);
     const unk = X.st.unknowns.filter(u => u.status === 'open').length, nf = notFound().length;
-    const subs = [['attention', 'Needs attention', att.length], ['unknown', 'Unknown items', unk], ['notfound', 'Not found yet', nf]];
-    return `<div class="bar2 subtabs">${subs.map(([k, l, n]) => `<button class="chip ${X.issue === k ? 'on' : ''}" data-a="issue" data-k="${k}">${l}${n ? ' (' + n + ')' : ''}</button>`).join('')}</div>${VIEWS[X.issue](att)}`;
+    const subs = [['products', 'Products', unk + products.length], ['counts', 'Counts', counts.length], ['notfound', 'Not found yet', nf]];
+    return `<div class="bar2 subtabs">${subs.map(([k, l, n]) => `<button class="chip ${X.issue === k ? 'on' : ''}" data-a="issue" data-k="${k}">${l}${n ? ' (' + n + ')' : ''}</button>`).join('')}</div>${
+      X.issue === 'products' ? VIEWS.products(products) : X.issue === 'counts' ? VIEWS.counts(counts) : VIEWS.notfound()}`;
   },
-  attention(att) {
+  products(list) {
+    return `${list.length ? `<div class="card panel">${list.map(attRow).join('')}</div>` : ''}<h3 class="sech">Items teams could not find</h3>${VIEWS.unknown()}`;
+  },
+  counts(list) {
     const ready = X.st.bays.filter(b => b.status === 'ready' && !b.hidden);
-    return `<div class="card panel">${att.map(a => `<div class="att"><div class="grow"><b>${esc(a.title)}</b><div class="muted">${esc(a.sub)}</div></div><button class="btn small" ${a.data}>${a.btn}</button></div>`).join('') || '<p class="muted">Nothing needs attention.</p>'}</div>
+    return `<div class="card panel">${list.map(attRow).join('') || '<p class="muted">Nothing needs attention.</p>'}</div>
       <div class="card panel"><h3>Ready for Count 2 (${ready.length})</h3>${ready.map(b => `<button class="chip" data-a="bay" data-id="${b.id}">${esc(bayName(b))}</button>`).join(' ') || '<span class="muted">None</span>'}</div>`;
+  },
+  approvals() {
+    const devs = X.st.devices.filter(d => !d.approved && !d.revoked);
+    const rows = X.x.requests.map(r => {
+      const b = X.bayById.get(r.bay);
+      return `<div class="att ask"><div class="grow"><b>${esc(r.people.join(' and '))}</b> ${r.people.length > 1 ? 'want' : 'wants'} to ${r.kind === 'join' ? 'join' : 'count'} <b>bay ${esc(b ? bayName(b) : '?')}</b> (count ${r.n})
+        <div class="muted">${r.kind === 'join' ? 'Being counted by ' + esc(r.others.join(', ') || 'nobody now') : 'They have counted this bay before'} · asked ${ago(r.at)}</div></div>
+        <button class="btn primary" data-a="decide" data-id="${r.id}" data-ok="1">Approve</button><button class="btn" data-a="decide" data-id="${r.id}">Decline</button></div>`;
+    }).concat(devs.map(d => `<div class="att ask"><div class="grow"><b>${esc(d.people.join(', '))}</b> is waiting to start<div class="muted">New tablet</div></div><button class="btn primary" data-a="device" data-id="${d.id}">Approve</button></div>`));
+    return `<div class="card panel">${rows.join('') || '<p class="muted">Nobody is waiting.</p>'}</div>`;
+  },
+  teams() {
+    const t = X.x.teams, dev = id => X.st.devices.find(d => d.id === id);
+    return `<datalist id="staff">${X.x.staff.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      ${X.st.event.login_mode === 'names' ? '<div class="warnbox">Tablets are set to join with typed names (Settings), so these PINs are not being asked for.</div>' : ''}
+      <div class="card panel"><h3>Add a team</h3><div class="bar2"><input id="tlead" class="inline" list="staff" placeholder="Count lead" maxlength="40" autocomplete="off">
+        <input id="tpartner" class="inline" list="staff" placeholder="Partner" maxlength="40" autocomplete="off">
+        <label class="muted"><input type="checkbox" id="tsup"> Supervisor (needs no approvals)</label><button class="btn primary" data-a="addteam">Add team</button>
+        ${t.length ? '' : '<span class="grow"></span><button class="btn small" data-a="copyteams">Copy teams from the last count</button>'}</div></div>
+      <div class="card panel scroll"><table class="t"><tr><th>PIN</th><th>Lead</th><th>Partner</th><th>Tablet</th><th>Counting now</th><th></th></tr>
+      ${t.map(x => { const d = dev(x.device); return `<tr><td><span class="code">${esc(x.pin)}</span></td><td>${esc(x.lead)} ${x.supervisor ? '<span class="pill info">Supervisor</span>' : ''}</td><td>${esc(x.partner || '')}</td>
+        <td>${d ? `${esc(d.name || 'Signed in')}<div class="muted">${ago(d.last_seen)}${d.unsent ? ' · ' + d.unsent + ' not sent' : ''}</div>` : '<span class="muted">Not signed in</span>'}</td>
+        <td>${esc(X.x.counting[x.device] || '')}</td>
+        <td class="r"><button class="btn small" data-a="editteam" data-id="${x.id}">Change</button> ${d ? `<button class="btn small" data-a="signout" data-id="${d.id}">Sign out</button>` : ''}
+          <button class="btn small" data-a="newpin" data-id="${x.id}">New PIN</button> <button class="btn small danger" data-a="rmteam" data-id="${x.id}">Remove</button></td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">No teams yet. Add one and give the lead the PIN.</td></tr>'}</table></div>`;
   },
   unknown() {
     const list = X.st.unknowns;
@@ -325,19 +376,21 @@ const VIEWS = {
         <span class="muted">Nothing is compared until a count is finished. A blank box is not zero: type 0.</span></div></div>`}`;
   },
   setup() {
-    const e = X.st.event, url = location.href.replace(/stockcount\.html.*$/, 'count/?code=' + e.code);
+    const e = X.st.event, url = location.href.replace(/stockcount\.html.*$/, 'count/?code=' + e.code + (e.login_mode === 'names' ? '&by=names' : ''));
     let qr = ''; if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(url); q.make(); qr = `<span class="qr">${q.createSvgTag(4, 0)}</span>`; }
     const dis = X.admin ? '' : 'disabled';
-    return `<div class="card panel"><h3>Join this count</h3><div class="bar2">${qr}<div><div>Code <span class="code">${esc(e.code)}</span></div><div>PIN <span class="code">${esc(e.pin)}</span></div><div class="muted">${esc(url)}</div></div></div></div>
+    return `<div class="card panel"><h3>Join this count</h3><div class="bar2">${qr}<div><div>Code <span class="code">${esc(e.code)}</span></div>${e.login_mode === 'pin' ? '<div class="muted">Then each lead types their team PIN (Teams tab).</div>' : `<div>PIN <span class="code">${esc(e.pin)}</span></div>`}<div class="muted">${esc(url)}</div></div></div></div>
       ${bayManager()}
       <div class="card panel"><h3>Book stock snapshot</h3><p>Taken ${e.snapshot_at ? stamp(e.snapshot_at) : 'never'} · Acumatica stock synced ${e.stock_synced_at ? stamp(e.stock_synced_at) : 'unknown'}</p>
         <button class="btn primary" data-a="snapshot" ${dis}>Get fresh stock and take snapshot</button> <span class="muted">Do this once closeouts and transfers are posted. Counts are not affected.</span></div>
       <div class="card panel"><h3>Settings</h3>
         ${setting('Count name', 'Shown in the list at the top of this page and on the tablets.', `<input class="inline" style="width:220px" maxlength="60" data-set="name" value="${esc(e.name)}" ${dis}>`)}
-        ${setting('Approve new devices', 'Yes: a tablet that joins with the code and PIN waits until someone at the desk approves it (Issues tab). No: it can start counting at once.',
+        ${setting('Tablets sign in with', 'Team PIN: the lead types the PIN from the Teams tab and both names come with it. Typed names: the fallback, where each tablet types its own names.',
+          `<select class="inline" data-opt="login_mode" ${dis}><option value="pin" ${e.login_mode === 'pin' ? 'selected' : ''}>Team PIN</option><option value="names" ${e.login_mode === 'names' ? 'selected' : ''}>Typed names</option></select>`)}
+        ${setting('Approve new devices', 'Only used with typed names. Yes: a new tablet waits under Approvals. A team PIN never needs this.',
           `<select class="inline" data-set="device_approval" ${dis}><option value="true" ${e.device_approval ? 'selected' : ''}>Yes</option><option value="false" ${e.device_approval ? '' : 'selected'}>No</option></select>`)}
-        ${setting('Same person counts twice', 'What happens when someone starts the next count of a bay they already counted. Warn and flag: they can carry on, and it shows under Issues. Block: a different person has to count.',
-          `<select class="inline" data-set="overlap_rule" ${dis}><option value="flag" ${e.overlap_rule === 'flag' ? 'selected' : ''}>Warn and flag</option><option value="block" ${e.overlap_rule === 'block' ? 'selected' : ''}>Block</option></select>`)}
+        ${setting('Same person counts twice', 'What happens when someone starts the next count of a bay they already counted. Desk approval: they ask and the desk decides. Warn and flag: they carry on and it shows under Issues. Block: not allowed. Joining a bay another team is counting always needs desk approval.',
+          `<select class="inline" data-set="overlap_rule" ${dis}><option value="approve" ${e.overlap_rule === 'approve' ? 'selected' : ''}>Desk approval</option><option value="flag" ${e.overlap_rule === 'flag' ? 'selected' : ''}>Warn and flag</option><option value="block" ${e.overlap_rule === 'block' ? 'selected' : ''}>Block</option></select>`)}
         ${setting('Counts agree within (cases)', 'How far apart two counts of an item can be and still agree. 0 means they must match exactly. At 1, counts of 40 and 41 agree and the later one is used. Changing this re-checks everything already counted.',
           `<input class="inline" style="width:90px" inputmode="decimal" data-set="tolerance" value="${esc(e.tolerance)}" ${dis}>`)}
         ${setting('Double-check big numbers (cases)', 'A tablet asks the counter to tap Save twice when a figure is above this. It catches typing slips and never blocks the figure.',
@@ -888,6 +941,17 @@ document.addEventListener('click', async e => {
     else if (a === 'device') deviceDialog(d.id);
     else if (a === 'unknown') await unknownDialog(d.id);
     else if (a === 'nonactive') nonActiveDialog(d.id);
+    else if (a === 'decide') await act(() => rpc('sc_request_decide', { p_id: +d.id, p_ok: !!d.ok }), d.ok ? 'Approved' : 'Declined');
+    else if (a === 'resolve') await act(() => rpc('sc_issue_resolve', { p_id: d.id }), 'Cleared');
+    else if (a === 'addteam') {
+      const p = { lead: $('tlead').value, partner: $('tpartner').value, supervisor: $('tsup').checked };
+      if (await act(() => rpc('sc_team_save', { p_event: X.ev, p }), 'Team added')) $('tlead').focus();
+    }
+    else if (a === 'editteam') teamDialog(+d.id);
+    else if (a === 'copyteams') await act(() => rpc('sc_teams_copy', { p_event: X.ev }), 'Teams copied, same PINs');
+    else if (a === 'newpin') { if (confirm('Give this team a new PIN? Their tablet is signed out.')) await act(() => rpc('sc_team_reset', { p_team: +d.id, p_remove: false }), 'New PIN made'); }
+    else if (a === 'rmteam') { if (confirm('Remove this team? Their tablet is signed out. What they counted stays.')) await act(() => rpc('sc_team_reset', { p_team: +d.id, p_remove: true }), 'Team removed'); }
+    else if (a === 'signout') { if (confirm('Sign this tablet out? Anything already counted on it is still accepted.')) await act(() => rpc('sc_device_set', { p_device: d.id, p_name: null, p_approve: false, p_revoke: true }), 'Signed out'); }
     else if (a === 'bigvar') bigVarDialog(+d.site, d.id);
     else if (a === 'delevent') {
       const ev = X.events.find(e => e.id === X.ev);

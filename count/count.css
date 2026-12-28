@@ -60,3 +60,5 @@ label { display:block; font-size:13px; font-weight:700; color:var(--muted); marg
 #toast div { display:inline-block; background:var(--navy); color:#fff; border-radius:10px; padding:11px 16px; font-weight:600; max-width:600px; }
 #toast div.bad { background:var(--bad); }
 img.preview { max-width:100%; max-height:260px; border-radius:10px; margin-top:10px; }
+a.btn { display:block; text-align:center; text-decoration:none; }
+.pick { text-align:left; }

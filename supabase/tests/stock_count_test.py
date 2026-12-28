@@ -18,6 +18,7 @@ def raises(name, sql, *a):
 
 as_user(ADMIN)
 EV = q("select sc_event_create('T', 'rehearsal')")
+q("update sc_events set login_mode='names', overlap_rule='flag' where id=%s", EV)
 code = q("select code from sc_events where id=%s", EV)
 site71 = q("select id from sc_sites where event_id=%s and code='71'", EV)
 q("select sc_event_save(%s, %s::jsonb)", EV, J({'device_approval': False}))
@@ -170,5 +171,18 @@ q("update sc_events set kind='live' where id=%s", EV); raises('live not deletabl
 q("update sc_events set kind='rehearsal' where id=%s", EV); q("select sc_event_delete(%s)", EV)
 check('rehearsal gone with its data', q("select (select count(*) from sc_events where id=%s) + (select count(*) from sc_sites where event_id=%s) + (select count(*) from sc_devices where event_id=%s)", EV, EV, EV), 0)
 raises('anon cannot delete', "do $d$ begin set local role anon; perform sc_event_delete(1); end $d$")
+# Team PINs
+as_user(ADMIN); E2 = q("select sc_event_create('P', 'rehearsal')"); code2 = q("select code from sc_events where id=%s", E2)
+q("select sc_team_save(%s,%s)", E2, J({'lead':'Kyle D','partner':'Ann'}))
+raises('one team per person', "select sc_team_save(%s,%s)", E2, J({'lead':'Zed','partner':'KYLE  D'}))
+raises('lead and partner differ', "select sc_team_save(%s,%s)", E2, J({'lead':'Zed','partner':'zed'}))
+TPIN = q("select pin from sc_teams where event_id=%s", E2)
+check('names refused in pin mode', q("select sc_join(%s,%s,%s)", code2, str(uuid.uuid4()), ['x'])['mode'], 'pin')
+r = q("select sc_join_pin(%s,%s,%s)", code2, str(uuid.uuid4()), TPIN); check('pin join', r['people'], ['Kyle D','Ann'])
+check('no approval needed', q("select sc_state(%s)", r['token'])['device']['approved'], True)
+check('tablet cannot rename itself', q("select sc_state(%s, %s)", r['token'], ['Mallory'])['device']['people'], ['Kyle D','Ann'])
+for f_ in ('sc_desk_extra(%s)', 'sc_teams_copy(%s)'):
+    raises('anon blocked '+f_, "do $d$ begin set local role anon; perform "+f_ % int(E2)+"; end $d$")
+as_user(OTHER); raises('not desk cannot read PINs', "select sc_desk_extra(%s)", E2)
 print('FAILED: ' + str(len(fails)) if fails else 'ALL PASSED')
 raise SystemExit(1 if fails else 0)

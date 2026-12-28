@@ -10,7 +10,7 @@
 <title>DFL Stock Count</title>
 <!--
   Stock count, counter side (docs/stock-count-spec.md). No accounts: a tablet joins with the event
-  code or PIN and the names of the people on it. Everything is written to IndexedDB first, then sent
+  code and their team PIN (or typed names, if the desk switches to that). Everything is written to IndexedDB first, then sent
   through the sc_* functions. Never shows book stock, cost, or another count's quantities.
 -->
 <link rel="manifest" href="manifest.webmanifest">
@@ -22,6 +22,7 @@
   <img src="../assets/dfl-logo-white.png" alt="DFL">
   <b id="title">Stock count</b>
   <button id="sync" class="pill" hidden></button>
+  <button id="report" class="pill" hidden>Report issue</button>
   <button id="who" class="pill" hidden></button>
 </header>
 <main id="app"><p class="lead">Loading…</p></main>
