@@ -321,7 +321,10 @@ paper** with the printed sheets and the Paper entry tab. Print blank sheets for 
 - Tablets sign in with the count code and a 4-digit **team PIN** made at the desk (lead, plus partner). Typed names
   remain as a fallback setting. A team on a second tablet signs the first out.
 - The desk approves every exception: joining a bay another team is counting, and counting a bay a team member has
-  counted before. Supervisor teams need no approval and get a link to the desk (which still needs Microsoft sign-in).
+  counted before. Supervisor teams may help on a busy bay without approval and get a link to the desk (which still needs
+  Microsoft sign-in), but they also need approval to start a second count of a bay they counted.
+- A team can **reopen** the count it submitted for 15 minutes, with no approval, unless a later count has been entered or
+  a comparison has already found a difference.
 - Desk tabs: **Approvals** (someone is waiting), **Teams**, and **Issues** split into *Products*, *Counts* and *Not found yet*.
 - **Issue Reporting** on the tablet: bay missing or mislabelled, can't reach stock, send a supervisor, other. Queued offline.
 - "Wrong item" was removed: tap **Not here**, then add the item that is there.

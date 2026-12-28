@@ -317,12 +317,21 @@ async function needDesk(b, kind, title, body) {
 
 async function openBay(id) {
   const b = S.state.bays.find(x => x.id === id), s = bayState(b);
-  if (b.n == null || s.v.submitted) return toast(s.text);
+  if (s.v.submitted) return toast(s.text);
+  // Their own count, submitted in the last 15 minutes: offer to add to it before anything else.
+  const started = S.modes[b.id + '|' + b.n] && view(b).entries.some(e => e.mine), okd = (askFor(b) || {}).status === 'approved';
+  if (b.reopen && b.n !== b.reopen && !started && !okd) {
+    const pick = await askReopen(b);
+    if (!pick) return;
+    if (pick === 'reopen') return reopen(b);
+  }
+  if (b.n == null) return toast(s.text);
   const key = b.id + '|' + b.n;
   if (!S.modes[key]) {
     const mine = b.mine || b.entries.some(e => e.mine), boss = S.state.device.supervisor, rule = S.state.event.overlap_rule;
-    if (b.n > 1 && !mine && !boss) {
+    if (b.n > 1 && !mine) {
       const me = S.people.map(p => p.toLowerCase()), again = b.before.filter(p => me.includes(p.toLowerCase()));
+      if (b.did && !again.length) again.push(...S.people);
       const who = `<p class="lead">${esc(again.join(', '))} counted bay ${esc(b.name)} already.</p>`;
       if (again.length && rule === 'block') return toast(`${again.join(', ')} already counted this bay. Someone else must do this count.`, true);
       if (again.length && rule === 'approve' && !await needDesk(b, 'again', 'Counted by you before', who)) return;
@@ -342,6 +351,27 @@ async function openBay(id) {
   S.bayId = id; S.bayN = b.n; S.screen = 'bay';
   if (!b.mine) { await enqueue([{ type: 'open', ...base(b) }]); b.mine = true; }
   window.scrollTo(0, 0); render();
+}
+
+function askReopen(b) {
+  return new Promise(res => {
+    const el = sheet(`${head('Bay ' + esc(b.name) + ' was submitted')}<p class="lead">You submitted count ${b.reopen} a few minutes ago.</p>
+      <button class="btn primary wide" data-r="reopen">Add to count ${b.reopen}</button>${b.n == null ? '' : `<button class="btn wide" data-r="next">Start count ${b.n}</button>`}<button class="btn wide" data-r="">Go back</button>`);
+    el.querySelectorAll('[data-r]').forEach(x => x.onclick = () => { closeSheet(); res(x.dataset.r); });
+    el.querySelector('[data-a=close]').onclick = () => { closeSheet(); res(''); };
+  });
+}
+async function reopen(b) {
+  let n;
+  try { n = await rpc('sc_reopen', { p_token: S.token, p_bay: b.id }); }
+  catch (e) { return toast(e.code ? e.message : 'This needs signal. Try again.', true); }
+  delete S.modes[b.id + '|' + (n + 1)];
+  S.modes[b.id + '|' + n] = 'help'; await kvSet('modes', S.modes);
+  while (S.sending) await new Promise(r => setTimeout(r, 200));
+  await sync();
+  const now = S.state.bays.find(x => x.id === b.id);
+  if (now && now.n === n) return openBay(b.id);
+  toast('Reopened. Tap the bay to carry on.');
 }
 
 function piles(list) {

@@ -228,7 +228,7 @@ function teamDialog(id) {
   const t = X.x.teams.find(x => x.id === id);
   const d = dialog(`<h2>Change team</h2><label>Count lead</label><input id="el" list="staff" value="${esc(t.lead)}" maxlength="40"><label>Partner</label><input id="ep" list="staff" value="${esc(t.partner || '')}" maxlength="40">
     <label>Warehouse</label>${whSelect('ew', t.site)}
-    <label><input type="checkbox" id="es" ${t.supervisor ? 'checked' : ''}> Supervisor (needs no approvals)</label><p class="muted">The PIN stays the same. The tablet shows the new names within a few seconds.</p>
+    <label><input type="checkbox" id="es" ${t.supervisor ? 'checked' : ''}> Supervisor (no approval to help on a busy bay)</label><p class="muted">The PIN stays the same. The tablet shows the new names within a few seconds.</p>
     <div class="btns"><button class="btn primary" id="ok">Save</button><button class="btn" data-x>Close</button></div>`);
   d.querySelector('#ok').onclick = () => run('sc_team_save', { p_event: X.ev, p: { id, lead: d.querySelector('#el').value, partner: d.querySelector('#ep').value, supervisor: d.querySelector('#es').checked, site: d.querySelector('#ew').value } }, 'Saved');
 }
@@ -320,7 +320,7 @@ const VIEWS = {
       <div class="card panel"><h3>Add a team</h3><div class="bar2"><input id="tlead" class="inline" list="staff" placeholder="Count lead" maxlength="40" autocomplete="off">
         <input id="tpartner" class="inline" list="staff" placeholder="Partner" maxlength="40" autocomplete="off">
         ${whSelect('twh')}
-        <label class="muted"><input type="checkbox" id="tsup"> Supervisor (needs no approvals)</label><button class="btn primary" data-a="addteam">Add team</button>
+        <label class="muted"><input type="checkbox" id="tsup"> Supervisor (no approval to help on a busy bay)</label><button class="btn primary" data-a="addteam">Add team</button>
         ${t.length ? '' : '<span class="grow"></span><button class="btn small" data-a="copyteams">Copy teams from the last count</button>'}</div></div>
       <div class="card panel scroll"><table class="t"><tr><th>PIN</th><th>Lead</th><th>Partner</th><th>Warehouse</th><th>Tablet</th><th>Counting now</th><th></th></tr>
       ${t.map(x => { const d = dev(x.device); return `<tr><td><span class="code">${esc(x.pin)}</span></td><td>${esc(x.lead)} ${x.supervisor ? '<span class="pill info">Supervisor</span>' : ''}</td><td>${esc(x.partner || '')}</td><td>${x.supervisor ? 'All' : esc((X.st.sites.find(w => w.id === x.site) || {}).name || 'Any')}</td>
@@ -805,7 +805,7 @@ function bindPaper() {
 }
 function paperRow(key, name, l) {
   const id = l ? l.item : key;
-  return `<tr data-row="${esc(key)}"><td>${esc(name)}<div class="muted">${esc(id || '')}</div></td>${X.paper.cols.map(n => `<td class="r"><input class="n" inputmode="decimal" data-line="${l ? l.id : ''}" data-key="${esc(key)}" data-n="${n}" value="${!l || l.vals[n] == null ? '' : esc(l.vals[n])}"></td>`).join('')}
+  return `<tr data-row="${esc(key)}"><td>${esc(name)}<div class="muted">${esc(id || '')}</div></td>${X.paper.cols.map(n => `<td class="r"><input class="n${!l || l.vals[n] == null ? '' : ' saved'}" inputmode="decimal" data-line="${l ? l.id : ''}" data-key="${esc(key)}" data-n="${n}" value="${!l || l.vals[n] == null ? '' : esc(l.vals[n])}"></td>`).join('')}
     <td>${!l || l.status === 'open' ? '<span class="muted">—</span>' : l.status === 'done' ? '<span class="pill ok">' + n2(l.final) + '</span>' : '<span class="pill bad">Recount</span>'}</td>
     <td class="acts">${id ? '<button type="button" class="btn small" data-change>Change item</button> <button type="button" class="btn small" data-remove>Remove</button>' : ''}</td></tr>`;
 }
