@@ -1,6 +1,6 @@
 // Stock count control desk. See docs/stock-count-spec.md.
 'use strict';
-const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, checked: new Set(), people: new Map(), varOk: new Map(), linePeople: new Map(), sort: {}, filt: {}, issue: 'counts', x: { staff: [], teams: [], counting: {}, requests: [], issues: [] }, knownReq: null, vsite: null, bymode: 'bay', bfilter: 'all', open: new Set(), more: 1, zsel: new Set(), showRemoved: false, tab: 'board', paper: { site: null, bay: null }, vq: '', vonly: 'all', bayFilter: '',
+const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, checked: new Set(), people: new Map(), varOk: new Map(), linePeople: new Map(), sort: {}, filt: {}, issue: 'counts', x: { staff: [], teams: [], counting: {}, requests: [], issues: [] }, knownReq: null, vsite: null, bymode: 'bay', bfilter: 'all', open: new Set(), more: 1, zsel: new Set(), showRemoved: false, tab: 'board', paper: { site: null, bay: null, col: 1, extra: {} }, vq: '', vonly: 'all', bayFilter: '',
   baySite: null, bayText: '', sel: new Set(),
   zeros: true, backup: false, lastBackup: 0, busy: false, photoUrls: {} };
 const TABS = [['board', 'Board'], ['approvals', 'Approvals'], ['teams', 'Teams'], ['variance', 'Counts & variance'], ['issues', 'Issues'], ['paper', 'Paper Entry'], ['setup', 'Settings'], ['finish', 'Finish']];
@@ -373,15 +373,18 @@ const VIEWS = {
     const maxN = Math.max(site.counts_required, ...lines.flatMap(l => Object.keys(l.vals).map(Number)), ...lines.filter(l => l.status === 'recount' || l.status === 'supervisor').map(l => Object.keys(l.vals).length + 1), 1);
     X.paper.cols = Array.from({ length: maxN }, (_, i) => i + 1);
     const done = new Set((bay ? bay.rounds : []).filter(r => r.submitted).map(r => r.n));
+    X.paper.col = X.paper.cols.find(n => !done.has(n)) || 1;
+    // Rows picked on this screen that have no line on the server yet (or not fetched back).
+    const extra = bay ? (X.paper.extra[bay.id] || []).filter(id => !lines.some(l => l.key === id)) : [];
     return `<div class="bar2"><select class="inline" id="psite">${sites.map(s => `<option value="${s.id}" ${s.id === site.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
         ${site.uses_bays ? `<select class="inline" id="pbay">${bays.map(b => `<option value="${b.id}" ${bay && b.id === bay.id ? 'selected' : ''}>Bay ${esc(b.name)}</option>`).join('')}</select>` : ''}
         <span class="grow"></span><button class="btn small" data-a="print" data-n="1">Print count sheet</button><button class="btn small" data-a="print" data-n="2">Print recount sheet</button><button class="btn small" data-a="paste">Paste from Excel</button></div>
       ${!bay ? '<p class="muted">No bays yet.</p>' : `<div class="card panel paper scroll">
-        <table class="t"><tr><th>Item</th>${X.paper.cols.map(n => `<th class="r">Count ${n}${done.has(n) ? ' ✓' : ''}<br><input class="inline" style="width:110px" data-who="${n}" placeholder="counted by" value="${esc(who[n] || '')}"></th>`).join('')}<th>Result</th></tr>
-        ${lines.map(l => `<tr><td>${esc(lineName(l))}<div class="muted">${esc(l.item || '')}</div></td>${X.paper.cols.map(n => `<td class="r"><input class="n" inputmode="decimal" data-line="${l.id}" data-key="${esc(l.key)}" data-n="${n}" value="${l.vals[n] == null ? '' : esc(l.vals[n])}"></td>`).join('')}
-          <td>${l.status === 'done' ? '<span class="pill ok">' + n2(l.final) + '</span>' : l.status === 'open' ? '<span class="muted">—</span>' : '<span class="pill bad">Recount</span>'}</td></tr>`).join('')}
+        <p class="muted">Type part of the item name and press Enter, type the cases, press Enter again. Then type the next item. Sums like 128+64 work.</p>
+        <table class="t"><tr><th>Item</th>${X.paper.cols.map(n => `<th class="r">Count ${n}${done.has(n) ? ' ✓' : ''}<br><input class="inline" style="width:110px" data-who="${n}" placeholder="counted by" value="${esc(who[n] || '')}"></th>`).join('')}<th>Result</th><th></th></tr>
+        ${lines.map(l => paperRow(l.key, lineName(l), l)).join('')}${extra.map(id => paperRow(id, item(id).desc)).join('')}
         </table>
-        <div style="margin-top:12px;max-width:560px"><b>Add an item</b><input id="padd" class="inline" style="width:100%" placeholder="Type words or the ID, Enter to add" autocomplete="off"><div class="hits" id="phits" hidden></div></div>
+        <div style="margin-top:12px;max-width:640px"><b>Add an item</b><input id="padd" class="inline" placeholder="Type words or the ID, then Enter" autocomplete="off"><div class="hits" id="phits" hidden></div></div>
         <div class="bar2" style="margin-top:12px">${X.paper.cols.map(n => `<button class="btn ${done.has(n) ? '' : 'primary'}" data-a="finishn" data-n="${n}">${done.has(n) ? 'Count ' + n + ' finished' : 'Finish Count ' + n}</button>`).join('')}
         <span class="muted">Nothing is compared until a count is finished. A blank box is not zero: type 0.</span></div></div>`}`;
   },
@@ -690,7 +693,15 @@ function itemPicker(input, box, pick) {
     box.innerHTML = list.map((i, k) => `<button type="button" data-id="${esc(i[0])}" class="${k ? '' : 'on'} ${i[2] === 'Active' ? '' : 'off'}">${esc(i[1])} <span class="muted">${esc(i[0])}</span> <span class="pill ${i[2] === 'Active' ? 'ok' : 'bad'}">${esc(i[2] || 'No status')}</span></button>`).join('');
   };
   input.oninput = draw;
-  input.onkeydown = e => { if (e.key === 'Enter') { const b = box.querySelector('button'); if (b) pick(b.dataset.id); e.preventDefault(); } };
+  input.onkeydown = e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const all = [...box.querySelectorAll('button')], k = all.findIndex(b => b.classList.contains('on'));
+      const next = all[Math.max(0, Math.min(all.length - 1, k + (e.key === 'ArrowDown' ? 1 : -1)))];
+      if (next) { if (all[k]) all[k].classList.remove('on'); next.classList.add('on'); next.scrollIntoView({ block: 'nearest' }); }
+      e.preventDefault();
+    }
+    if (e.key === 'Enter') { const b = box.querySelector('button.on') || box.querySelector('button'); if (b) pick(b.dataset.id); e.preventDefault(); }
+  };
   box.onclick = e => { const b = e.target.closest('[data-id]'); if (b) pick(b.dataset.id); };
 }
 
@@ -775,33 +786,114 @@ function bindPaper() {
   const pb = $('pbay'); if (pb) pb.onchange = () => { X.paper.bay = +pb.value; render(); };
   const view = $('view');
   view.querySelectorAll('input[data-who]').forEach(i => i.onchange = saveWho);
-  const inputs = [...view.querySelectorAll('input.n')];
-  inputs.forEach((inp, k) => {
-    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const next = inputs[k + X.paper.cols.length]; (next || $('padd')).focus(); } };
-    inp.onchange = () => savePaper(inp);
-  });
+  view.querySelectorAll('input.n').forEach(bindCell);
+  view.querySelectorAll('tr[data-row]').forEach(bindRow);
   const add = $('padd');
-  if (add) itemPicker(add, $('phits'), async id => {
-    const l = (X.linesByBay.get(X.paper.bay) || []).find(x => x.key === id);
-    if (l) { add.value = ''; $('phits').hidden = true; const t = view.querySelector(`input.n[data-line="${l.id}"]`); t && t.focus(); return; }
-    const q = prompt(item(id).desc + '\n\nCount 1 cases:');
-    if (q === null) return;
-    if (q.trim() === '' || isNaN(q)) return toast('Type a number', true);
-    add.blur();
-    await act(() => rpc('sc_paper_save', { p_bay: X.paper.bay, p_item: id, p_n: 1, p_qty: +q, p_who: whoFor(1) }), 'Added');
-    $('padd') && $('padd').focus();
+  if (add) itemPicker(add, $('phits'), id => {
+    add.value = ''; $('phits').hidden = true;
+    let tr = paperTr(id);
+    if (!tr) {
+      (X.paper.extra[X.paper.bay] = X.paper.extra[X.paper.bay] || []).push(id);
+      const table = view.querySelector('.paper table');
+      table.tBodies[table.tBodies.length - 1].insertAdjacentHTML('beforeend', paperRow(id, item(id).desc));
+      tr = paperTr(id);
+      tr.querySelectorAll('input.n').forEach(bindCell); bindRow(tr);
+    }
+    const t = tr.querySelector(`input.n[data-n="${X.paper.col}"]`);
+    t.dataset.back = '1'; t.focus(); t.scrollIntoView({ block: 'center' });
   });
+}
+function paperRow(key, name, l) {
+  const id = l ? l.item : key;
+  return `<tr data-row="${esc(key)}"><td>${esc(name)}<div class="muted">${esc(id || '')}</div></td>${X.paper.cols.map(n => `<td class="r"><input class="n" inputmode="decimal" data-line="${l ? l.id : ''}" data-key="${esc(key)}" data-n="${n}" value="${!l || l.vals[n] == null ? '' : esc(l.vals[n])}"></td>`).join('')}
+    <td>${!l || l.status === 'open' ? '<span class="muted">—</span>' : l.status === 'done' ? '<span class="pill ok">' + n2(l.final) + '</span>' : '<span class="pill bad">Recount</span>'}</td>
+    <td class="acts">${id ? '<button type="button" class="btn small" data-change>Change item</button> <button type="button" class="btn small" data-remove>Remove</button>' : ''}</td></tr>`;
+}
+const paperTr = key => [...document.querySelectorAll('.paper tr[data-row]')].find(t => t.dataset.row === key);
+function bindCell(inp) {
+  inp.onfocus = () => inp.select();
+  inp.onchange = () => savePaper(inp);
+  inp.onkeydown = e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    // A row just added goes back to the search box; otherwise move down the column.
+    const col = [...document.querySelectorAll(`.paper input.n[data-n="${inp.dataset.n}"]`)];
+    const next = inp.dataset.back ? null : col[col.indexOf(inp) + 1];
+    delete inp.dataset.back;
+    (next || $('padd')).focus();
+  };
+}
+function bindRow(tr) {
+  const c = tr.querySelector('[data-change]'); if (c) c.onclick = () => changeItem(tr);
+  const r = tr.querySelector('[data-remove]'); if (r) r.onclick = () => removeRow(tr);
 }
 function saveWho() { const o = {}; document.querySelectorAll('input[data-who]').forEach(i => { o[i.dataset.who] = i.value.trim(); }); try { localStorage.setItem('sc-who-' + X.paper.bay, JSON.stringify(o)); } catch (e) {} }
 const whoFor = n => { const i = document.querySelector(`input[data-who="${n}"]`); return i ? i.value.trim() : ''; };
+const paperSave = (key, n, qty, who) => rpc('sc_paper_save', { p_bay: X.paper.bay, p_item: key, p_n: n, p_qty: qty, p_who: who || whoFor(n) });
+// Live figures on a row, from the server: tablet figures cannot be edited here, only paper ones.
+async function rowEntries(key) {
+  const find = list => list.find(x => x.bay === X.paper.bay && x.key === key);
+  const l = find(X.st.lines) || find((await rpc('sc_desk_state', { p_event: X.ev })).lines);
+  return l ? (await rpc('sc_line_detail', { p_line: l.id })).filter(e => !e.voided) : [];
+}
+const tabletMsg = 'This was counted on a tablet. Change it in Counts & variance.';
+// "128+64" and "1,230" are accepted. Returns null for blank, NaN for anything else.
+function paperQty(text) {
+  const v = text.replace(/[,\s]/g, '');
+  if (v === '') return null;
+  return /^(\d+(\.\d+)?|\.\d+)(\+(\d+(\.\d+)?|\.\d+))*$/.test(v) ? Math.round(v.split('+').reduce((a, x) => a + Number(x), 0) * 1000) / 1000 : NaN;
+}
 // Saves one box without redrawing the grid, so typing carries on; results refresh when focus leaves.
 async function savePaper(inp) {
-  const v = inp.value.trim().replace(/,/g, '');
-  if (v !== '' && (isNaN(v) || +v < 0)) { toast('Numbers only', true); inp.focus(); return; }
+  const q = paperQty(inp.value);
+  if (Number.isNaN(q)) { toast('Numbers only', true); inp.value = inp.defaultValue; inp.focus(); return; }
   try {
-    await rpc('sc_paper_save', { p_bay: X.paper.bay, p_item: inp.dataset.key, p_n: +inp.dataset.n, p_qty: v === '' ? null : +v, p_who: whoFor(+inp.dataset.n) });
+    if (inp.defaultValue !== '' && (await rowEntries(inp.dataset.key)).some(e => e.source !== 'paper' && e.n === +inp.dataset.n)) {
+      inp.value = inp.defaultValue; return toast(tabletMsg, true);
+    }
+    await paperSave(inp.dataset.key, +inp.dataset.n, q);
+    inp.value = inp.defaultValue = q === null ? '' : String(q);
     inp.classList.add('saved');
   } catch (e) { toast(errMsg(e), true); inp.classList.remove('saved'); }
+}
+const dropExtra = key => { X.paper.extra[X.paper.bay] = (X.paper.extra[X.paper.bay] || []).filter(x => x !== key); };
+async function removeRow(tr) {
+  const key = tr.dataset.row;
+  const filled = [...tr.querySelectorAll('input.n')].filter(i => i.value.trim() !== '' || i.defaultValue !== '');
+  if (!filled.length) { dropExtra(key); tr.remove(); return $('padd').focus(); }
+  try {
+    const es = await rowEntries(key);
+    if (es.some(e => e.source !== 'paper')) return toast(tabletMsg, true);
+    if (!confirm(`Remove this item from the sheet?\n\n${item(key).desc}`)) return;
+    await act(async () => { for (const n of new Set(es.map(e => e.n))) await paperSave(key, n, null); dropExtra(key); tr.remove(); }, 'Removed');
+  } catch (e) { toast(errMsg(e), true); }
+}
+function changeItem(tr) {
+  const from = tr.dataset.row;
+  const d = dialog(`<h2>Change item</h2><p>Now: <b>${esc(item(from).desc)}</b></p><label>Should be</label><input id="cq" placeholder="Search by words or ID" autocomplete="off"><div class="hits" id="ch" hidden></div><div class="btns"><button class="btn" data-x>Cancel</button></div>`);
+  d.querySelector('#cq').focus();
+  itemPicker(d.querySelector('#cq'), d.querySelector('#ch'), async to => {
+    if (to === from) return d.close();
+    try {
+      const es = await rowEntries(from), target = await rowEntries(to);
+      const counts = [...new Set(es.map(e => e.n))];
+      if (es.some(e => e.source !== 'paper') || target.some(e => e.source !== 'paper' && counts.includes(e.n))) return toast(tabletMsg, true);
+      const sum = (list, n) => list.filter(e => e.n === n).reduce((a, e) => a + Number(e.qty), 0);
+      if (target.some(e => counts.includes(e.n)) && !confirm(`${item(to).desc} is already on this sheet. Add the two figures together?`)) return;
+      const ok = await act(async () => {
+        for (const n of counts) {
+          const who = whoFor(n) || es.find(e => e.n === n).people.join(', ');
+          await paperSave(to, n, sum(es, n) + sum(target, n), who);
+          await paperSave(from, n, null);
+        }
+        const list = X.paper.extra[X.paper.bay] = X.paper.extra[X.paper.bay] || [];
+        const k = list.indexOf(from);
+        if (k >= 0) list.splice(k, 1, to); else if (!counts.length) list.push(to);
+        d.close();
+      }, 'Item changed');
+      if (ok) { const t = paperTr(to); t && t.scrollIntoView({ block: 'center' }); }
+    } catch (e) { toast(errMsg(e), true); }
+  });
 }
 function printSheet(n) {
   const site = X.siteById.get(X.paper.site), b = X.bayById.get(X.paper.bay);

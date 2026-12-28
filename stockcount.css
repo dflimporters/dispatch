@@ -35,8 +35,11 @@ dialog::backdrop { background:rgba(15,32,68,.55); }
 .hits button { display:block; width:100%; text-align:left; font:inherit; font-size:13px; border:0; border-top:1px solid var(--border); background:var(--surface); color:var(--text); padding:7px 9px; cursor:pointer; }
 .hits button.off { background:var(--bad-bg); }
 .hits button:hover, .hits button.on { background:var(--accent-bg); }
-.paper input.n { width:74px; font:inherit; text-align:right; padding:5px 6px; border:1px solid var(--border2); border-radius:6px; }
+.paper input.n { width:110px; font:inherit; font-size:18px; text-align:right; padding:9px 10px; border:1px solid var(--border2); border-radius:6px; }
 .paper input.n.saved { border-color:var(--ok); }
+.paper input.n:focus { outline:3px solid var(--accent-bg); }
+.paper #padd { width:100%; font-size:16px; padding:11px 12px; }
+.paper td.acts { white-space:nowrap; text-align:right; }
 .inline { font:inherit; font-size:13px; padding:7px 9px; border:1px solid var(--border2); border-radius:8px; }
 .qr { display:inline-block; background:#fff; padding:8px; border-radius:8px; }
 .code { font:700 24px ui-monospace,Consolas,monospace; letter-spacing:2px; color:var(--navy); }
