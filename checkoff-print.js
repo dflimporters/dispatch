@@ -157,11 +157,11 @@
     }
     // The sheet's total for an item isn't what the checker counted: ask before it goes to the trucker.
     const rc = data.recon || [];
-    if (rc.length && !confirm(`This sheet doesn't match the checker's count:\n\n${rc.map(r => `${r.description || r.inventory_id}: sheet ${qn(r.sheet)}, checker counted ${qn(r.counted)}`).join('\n')}\n\nPrint it anyway?`)) return null;
+    if (rc.length && !await askConfirm(`This sheet doesn't match the checker's count:\n\n${rc.map(r => `${r.description || r.inventory_id}: sheet ${qn(r.sheet)}, checker counted ${qn(r.counted)}`).join('\n')}\n\nPrint it anyway?`)) return null;
     // Invoices are still being created / have not reached the portal yet: printing now would put "not invoiced" on the
     // sheet. Wait a minute and print again; only an invoiced-nothing sheet (e.g. not confirmed yet) prints without asking.
     const missing = shippingStops(data).flatMap(st => st.shipments.filter(x => !x.invoice_nbr).map(x => x.shipment_nbr));
-    if (missing.length && data.check_status === 'confirmed' && !confirm(`${plural(missing.length, 'shipment')} not showing an invoice number yet (${missing.slice(0, 6).join(', ')}${missing.length > 6 ? '…' : ''}).\n\nThe invoices may still be being created. Wait a minute and print again, or press OK to print with "not invoiced" on those lines.`)) return null;
+    if (missing.length && data.check_status === 'confirmed' && !await askConfirm(`${plural(missing.length, 'shipment')} not showing an invoice number yet (${missing.slice(0, 6).join(', ')}${missing.length > 6 ? '…' : ''}).\n\nThe invoices may still be being created. Wait a minute and print again, or press OK to print with "not invoiced" on those lines.`)) return null;
     const chg = await changeInfo(id, data.load_nbr);
     return { data, chg };
   }

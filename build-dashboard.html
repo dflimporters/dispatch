@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta name="theme-color" content="#0f2044">
 <meta name="robots" content="noindex, nofollow">
 <title>Warehouse build dashboard — Logistics Management System</title>
@@ -342,7 +344,7 @@
       gate(`<h2>No access to the build dashboard</h2><p>You're signed in as <b>${esc(session.user.email)}</b>, but this account doesn't have the Projects or Project team role. Ask Joel to add it.</p><button class="btn" onclick="signOut()">Sign out</button>`); return;
     }
     D.admin = me.roles.includes('admin');
-    drawChrome({ title: 'Ashenheim Project', crumb: false, nav: [['build-dashboard.html', 'Dashboard', true], ['build.html#progress', 'Progress'], ['build.html#model', '3D model'], ['build.html#plans', 'Plans']], name: me.name || session.user.email, roles: me.roles });
+    drawChrome({ title: 'Ashenheim Project', crumb: false, nav: [['build-dashboard.html', 'Dashboard', true], ['build.html#progress', 'Progress'], ['build.html#model', '3D model'], ['build.html#plans', 'Plans']], name: me.name || session.user.email, roles: me.roles, page: 'build', side: false });
     { const h1 = document.querySelector('.lms-title h1'); if (h1) h1.insertAdjacentHTML('beforeend', '<span class="fit">Warehouse fit-out</span>'); }
     try { await load(); } catch (e) { document.getElementById('app').innerHTML = errBox(e, "Couldn't load the build dashboard"); return; }
     render();

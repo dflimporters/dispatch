@@ -3,11 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta name="theme-color" content="#0f2044">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="robots" content="noindex, nofollow">
 <title>Admin — Logistics Management System</title>
-<link rel="icon" type="image/png" href="assets/dfl-logo-color.png">
 <!--
   Admin page (admin role only). Tabs backed by security-definer functions that check
   the caller is an admin (supabase/migrations/20261027130000_admin_core.sql):
@@ -32,12 +33,42 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="common.css">
 <style>
-  .stages { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
-  .stage { flex:1 1 110px; background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:9px 12px; }
+  .stages { display:grid; grid-template-columns:repeat(auto-fill,minmax(98px,1fr)); gap:8px; margin-bottom:16px; }
+  .stage { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:9px 12px; }
   .stage .n { font-family:'Montserrat','Inter',sans-serif; font-size:22px; font-weight:800; color:var(--navy); font-variant-numeric:tabular-nums; }
   .stage .t { font-size:12px; color:var(--text-muted); font-weight:500; }
-  .fillbar { height:8px; background:#e2e8f0; border-radius:999px; overflow:hidden; min-width:80px; display:inline-block; vertical-align:middle; }
+  .fillbar { height:8px; background:var(--border); border-radius:999px; overflow:hidden; width:60px; display:inline-block; vertical-align:middle; }
   .fillbar i { display:block; height:100%; }
+  /* Tables are "adm", not "ships", so common.js stacks them into labelled blocks when they don't fit. */
+  table.adm { width:100%; border-collapse:collapse; font-size:12.5px; }
+  table.adm th { text-align:left; font-size:11px; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:.3px; padding:6px; border-bottom:1px solid var(--border); }
+  table.adm td { padding:6px; border-top:1px solid var(--border); vertical-align:top; }
+  table.adm td.cust { overflow-wrap:anywhere; }
+  table.adm td:not(.act) > .pill, table.adm td:not(.act) > a.pill { white-space:normal; }
+  table.adm td.act .btn + .btn { margin-left:4px; }
+  table.adm .mono { overflow-wrap:break-word; }
+  @media (max-width:1279px), (pointer:coarse) { table.adm { font-size:13.5px; } table.adm th { font-size:11.5px; } }
+  @media (pointer:coarse) { table.adm td { padding-top:9px; padding-bottom:9px; } }
+  table.adm.stack tr { grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); }
+  @media (max-width:360px) { table.adm.stack tr { grid-template-columns:repeat(auto-fill,minmax(115px,1fr)); } }
+  table.adm.stack tr > td:first-child, table.adm.stack tr > td.act { grid-column:1 / -1; }
+  table.adm.stack tr > td.act { text-align:left !important; }
+  table.adm.stack td .pill { white-space:normal; }
+  table.adm.stack td .btn { white-space:normal; max-width:100%; }
+  table.adm.stack td.act .btn { margin:0 6px 4px 0; }
+  table.adm.stack td .cnt { width:calc(100% - 56px); max-width:110px; }
+  table.adm.stack td [data-note] { width:100%; }
+  /* Stacked rows are coloured as one block rather than cell by cell. */
+  table.adm.stack tr.stuck { background:var(--warn-bg); }
+  table.adm.stack tr.diff { background:var(--bad-bg); }
+  table.adm.stack tr.same { background:var(--ok-bg); }
+  table.adm.stack tr.edit { background:var(--accent-bg); }
+  table.adm.stack tr > td { background:none; box-shadow:none !important; }
+  table.adm.stack tr.sev-critical { box-shadow:inset 3px 0 0 var(--bad); }
+  table.adm.stack tr.sev-warn { box-shadow:inset 3px 0 0 var(--warn); }
+  #main a.mono { color:var(--accent); }
+  table.adm a.mono { display:inline-block; padding:2px 0; white-space:nowrap; }
+  @media (pointer:coarse) { table.adm a.mono { padding:8px 0; } .rolebox label { min-height:40px; } }
   .sev-critical td:first-child { box-shadow:inset 3px 0 0 var(--bad); }
   .sev-warn td:first-child { box-shadow:inset 3px 0 0 var(--warn); }
   .sev-info td:first-child { box-shadow:inset 3px 0 0 var(--border2); }
@@ -45,7 +76,8 @@
   tr.diff td { background:var(--bad-bg); }
   tr.same td { background:var(--ok-bg); }
   .cnt { width:90px; text-align:right; }
-  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:16px; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr)); gap:16px; }
+  .grid2 > .panel { min-width:0; }
   .live-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--bad); margin-right:5px; animation:pulse 1.4s infinite; }
   @keyframes pulse { 50% { opacity:.25; } }
   .tabs { margin-bottom:16px; }
@@ -53,11 +85,20 @@
   .panel h3 { font-family:'Montserrat','Inter',sans-serif; font-size:14px; font-weight:800; color:var(--navy); margin-bottom:10px; }
   .ctl { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:14px; }
   .ctl .field { min-width:150px; }
+  .ctl .field select { width:100%; }
+  #inv-email { max-width:420px; }
+  @media (max-width:640px) {
+    .ctl .field { flex:1 1 100%; }
+    .ctl > .btn { flex:1 1 130px; }
+    .ctl > .muted { margin-left:0 !important; }
+    .panel { padding:12px; }
+    #inv-go + .muted { display:block; margin:8px 0 0 !important; }
+  }
   .rolebox { display:flex; gap:6px 14px; flex-wrap:wrap; }
   .rolebox label { display:inline-flex; align-items:center; gap:5px; font-size:13px; font-weight:500; cursor:pointer; }
   .rolechips { display:flex; gap:4px; flex-wrap:wrap; }
-  table.ships td.act { white-space:nowrap; text-align:right; }
-  table.ships tr.edit td { background:var(--accent-bg); }
+  table.adm td.act { white-space:nowrap; text-align:right; }
+  table.adm tr.edit td { background:var(--accent-bg); }
   .kv { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:10px 18px; margin-bottom:6px; }
   .kv div { font-size:13px; }
   .kv small { display:block; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.3px; color:var(--text-muted); }
@@ -67,14 +108,15 @@
   .tl li.pending { color:var(--text-dim); }
   .tl li.pending::before { background:var(--border2); }
   .tl li span { color:var(--text-muted); font-size:12px; margin-left:6px; }
-  .bar { height:8px; background:#e2e8f0; border-radius:999px; overflow:hidden; min-width:90px; display:inline-block; vertical-align:middle; }
+  .bar { height:8px; background:var(--border); border-radius:999px; overflow:hidden; width:80px; display:inline-block; vertical-align:middle; }
   .bar i { display:block; height:100%; background:var(--ok); }
   .hits { display:flex; flex-direction:column; gap:6px; }
   .hit { text-align:left; display:flex; gap:12px; align-items:center; flex-wrap:wrap; font:inherit; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:8px 12px; cursor:pointer; }
   .hit:hover { border-color:var(--accent); }
   .mono { font-family:ui-monospace, Consolas, monospace; font-size:12px; }
-  .wrap { overflow-x:auto; }
-  .code { background:#f8fafc; border:1px solid var(--border); border-radius:6px; padding:3px 6px; font-size:11.5px; white-space:pre-wrap; word-break:break-word; }
+  .wrap { overflow-x:auto; clear:both; }   /* clear: the spot-check totals float above it */
+  @media (max-width:640px) { #sp-sum { float:none !important; display:block; margin-top:4px; } }
+  .code { background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:3px 6px; font-size:11.5px; white-space:pre-wrap; word-break:break-word; }
   .runs { display:flex; gap:8px; flex-wrap:wrap; }
 </style>
 </head>
@@ -105,7 +147,7 @@
   // Shell
   // ------------------------------------------------------------------
   // Supervisors get the read-only Load query; everything else is admin only (also enforced in the RPCs).
-  const ALL_TABS = [['overview', 'Overview'], ['spot', 'Spot checks'], ['users', 'Users'], ['audit', 'Audit log'], ['load', 'Load query'], ['bay', 'Loading bay'], ['sync', 'Sync health']];
+  const ALL_TABS = [['overview', 'Overview'], ['spot', 'Spot Checks'], ['users', 'Users'], ['audit', 'Audit Log'], ['load', 'Load Query'], ['bay', 'Loading Bay'], ['sync', 'Sync Health']];
   const isAdmin = () => D.me.roles.includes('admin');
   const tabList = () => isAdmin() ? ALL_TABS : ALL_TABS.filter(([k]) => k === 'load');
   function tabsHtml() {
@@ -181,12 +223,12 @@
           <span class="muted" style="margin-left:8px">If the person has signed in before, the roles apply now; otherwise they apply when they first sign in. This replaces their current roles.</span></div>
       </div>
       <div class="card panel"><h3>People with access (${users.length})</h3>
-        <div class="wrap"><table class="ships"><thead><tr><th>Person</th><th>Roles</th><th class="hide-m">Last sign-in</th><th></th></tr></thead><tbody>
+        <div class="wrap"><table class="adm"><thead><tr><th>Person</th><th>Roles</th><th class="hide-m">Last sign-in</th><th></th></tr></thead><tbody>
           ${users.map(u => row('u:' + u.user_id, u.name, u.email, u.roles, u.last_sign_in_at ? 'Signed in ' + ago(u.last_sign_in_at) : 'Never signed in', false)).join('')}
         </tbody></table></div>
       </div>
       ${invites.length ? `<div class="card panel"><h3>Pending invites (${invites.length}) <span class="muted">— haven't signed in yet</span></h3>
-        <div class="wrap"><table class="ships"><thead><tr><th>Email</th><th>Roles</th><th class="hide-m">Invited</th><th></th></tr></thead><tbody>
+        <div class="wrap"><table class="adm"><thead><tr><th>Email</th><th>Roles</th><th class="hide-m">Invited</th><th></th></tr></thead><tbody>
           ${invites.map(i => row('i:' + i.email, '', i.email, i.roles, stamp(i.created_at), true)).join('')}
         </tbody></table></div></div>` : ''}
       <p class="muted">Removing access takes away every logistics role and any pending invite. It doesn't touch their Microsoft or DFLHQ account.</p>`;
@@ -212,13 +254,13 @@
     });
     m.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { A.editing = b.dataset.edit; draw(); });
     m.querySelector('[data-cancel]')?.addEventListener('click', () => { A.editing = null; draw(); });
-    m.querySelector('[data-save]')?.addEventListener('click', e => {
-      const roles = picked(m.querySelector('[data-rolebox=edit]'));
-      if (!roles.length && !confirm('No roles ticked: this removes their access. Continue?')) return;
-      saveRoles(e.currentTarget.dataset.save, roles, roles.length ? 'Roles updated' : 'Access removed');
+    m.querySelector('[data-save]')?.addEventListener('click', async e => {
+      const roles = picked(m.querySelector('[data-rolebox=edit]')), who = e.currentTarget.dataset.save;   // read before asking
+      if (!roles.length && !await askConfirm('No roles ticked: this removes their access. Continue?', { ok: 'Remove access', danger: true })) return;
+      saveRoles(who, roles, roles.length ? 'Roles updated' : 'Access removed');
     });
-    m.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => {
-      if (!confirm(`${b.dataset.pending === '1' ? 'Cancel the invite for' : 'Remove all logistics access for'} ${b.dataset.remove}?`)) return;
+    m.querySelectorAll('[data-remove]').forEach(b => b.onclick = async () => {
+      if (!await askConfirm(`${b.dataset.pending === '1' ? 'Cancel the invite for' : 'Remove all logistics access for'} ${b.dataset.remove}?`, { ok: 'Remove', danger: true })) return;
       saveRoles(b.dataset.remove, [], 'Access removed');
     });
   }
@@ -267,7 +309,7 @@
         <label class="field">To<input type="date" id="af-to" value="${esc(f.to)}"></label>
         <button class="btn primary" id="af-go">Search</button>
       </div>
-      ${A.audit.length ? `<div class="wrap"><table class="ships"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Where</th><th>Detail</th></tr></thead><tbody>${auditRowsHtml(A.audit, true)}</tbody></table></div>
+      ${A.audit.length ? `<div class="wrap"><table class="adm"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Where</th><th>Detail</th></tr></thead><tbody>${auditRowsHtml(A.audit, true)}</tbody></table></div>
         ${A.auditDone ? '' : '<div style="margin-top:10px"><button class="btn" id="af-more">Load older</button></div>'}`
         : '<div class="empty">Nothing recorded for that filter. The log starts when the audit migration was applied.</div>'}
     </div>`;
@@ -310,7 +352,7 @@
   }
   function timeline(l, c, p) {
     const steps = [
-      ['Created', l.created_at, ''], ['Sent to liaison', l.sent_at, ''], ['Trucker confirmed', l.confirmed_at, ''],
+      ['Created', l.created_at, ''], ['Ready for trucker', l.sent_at, ''], ['Trucker confirmed', l.confirmed_at, ''],
       ['Written to Acumatica', l.applied_at, l.status === 'partial' ? 'partly' : ''],
       ...(p ? pickSteps(p) : []),
       ['Checker finished', l.checker_done_at, l.checker_done_name || ''], ['Confirmed in Acumatica', l.check_status === 'confirmed' ? l.checked_at : null, ''],
@@ -345,7 +387,7 @@
     return `<div class="card panel"><h3>Shipment lines <span class="muted">— ${plural(lines.length, 'line')} · picked is per item for the whole load</span></h3>
       ${groups.map(n => { const s = info.get(n) || {}, ls = lines.filter(x => x.shipment_nbr === n);
         return `<div style="margin:10px 0 4px"><b class="mono">${esc(n)}</b> <span class="muted">${esc(s.customer_name || '')} · order ${esc(s.order_nbr || '—')} · ${esc(s.status || '')}</span></div>
-          <div class="wrap"><table class="ships"><thead><tr><th>Item</th><th>Area</th><th>Ordered</th><th>On shipment</th><th>Picked</th><th>Checked</th><th></th></tr></thead><tbody>${ls.map(row).join('')}</tbody></table></div>`; }).join('')}</div>`;
+          <div class="wrap"><table class="adm"><thead><tr><th>Item</th><th>Area</th><th>Ordered</th><th>On shipment</th><th>Picked</th><th>Checked</th><th></th></tr></thead><tbody>${ls.map(row).join('')}</tbody></table></div>`; }).join('')}</div>`;
   }
   const resultPillA = (r, d) => !r ?'<span class="muted">—</span>' :
     `<span class="pill ${{ applied: 'ok', confirmed: 'ok', refused: 'warn', failed: 'bad', skipped: 'done' }[r] || 'info'}" title="${esc(d || '')}">${esc(r)}</span>`;
@@ -384,7 +426,7 @@
         </div>
         ${l.sheet_stale_at ? '<div class="warnbox">The printed load sheet is out of date (trucker or shipments changed). Reprint it.</div>' : ''}
       </div>
-      <div class="card panel" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px">
+      <div class="card panel" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:20px">
         <div><h3>Timeline</h3>${timeline(l, claim, p)}</div>
         <div><h3>Picking</h3>
           <div class="kv" style="grid-template-columns:1fr 1fr">
@@ -405,7 +447,7 @@
           </div></div>
       </div>
       <div class="card panel"><h3>Shipments</h3>
-        <div class="wrap"><table class="ships"><thead><tr><th>Shipment</th><th>Order</th><th>Customer</th><th>ShipVia</th><th>Status</th><th>Invoice</th><th>Trucker write</th><th>Confirm</th><th></th></tr></thead><tbody>
+        <div class="wrap"><table class="adm"><thead><tr><th>Shipment</th><th>Order</th><th>Customer</th><th>ShipVia</th><th>Status</th><th>Invoice</th><th>Trucker write</th><th>Confirm</th><th></th></tr></thead><tbody>
           ${d.shipments.map(s => `<tr>
             <td class="mono">${esc(s.shipment_nbr)}</td><td class="mono">${esc(s.order_nbr || '')}</td>
             <td class="cust">${esc(s.customer_name || '')} <span class="muted">${esc(s.customer_id || '')}</span></td>
@@ -419,7 +461,7 @@
         </tbody></table></div></div>
       ${shipLinesHtml(d)}
       <div class="card panel"><h3>ShipVia history</h3>
-        ${vias.length ? `<div class="wrap"><table class="ships"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Detail</th></tr></thead><tbody>
+        ${vias.length ? `<div class="wrap"><table class="adm"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Detail</th></tr></thead><tbody>
           ${vias.map(a => `<tr><td class="mono">${esc(fullStamp(a.at))}</td><td>${esc(a.actor_name || 'System / Acumatica')}</td>
             <td><b>${esc(actionLabel(a.action))}</b>${a.shipment_nbr ? ` <span class="mono">${esc(a.shipment_nbr)}</span>` : ''}</td><td>${esc(a.note || '')}</td></tr>`).join('')}</tbody></table></div>`
           : '<div class="muted">No ShipVia changes recorded for this load or its shipments since auditing began.</div>'}</div>
@@ -452,15 +494,15 @@
     m.querySelectorAll('[data-cancel-ship]').forEach(b => b.onclick = async () => {
       const nbr = b.dataset.cancelShip, l = A.load.load, s = (A.load.shipments || []).find(x => x.shipment_nbr === nbr) || {};
       const who = `${nbr}${s.customer_name ? ' (' + s.customer_name + ')' : ''}${s.order_nbr ? ', SO ' + s.order_nbr : ''}`;
-      const why = prompt(`Cancel shipment ${who} on ${l.load_nbr}?\n\nThis DELETES the shipment in ${l.env === 'live' ? 'live Acumatica' : 'Acumatica TEST'} (Acumatica can't cancel one). It can't be undone, and the sales order goes back to unshipped.\nIf it was already picked, the warehouse is told what to take back.\n\nWhy is it being cancelled?`);
+      const why = await askText(`Cancel shipment ${who} on ${l.load_nbr}?\n\nThis DELETES the shipment in ${l.env === 'live' ? 'live Acumatica' : 'Acumatica TEST'} (Acumatica can't cancel one). It can't be undone, and the sales order goes back to unshipped.\nIf it was already picked, the warehouse is told what to take back.\n\nWhy is it being cancelled?`, '', { ok: 'Delete shipment', danger: true });
       if (why == null) return;
       if (why.trim().length < 3) { toast('Say why the shipment is being cancelled', true); return; }
       b.disabled = true;
       try {
         const r = await callAcu('cancel_shipment', { env: l.env, shipment_nbr: nbr, reason: why.trim() });
         if (!r || !r.ok) throw new Error((r && r.error) || "Couldn't cancel the shipment");
-        toast(`Shipment ${nbr} cancelled`);
-        if (r.touched) alert(`Shipment ${nbr} is deleted.\n\nSome of it was already picked or checked. Take these back off and return them to stock:\n\n${(r.lines || []).map(x => `${x.qty} x ${x.description || x.inventory_id}`).join('\n')}\n\nThe pickers, checker and Invoicing now see this on ${l.load_nbr} until a supervisor clears it.`);
+        if (r.touched) await tell(`Shipment ${nbr} is deleted.\n\nSome of it was already picked or checked. Take these back off and return them to stock:\n\n${(r.lines || []).map(x => `${x.qty} x ${x.description || x.inventory_id}`).join('\n')}\n\nThe pickers, checker and Invoicing now see this on ${l.load_nbr} until a supervisor clears it.`);
+        toast(`Shipment ${nbr} cancelled`);   // after the box: a toast would time out behind it
         await openLoad(l.id);
       } catch (e) { toast(errMsg(e), true); b.disabled = false; }
       draw();
@@ -477,7 +519,7 @@
       if (!ships.length) return;
       const env = l.env === 'live' ? 'live Acumatica' : 'Acumatica TEST';
       const list = ships.map(s => `  ${s.shipment_nbr}${s.customer_name ? ' ' + s.customer_name : ''}${s.order_nbr ? ', SO ' + s.order_nbr : ''}`).join('\n');
-      const why = prompt(`Cancel load ${l.load_nbr}?\n\nThis DELETES ${plural(ships.length, 'shipment')} in ${env} (Acumatica can't cancel one). It can't be undone, and the sales orders go back to unshipped:\n${list}\n\nAnything already picked is flagged so the warehouse takes it back.\n\nWhy is the load being cancelled?`);
+      const why = await askText(`Cancel load ${l.load_nbr}?\n\nThis DELETES ${plural(ships.length, 'shipment')} in ${env} (Acumatica can't cancel one). It can't be undone, and the sales orders go back to unshipped:\n${list}\n\nAnything already picked is flagged so the warehouse takes it back.\n\nWhy is the load being cancelled?`, '', { ok: 'Delete shipments', danger: true });
       if (why == null) return;
       if (why.trim().length < 3) { toast('Say why the load is being cancelled', true); return; }
       cl.disabled = true;
@@ -492,15 +534,16 @@
         } catch (e) { failed = `${s.shipment_nbr}: ${errMsg(e)}`; break; }
       }
       try { await openLoad(l.id); } catch (e) { /* the result below still tells the story */ }
+      if (back.length) await tell(`Some of ${l.load_nbr} was already picked or checked. Take these back off and return them to stock:\n\n${back.join('\n')}\n\nThe pickers, checker and Invoicing now see this on ${l.load_nbr} until a supervisor clears it.`);
+      // After the box: a toast would time out behind it and "Stopped at shipment" would never be seen.
       if (failed) toast(`Stopped at shipment ${failed}. ${done.length ? done.length + ' cancelled before that.' : ''}`, true);
       else toast(`${l.load_nbr} cancelled: ${plural(done.length, 'shipment')} deleted`);
-      if (back.length) alert(`Some of ${l.load_nbr} was already picked or checked. Take these back off and return them to stock:\n\n${back.join('\n')}\n\nThe pickers, checker and Invoicing now see this on ${l.load_nbr} until a supervisor clears it.`);
       draw();
     };
     const rel = m.querySelector('#release-load');
     if (rel) rel.onclick = async () => {
       const l = A.load.load;
-      const why = prompt(`Release ${l.load_nbr} without pick / check?\n\nUse this only when the goods already left and the invoices are already done. It leaves Picking, Checker and Invoicing and shows on Control Tower ready for a load sheet. Nothing is written to Acumatica.\n\nWhy is it being released?`);
+      const why = await askText(`Release ${l.load_nbr} without pick / check?\n\nUse this only when the goods already left and the invoices are already done. It leaves Picking, Checker and Invoicing and shows on Control Tower ready for a load sheet. Nothing is written to Acumatica.\n\nWhy is it being released?`);
       if (why == null) return;
       if (!why.trim()) { toast('Say why the load is being released', true); return; }
       try { await rpc('dispatch_release_unchecked', { p_load_id: l.id, p_reason: why.trim() }); toast(`${l.load_nbr} released`); await openLoad(l.id); }
@@ -553,17 +596,17 @@
           <div><small>Held by a job now</small>${q.leases.length ? q.leases.map(x => esc(x.target + ' · ' + (x.job || ''))).join(', ') : 'nothing'}</div>
         </div></div>
       <div class="card panel"><h3>Needs attention (${h.attention.length})</h3>
-        ${h.attention.length ? `<div class="wrap"><table class="ships"><thead><tr><th>Since</th><th>What</th><th>Where</th><th>Detail</th></tr></thead><tbody>
+        ${h.attention.length ? `<div class="wrap"><table class="adm"><thead><tr><th>Since</th><th>What</th><th>Where</th><th>Detail</th></tr></thead><tbody>
           ${h.attention.map(a => `<tr><td class="mono">${esc(fullStamp(a.at))}</td><td><span class="pill ${/failed/.test(a.kind) ? 'bad' : 'warn'}">${esc(a.kind.replace(/_/g, ' '))}</span></td>
             <td>${a.load_id ? `<a class="mono" href="#load=${a.load_id}">${esc(a.load_nbr)}</a>` : esc(a.load_nbr || a.shipment_nbr || '')}</td><td>${esc(a.note || '')}</td></tr>`).join('')}</tbody></table></div>`
           : '<div class="muted">Nothing stuck or failed.</div>'}</div>
       <div class="card panel"><h3>Recent failed calls <span class="muted">— last 6 hours, any function (HTTP result of cron's request)</span></h3>
         <div class="muted" style="margin-bottom:8px">Last hour: ${n.error ? esc(n.error) : `${n.ok || 0} ok, ${n.failed || 0} failed`}</div>
-        ${h.http_failures.length ? `<div class="wrap"><table class="ships"><thead><tr><th>When</th><th>Status</th><th>Response</th></tr></thead><tbody>
+        ${h.http_failures.length ? `<div class="wrap"><table class="adm"><thead><tr><th>When</th><th>Status</th><th>Response</th></tr></thead><tbody>
           ${h.http_failures.map(r => `<tr><td class="mono">${esc(fullStamp(r.at))}</td><td>${r.timed_out ? 'timed out' : esc(r.status || r.error || '')}</td><td><div class="code">${esc(r.error || r.body || '')}</div></td></tr>`).join('')}</tbody></table></div>`
           : '<div class="muted">No failures.</div>'}</div>
       <div class="card panel"><h3>Cron jobs</h3>
-        <div class="wrap"><table class="ships"><thead><tr><th>Job</th><th>Schedule (UTC)</th><th>Last run</th><th>Result</th></tr></thead><tbody>
+        <div class="wrap"><table class="adm"><thead><tr><th>Job</th><th>Schedule (UTC)</th><th>Last run</th><th>Result</th></tr></thead><tbody>
           ${h.jobs.map(j => `<tr><td class="mono">${esc(j.name)}${j.active ? '' : ' <span class="tag old">off</span>'}</td><td class="mono">${esc(j.schedule)}</td>
             <td>${esc(ago(j.last_start))}</td><td>${j.last_status ? `<span class="pill ${j.last_status === 'succeeded' ? 'ok' : 'bad'}">${esc(j.last_status)}</span>` : '—'}${j.last_status && j.last_status !== 'succeeded' ? `<div class="code">${esc(j.last_message || '')}</div>` : ''}</td></tr>`).join('')}
         </tbody></table></div>
@@ -603,7 +646,7 @@
     ]);
     A.bay = { s, scans };
   }
-  const bayUrl = () => new URL('driver/bay.html', location.href).href;
+  const bayUrl = () => new URL('driver/bay.html', document.baseURI).href;
   function bayQr() {
     try { const q = qrcode(0, 'M'); q.addData(bayUrl()); q.make(); return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); } catch (e) { return ''; }
   }
@@ -647,7 +690,7 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
           <button class="btn primary" id="bay-cal">Calibrate bay (stand in the bay)</button>
           <button class="btn" id="bay-test" ${s.lat == null ? 'disabled' : ''}>Test from here</button>
-          <label class="muted">Radius (m) <input id="bay-radius" type="number" min="20" max="5000" value="${s.radius_m}" style="width:80px"></label>
+          <label class="muted">Radius (m) <input class="txt" id="bay-radius" type="number" min="20" max="5000" value="${s.radius_m}" style="width:90px"></label>
           <button class="btn" id="bay-rad">Save radius</button>
           <button class="btn ${s.enabled ? '' : 'primary'}" id="bay-toggle" ${s.lat == null && !s.enabled ? 'disabled' : ''}>${s.enabled ? 'Switch off' : 'Switch on'}</button>
         </div>
@@ -656,12 +699,12 @@
       <div class="card panel"><h3>QR code for the bay wall</h3>
         <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
           <div style="width:180px;background:#fff;padding:4px">${bayQr()}</div>
-          <div class="muted" style="max-width:420px"><button class="btn primary" id="bay-print" style="margin-bottom:8px">Print poster (letter size)</button><br>Opens <span class="mono">${esc(bayUrl())}</span>. Print it and post it in the bay. The same code serves Arrival and Departure.
+          <div class="muted" style="max-width:420px"><button class="btn primary" id="bay-print" style="margin-bottom:8px">Print poster (letter size)</button><br>Opens <span class="mono" style="overflow-wrap:anywhere">${esc(bayUrl())}</span>. Print it and post it in the bay. The same code serves Arrival and Departure.
             Staff can mark a truck by hand (Arrived / Left) from the load in Load query if a phone or location fails.</div>
         </div>
       </div>
       <div class="card panel"><h3>Recent scans</h3>
-        ${scans.length ? `<table class="tbl"><thead><tr><th>When</th><th>Kind</th><th>Trucker</th><th>Driver</th><th>Distance</th><th>Result</th></tr></thead><tbody>${scans.map(x => `
+        ${scans.length ? `<table class="adm"><thead><tr><th>When</th><th>Kind</th><th>Trucker</th><th>Driver</th><th>Distance</th><th>Result</th></tr></thead><tbody>${scans.map(x => `
           <tr><td>${when(x.at)}</td><td>${x.kind === 'arrival' ? 'Arrival' : 'Departure'}${x.source === 'manual' ? ' <span class="tag">by hand</span>' : ''}</td>
           <td>${esc(x.ship_via || x.trucker_key || '—')}</td><td>${esc(x.driver_name || x.actor_name || '—')}</td>
           <td>${x.distance_m == null ? '—' : x.distance_m + ' m'}</td>
@@ -706,7 +749,7 @@
   // ------------------------------------------------------------------
   // Overview
   // ------------------------------------------------------------------
-  const STAGES = [['batching', 'Batching'], ['ready', 'With clerk'], ['waiting', 'Awaiting pick'], ['picking', 'Picking'], ['checking', 'Checking'], ['confirming', 'Confirming'], ['done', 'Done']];
+  const STAGES = [['batching', 'Batching'], ['ready', 'Needs trucker'], ['waiting', 'Awaiting pick'], ['picking', 'Picking'], ['checking', 'Checking'], ['confirming', 'Confirming'], ['done', 'Done']];
   const STAGE_PILL = { batching: 'info', ready: 'info', waiting: 'done', picking: 'warn', checking: 'warn', confirming: 'warn', done: 'ok' };
   const STUCK_MIN = { batching: 240, ready: 60, waiting: 180, picking: 180, checking: 90, confirming: 30 };   // same limits as admin_overview
   const EX_LABEL = { qty_zero: 'Counted 0', qty_lowered: 'Qty lowered', short_pick: 'Short pick', overfull: 'Over capacity', underfull: 'Under-filled',
@@ -763,7 +806,7 @@
       <td class="act">${l.status === 'draft' ? '' : `<button class="btn small" data-spot-start="${l.id}" title="Count this load in the bay">Spot check</button>`}</td></tr>`;
   }
   const peopleTable = (title, hint, head, rows) => `<div class="card panel"><h3>${title} <span class="muted">${hint}</span></h3>
-    ${rows.length ? `<div class="wrap"><table class="ships"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<div class="empty">Nothing yet.</div>'}</div>`;
+    ${rows.length ? `<div class="wrap"><table class="adm"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<div class="empty">Nothing yet.</div>'}</div>`;
 
   function overviewHtml() {
     const o = A.ov;
@@ -793,10 +836,10 @@
           + (none ? `<div class="warnbox info">${plural(none, 'load')} past batching ${none === 1 ? 'has' : 'have'} no pickup time yet.</div>` : '');
       })()}
       <h3>Loads <span class="muted">— ${L.length} on this list; amber = in a stage longer than usual</span></h3>
-      ${L.length ? `<div class="wrap"><table class="ships"><thead><tr><th>Load</th><th>Stage</th><th>Pickup</th><th>Truck fill</th><th>Drops</th><th>Picking</th><th class="hide-m">Pickers</th><th class="hide-m">Checker</th><th class="hide-m">Batcher</th><th>Flags</th><th></th></tr></thead>
+      ${L.length ? `<div class="wrap"><table class="adm"><thead><tr><th>Load</th><th>Stage</th><th>Pickup</th><th>Truck fill</th><th>Drops</th><th>Picking</th><th class="hide-m">Pickers</th><th class="hide-m">Checker</th><th class="hide-m">Batcher</th><th>Flags</th><th></th></tr></thead>
         <tbody>${(A.ovSort === 'pickup' ? L.slice().sort(pickupCmp) : L).map(boardRow).join('')}</tbody></table></div>` :'<div class="empty">No loads for this day.</div>'}</div>
       <div class="card panel"><h3>Exceptions <span class="muted">— what to look at first</span></h3>
-        ${o.exceptions.length ? `<div class="wrap"><table class="ships"><thead><tr><th>What</th><th>Load</th><th>Detail</th><th>When</th></tr></thead><tbody>
+        ${o.exceptions.length ? `<div class="wrap"><table class="adm"><thead><tr><th>What</th><th>Load</th><th>Detail</th><th>When</th></tr></thead><tbody>
           ${o.exceptions.map(e => `<tr class="sev-${e.sev}"><td><b>${esc(EX_LABEL[e.kind] || e.kind)}</b></td>
             <td><a class="mono" href="#load=${e.load_id}">${esc(e.load_nbr || '')}</a></td><td>${esc(e.detail || '')}</td><td class="mono">${e.at ? esc(fullStamp(e.at)) : ''}</td></tr>`).join('')}</tbody></table></div>`
         : '<div class="empty">Nothing flagged.</div>'}</div>
@@ -852,7 +895,7 @@
           <span style="margin-left:auto;display:flex;gap:6px"><button class="btn small primary" data-start="${h.id}" data-kind="bay">Count in bay</button><button class="btn small" data-start="${h.id}" data-kind="desk">Desk review</button></span></div>`).join('')}</div>` : '<div class="empty">No load matches.</div>') : ''}
     </div>
     <div class="card panel"><h3>Recent spot checks <span class="muted">— last 30 days · batchers only ever see "a check is in progress", never who</span></h3>
-      ${list.length ? `<div class="wrap"><table class="ships"><thead><tr><th>Load</th><th>Type</th><th>Result</th><th>Differences</th><th>Picked by</th><th>Checked by</th><th>By</th><th>When</th></tr></thead><tbody>
+      ${list.length ? `<div class="wrap"><table class="adm"><thead><tr><th>Load</th><th>Type</th><th>Result</th><th>Differences</th><th>Picked by</th><th>Checked by</th><th>By</th><th>When</th></tr></thead><tbody>
         ${list.map(s => `<tr><td><a class="mono" href="#spot=${s.id}"><b>${esc(s.load_nbr)}</b></a></td><td>${s.kind === 'bay' ? 'Bay count' : 'Desk review'}</td><td>${outcomePill(s)}</td>
           <td>${s.status === 'cancelled' ? '' : `${s.differ} of ${s.lines}${s.uncounted ? ` · ${s.uncounted} not counted` : ''}`}</td>
           <td>${esc((s.pickers || []).join(', ')) || '—'}</td><td>${esc(s.checker || '—')}</td><td>${esc(s.by || '')}</td><td class="mono">${esc(fullStamp(s.started_at))}</td></tr>`).join('')}</tbody></table></div>`
@@ -893,7 +936,7 @@
         ${c.note ? `<div class="warnbox">${esc(c.note)}</div>` : ''}
       </div>
       <div class="card panel"><h3>Trail <span class="muted">— required → picked → checked → what is really there</span> <span id="sp-sum" style="float:right;font-weight:500">${spotSummary()}</span></h3>
-        <div class="wrap"><table class="ships"><thead><tr><th>Item</th><th>On shipments</th><th>Picked</th><th>Checked</th><th>Expected</th><th>Counted</th><th>Diff</th><th>Note</th></tr></thead>
+        <div class="wrap"><table class="adm"><thead><tr><th>Item</th><th>On shipments</th><th>Picked</th><th>Checked</th><th>Expected</th><th>Counted</th><th>Diff</th><th>Note</th></tr></thead>
           <tbody id="sp-rows">${s.lines.map(spotRow).join('')}</tbody></table></div>
         ${open ? `<div class="ctl" style="margin-top:14px">
             <label class="field">Item not on the list<input class="txt" id="x-inv" placeholder="Inventory ID"></label>
@@ -954,7 +997,7 @@
         try { r = await rpc('admin_spot_finish', { p_id: id, p_outcome: outcome, p_note: note }); }
         catch (e) {
           if (!/not counted yet/.test(errMsg(e))) throw e;
-          if (!confirm(errMsg(e) + '.\nFinish anyway?')) return;
+          if (!await askConfirm(errMsg(e) + '.\nFinish anyway?')) return;
           const bad = s.lines.some(x => x.counted != null && diffOf(x) !== 0);
           r = await rpc('admin_spot_finish', { p_id: id, p_outcome: bad ? 'fail' : 'pass', p_note: note });
         }
@@ -965,7 +1008,7 @@
     const p = m.querySelector('#sp-pass'); if (p) p.onclick = () => finish('pass');
     const x = m.querySelector('#sp-fail'); if (x) x.onclick = () => finish('fail');
     const cn = m.querySelector('#sp-cancel');
-    if (cn) cn.onclick = async () => { if (!confirm('Cancel this spot check? Nothing is recorded against the load.')) return; try { await rpc('admin_spot_cancel', { p_id: id }); location.hash = 'spot'; } catch (e) { toast(errMsg(e), true); } };
+    if (cn) cn.onclick = async () => { if (!await askConfirm('Cancel this spot check? Nothing is recorded against the load.', { ok: 'Cancel the check', cancel: 'Keep it', danger: true })) return; try { await rpc('admin_spot_cancel', { p_id: id }); location.hash = 'spot'; } catch (e) { toast(errMsg(e), true); } };
   }
 
   // ------------------------------------------------------------------

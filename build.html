@@ -3,10 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta name="theme-color" content="#0f2044">
 <meta name="robots" content="noindex, nofollow">
 <link rel="manifest" href="manifest.webmanifest">
-<title>Build progress — Logistics Management System</title>
+<title>Build Progress — Logistics Management System</title>
 <!--
   Warehouse build progress (Kingston racking and staging project). For the project manager (role
   'projects') and admins. Three tabs:
@@ -21,7 +23,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="common.css">
 <style>
-  .bwrap { max-width:960px; margin:0 auto; }
+  .bwrap { }
   .bwrap.wide { max-width:none; }
   .btabs { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:14px; }
   .btabs .grow { flex:1; }
@@ -389,8 +391,8 @@
         await call('build_add_check', { p_item_id: Number(id), p_label: t.value }, 'Step added'); break;
       }
       case 'rmchk': { const c = X.items.flatMap(i => i.checks).find(c => c.id === Number(id));
-        if (c && confirm(`Remove "${c.label}"?`)) await call('build_remove_check', { p_check_id: Number(id) }); break; }
-      case 'archive': if (item && confirm(`Archive "${item.name}"? It leaves the list but can be restored.`)) await call('build_archive_item', { p_id: Number(id), p_archived: true }, 'Archived'); break;
+        if (c && await askConfirm(`Remove "${c.label}"?`, { ok: 'Remove', danger: true })) await call('build_remove_check', { p_check_id: Number(id) }); break; }
+      case 'archive': if (item && await askConfirm(`Archive "${item.name}"? It leaves the list but can be restored.`)) await call('build_archive_item', { p_id: Number(id), p_archived: true }, 'Archived'); break;
       case 'restore': await call('build_archive_item', { p_id: Number(id), p_archived: false }, 'Restored'); break;
       case 'note': if (item) {
         const d = openDialog(`<h2>Add a note: ${esc(item.name)}</h2><label class="f" for="f_note">Note</label><textarea id="f_note" maxlength="500" data-mention placeholder="e.g. @Marcus Brown delayed by rain, back on Monday. Type @ to tag someone."></textarea>
@@ -461,7 +463,7 @@
   (async function boot() {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) {
-      gate(`<h2>Build progress</h2><p>Sign in with your DFL Microsoft account.</p>
+      gate(`<h2>Build Progress</h2><p>Sign in with your DFL Microsoft account.</p>
         <button class="btn primary ms" id="signin">${MS_LOGO}Sign in with Microsoft</button>`);
       document.getElementById('signin').onclick = signIn;
       return;
@@ -476,7 +478,7 @@
     }
     const h0 = (location.hash || '').slice(1); if (TABS.some(([k]) => k === h0)) X.tab = h0;
     const nav = [['build-dashboard.html', 'Dashboard'], ...TABS.map(([k, l]) => ['#' + k, l])];
-    drawChrome({ title: 'Ashenheim Project', crumb: false, nav, name: me.name || session.user.email, roles: me.roles });
+    drawChrome({ title: 'Ashenheim Project', crumb: false, nav, name: me.name || session.user.email, roles: me.roles, page: 'build', side: false });
     { const h1 = document.querySelector('.lms-title h1'); if (h1) h1.insertAdjacentHTML('beforeend', '<span class="fit">Warehouse fit-out</span>'); }
     const h = (location.hash || '').slice(1); if (TABS.some(([k]) => k === h)) X.tab = h;
     render();

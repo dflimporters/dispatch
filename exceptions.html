@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta name="theme-color" content="#0f2044">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="robots" content="noindex, nofollow">
@@ -46,7 +48,20 @@
   .kpis.two { grid-template-columns:repeat(2, minmax(0, 220px)); }
   .none { padding:12px 14px; border-radius:10px; background:var(--warn-bg); color:var(--warn-text); font-size:13.5px; }
   .qhead { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
-  @media (max-width:700px) { .searchrow { flex-direction:column; } .searchrow .btn { padding:11px; } }
+  @media (min-width:641px) { table.rl td.inv .muted { white-space:nowrap; } }
+  @media (max-width:700px) { .searchrow { flex-direction:column; } .searchrow .searchbox { flex:none; width:100%; } .searchrow .btn { padding:11px; } }
+  @media (max-width:640px) {
+    .panel { padding:14px 12px; }
+    .reasonrow .btn { flex:1 1 100%; }
+    table.rl.stack tr { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+    /* Load results: tick box down the left. */
+    table.rl.stack tr:has(> td.cb) { grid-template-columns:28px minmax(0,1fr) minmax(0,1fr); }
+    table.rl.stack tr > td.cb { display:block; grid-column:1; grid-row:1 / span 3; }
+    /* Queue: the reason gets the full width. */
+    table.rl.stack tr[data-id] > td:nth-child(3) { grid-column:1 / -1; }
+  }
+  :root[data-theme=dark] table.rl th { background:var(--surface); }
+  :root[data-theme=dark] table.rl td { border-color:var(--border); }
 </style>
 </head>
 <body>
@@ -164,7 +179,7 @@
       RS.tick = new Set(t.checked ? refs : []); render();
     }
   });
-  document.getElementById('app').addEventListener('click', e => {
+  document.getElementById('app').addEventListener('click', async e => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const a = b.dataset.act;
     if (a === 'find') { find(); return; }
@@ -179,11 +194,11 @@
       });
     } else if (a === 'delivered') {
       const r = RS.rows.find(x => x.id === Number(b.closest('tr').dataset.id));
-      if (!confirm(`Mark invoice ${r.invoice_ref} delivered? It leaves the queue and stays on ${r.load.load_nbr}. This can't be undone.`)) return;
+      if (!await askConfirm(`Mark invoice ${r.invoice_ref} delivered? It leaves the queue and stays on ${r.load.load_nbr}. This can't be undone.`, { ok: 'Mark delivered' })) return;
       run(async () => { const { error } = await sb.rpc('dispatch_resend_delivered', { p_id: r.id }); if (error) throw error; });
     } else if (a === 'cancel') {
       const id = Number(b.closest('tr').dataset.id);
-      if (!confirm('Take this invoice off the resend queue?')) return;
+      if (!await askConfirm('Take this invoice off the resend queue?', { ok: 'Take off', danger: true })) return;
       run(async () => { const { error } = await sb.rpc('dispatch_resend_cancel', { p_id: id }); if (error) throw error; });
     }
   });

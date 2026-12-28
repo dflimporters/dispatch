@@ -180,7 +180,7 @@ function paintTop() {
   s.textContent = n ? `${n} not sent yet` : (S.offline ? 'No signal' : 'All sent');
   s.className = 'pill' + (n || S.offline ? ' warn' : '');
   w.textContent = S.people.join(', ') || "Who's counting?";
-  $('title').textContent = (S.event ? (S.event.kind === 'rehearsal' ? 'REHEARSAL · ' : '') + S.event.name : 'Stock count');
+  $('title').textContent = (S.event ? (S.event.kind === 'rehearsal' ? 'REHEARSAL · ' : '') + S.event.name : 'Stock Count');
 }
 
 function sheet(html) { const el = $('sheet'); el.innerHTML = `<div class="in">${html}</div>`; el.hidden = false; el.scrollTop = 0; return el; }
@@ -536,7 +536,7 @@ function teamSheet(prompt) {
 const ISSUES = ['Bay missing or mislabelled', "Can't reach stock", 'Send a supervisor', 'Other'];
 function issueSheet() {
   const b = S.screen === 'bay' ? curBay() : null;
-  const el = sheet(`${head('Report an issue')}<p class="lead">${b ? 'About bay ' + esc(b.name) + '. ' : ''}For an item you cannot find on the list, use "Can't find this item" inside the bay.</p>
+  const el = sheet(`${head('Issue Reporting')}<p class="lead">${b ? 'About bay ' + esc(b.name) + '. ' : ''}For an item you cannot find on the list, use "Can't find this item" inside the bay.</p>
     ${ISSUES.map(k => `<button class="btn wide pick" data-kind="${esc(k)}">${esc(k)}</button>`).join('')}
     <label for="in">Details</label><textarea id="in" rows="3" maxlength="300"></textarea><button class="btn primary wide" data-send>Send to the desk</button>`);
   let kind = null;

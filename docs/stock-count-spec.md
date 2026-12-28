@@ -323,5 +323,5 @@ paper** with the printed sheets and the Paper entry tab. Print blank sheets for 
 - The desk approves every exception: joining a bay another team is counting, and counting a bay a team member has
   counted before. Supervisor teams need no approval and get a link to the desk (which still needs Microsoft sign-in).
 - Desk tabs: **Approvals** (someone is waiting), **Teams**, and **Issues** split into *Products*, *Counts* and *Not found yet*.
-- **Report issue** on the tablet: bay missing or mislabelled, can't reach stock, send a supervisor, other. Queued offline.
+- **Issue Reporting** on the tablet: bay missing or mislabelled, can't reach stock, send a supervisor, other. Queued offline.
 - "Wrong item" was removed: tap **Not here**, then add the item that is there.

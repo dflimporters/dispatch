@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta name="theme-color" content="#0f2044">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="robots" content="noindex, nofollow">
@@ -45,6 +47,32 @@
     body { background:#fff; }
     #chrome, #app, .toast { display:none !important; }
     #sheetwrap { display:block !important; }
+  }
+
+  /* Phones and tablets */
+  #invq, #rreason { font:inherit; font-size:14px; min-width:0 !important; flex:0 1 320px; padding:8px 10px; border:1px solid var(--border2); border-radius:8px; background:var(--surface); color:var(--text); }
+  .dctl label { display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; min-width:0; max-width:100%; }
+  .dctl select { min-width:0; max-width:100%; }
+  .lcard .lhead .pill { white-space:normal; }
+  .lcard .lstats > span { min-width:0; overflow-wrap:anywhere; }
+  a.btn { display:inline-flex; align-items:center; justify-content:center; text-decoration:none; }
+  .dayblk > summary { padding:10px 2px !important; }
+  table.sheettbl { border-collapse:collapse; font-size:13.5px; margin-top:8px; }
+  table.sheettbl th { text-align:left; font-size:11px; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:.3px; padding:6px; border-bottom:1px solid var(--border); }
+  table.sheettbl td { padding:8px 6px; border-top:1px solid var(--border); vertical-align:top; overflow-wrap:anywhere; }
+  table.sheettbl td:first-child, table.sheettbl th:first-child { width:36px; }
+  table.sheettbl:not(.stack) td.mono:nth-child(3) { white-space:nowrap; }
+  #finder table.sheettbl:not(.stack) :is(td.mono, td:nth-child(5)) { white-space:nowrap; }
+  @media (pointer:coarse) { #invq, #rreason { font-size:16px; min-height:44px; } .dctl label { min-height:40px; } }
+  @media (max-width:640px) {
+    #invq, #rreason, .dctl select { flex:1 1 100%; width:100%; }
+    #finder .dctl .btn, .dctl .btn.primary { flex:1 1 100%; }
+    /* trucker and pickup time first, then the buttons two to a row */
+    .lcard { display:flex; flex-direction:column; }
+    .lcard .lhead { display:contents; }
+    .lcard .lactions { order:2; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:4px !important; }
+    .lcard .lactions .btn { white-space:normal; padding-left:8px; padding-right:8px; }
+    .lcard .lactions .btn.primary, .lcard .lactions .btn:only-child { grid-column:1 / -1; }
   }
 </style>
 </head>
@@ -203,18 +231,18 @@
   async function doReassign() {
     const l = R.load, why = R.reason.trim();
     if (R.part) {
-      if (!confirm(`Move ${plural(R.sel.size, 'shipment')} from ${l.load_nbr} to ${R.via}?`)) return;
+      if (!await askConfirm(`Move ${plural(R.sel.size, 'shipment')} from ${l.load_nbr} to ${R.via}?`)) return;
       const { data, error } = await sb.rpc('lm_reassign_shipments', { p_shipments: [...R.sel], p_ship_via: R.via, p_reason: why, p_target_load: R.target ? Number(R.target) : null, p_invoices: [...R.isel] });
       if (error) throw error;
       toast(`${plural(R.sel.size, 'shipment')} now on ${data.target_load_nbr}${data.created ? ' (new load)' : ''}. Reprint both sheets.`);
     } else if (R.target) {
       const tl = L.loads.find(x => String(x.id) === R.target);
-      if (!confirm(`Add all of ${l.load_nbr} onto ${tl ? tl.load_nbr : 'that load'} (${R.via})?`)) return;
+      if (!await askConfirm(`Add all of ${l.load_nbr} onto ${tl ? tl.load_nbr : 'that load'} (${R.via})?`)) return;
       const { data, error } = await sb.rpc('lm_reassign_shipments', { p_shipments: R.rows.map(s => s.shipment_nbr), p_ship_via: R.via, p_reason: why, p_target_load: Number(R.target), p_invoices: null, p_whole: true });
       if (error) throw error;
       toast(`${l.load_nbr} is now on ${data.target_load_nbr}. Reprint that sheet.`);
     } else {
-      if (!confirm(`Give all of ${l.load_nbr} to ${R.via}?`)) return;
+      if (!await askConfirm(`Give all of ${l.load_nbr} to ${R.via}?`)) return;
       const { error } = await sb.rpc('lm_reassign_load', { p_load_id: l.id, p_ship_via: R.via, p_reason: why });
       if (error) throw error;
       toast(`${l.load_nbr} is now ${R.via}. Reprint the sheet.`);
@@ -283,7 +311,7 @@
   async function buildRun() {
     const n = F.sel.size;
     if (!F.res || !n) return;
-    if (!confirm(`Create a load for ${n} shipment${n === 1 ? '' : 's'} on ${F.res.ship_via} and print its sheet?`)) return;
+    if (!await askConfirm(`Create a load for ${n} shipment${n === 1 ? '' : 's'} on ${F.res.ship_via} and print its sheet?`)) return;
     const { data, error } = await sb.rpc('lm_build_invoice_load', { p_ship_via: F.res.ship_via, p_shipments: [...F.sel] });
     if (error) throw error;
     F.q = ''; F.res = null; F.sel = new Set();
@@ -396,7 +424,7 @@
   async function copyLink(id) {
     const { link } = await driverLink(id);
     try { await navigator.clipboard.writeText(link); toast('Driver link copied'); }
-    catch (e) { window.prompt('Copy this link', link); }
+    catch (e) { await askText('Copy this link', link); }
   }
   async function shareLink(id) {
     const { link, data } = await driverLink(id);
@@ -448,7 +476,6 @@
     if (e.target.id === 'day' && e.target.value) { L.date = e.target.value; refresh(); }
     if (e.target.id === 'rvia') { R.via = e.target.value; R.target = ''; render(); }
     if (e.target.id === 'rtarget') { R.target = e.target.value; render(); }
-    if (e.target.id === 'rreason') { R.reason = e.target.value; render(); }
     if (e.target.name === 'rmode') { R.part = e.target.value === 'part'; render(); }
     if (e.target.dataset && e.target.dataset.rsel) {
       const sh = R.rows.find(x => x.shipment_nbr === e.target.dataset.rsel);
@@ -482,7 +509,7 @@
   }
 
   startPage({
-    page: 'loadsheet', role: ['supervisor', 'manager', 'invoicer', 'checker'], title: 'Load sheets',
+    page: 'loadsheet', role: ['supervisor', 'manager', 'invoicer', 'checker'], title: 'Load Sheets',
     onEnvChange: () => { L.autoPrint = null; refresh(); },
     onReady: async () => {
       mountSearch({ onPick: r => showLoad(r.load_id, r.load_date) });
@@ -497,6 +524,7 @@
         act(() => printSheet(id));
       }
       setInterval(() => {                           // don't redraw under someone who is searching or ticking
+        if (asking()) return;
         const typing = document.activeElement && document.activeElement.id === 'invq';
         if (!L.busy && !F.res && !R.load && !typing && document.visibilityState === 'visible') refresh();
       }, 30 * 1000);

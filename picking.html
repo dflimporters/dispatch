@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta name="theme-color" content="#0f2044">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="robots" content="noindex, nofollow">
@@ -66,7 +68,42 @@
   .item .acts .btn[data-all] { flex:0 0 auto; font-size:16px; }
   .item .acts input { min-height:46px; width:84px; }
   @media (max-width:1100px) { .item { grid-template-columns:minmax(0,1fr) 70px; } .item .acts { grid-column:1 / -1; } }
-  @media (max-width:640px) { .kpis { display:none; } }
+  .item .acts .st:empty { display:none; }
+  .ghead { flex-wrap:nowrap; }
+  .ghead .gr { margin-left:auto; flex:none; }
+  .ghead .lnbr { color:#fff; }
+  .due:empty { display:none; }
+  .ghead .btn.primary { background:#fff; border-color:#fff; color:#0f2044; }
+  .ghead .btn:disabled, :root[data-theme=dark] .ghead .btn:disabled { opacity:1; background:transparent; border-color:rgba(255,255,255,.35); color:rgba(255,255,255,.65); }
+  @media (min-width:641px) and (max-width:1279px) { .kpi { padding:9px 14px; } .kpi .s { display:none; } .kpi .v { font-size:19px; } }
+  /* Area buttons never scroll sideways: tablets share the width and wrap if they must; phones get two rows of small ones. */
+  @media (max-width:1279px) {
+    .areas button { flex:1 1 auto; font-size:15px; padding:8px 6px; min-height:46px; white-space:nowrap; }
+  }
+  @media (max-width:640px) {
+    .areas { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px; }
+    .areas button { font-size:13px; padding:4px 2px; min-height:40px; border-radius:8px; }
+    .areas button:last-child { grid-column:span 2; }
+  }
+  @media (max-width:640px) {
+    .kpis { display:none; }
+    .controls #datePick { flex:1; }
+    .controls .searchbox { flex:1 1 200px; }
+    .pkmain .fbar { flex-wrap:wrap; }
+    .item .acts { flex-wrap:wrap; }
+    .item .acts .btn[data-all] { flex:1 1 100%; }
+    .item .acts input { flex:1; width:auto; min-width:80px; }
+    .item .acts .got { margin-left:0; flex-basis:100%; }
+    .item .acts .got:empty { display:none; }
+    /* The header stays on screen while scrolling, so keep it short: the run, trucker and pickup time are on the load button above. */
+    .ghead { flex-wrap:nowrap; padding:6px 8px 6px 10px; }
+    .ghead .gl { min-width:0; gap:2px 8px; }
+    .ghead .gl .lnbr { font-size:12.5px; }
+    .ghead .due, .ghead .target, .ghead .tag.am, .ghead .tag.pm { display:none; }
+  }
+  :root[data-theme=dark] .areas button { background:var(--surface); }
+  :root[data-theme=dark] .areas button.on { background:#2f5fc4; border-color:#2f5fc4; color:#fff; }
+  :root[data-theme=dark] .ghead { background:#1a3260; }
 </style>
 </head>
 <body>
@@ -154,14 +191,15 @@
       ${mine.length ? `<div class="pk">${rail(mine, cur)}<div class="pkmain">${cur ? goneBanner((P.gone || []).filter(g => g.load_id === cur.id)) : ''}${cur ? pickupNudge(cur, curLines.filter(x => x.picked_qty == null).length, 'pick') : ''}${fbar}${groups.length ? groups.map(groupHTML).join('') : `<div class="card"><div class="empty">${noneMsg}</div></div>`}</div></div>` : empty}`);
   }
 
-  // Left rail: one button per load, with a dot for how far along its picking is (in the area chosen above).
+  // One row per load, with a dot for how far along its picking is (in the area chosen above) and its shipping zone.
   function rail(mine, cur) {
-    const btn = (key, on, inner) => `<button class="rl ${on ? 'on' : ''}" data-open="${key}">${inner}</button>`;
-    return `<nav class="rail" aria-label="Loads">${mine.map((l, i) => {
+    const inner = l => {
       const lines = (P.lists.get(l.id) || []).filter(inArea), got = lines.filter(x => x.picked_qty != null).length;
       const st = lines.length && got === lines.length ? 'ok' : got ? 'part' : '';
-      return pickupHeading(i ? mine[i - 1] : null, l) + btn(l.id, cur && cur.id === l.id, `<span class="dot ${st}"></span><span class="rb"><span class="lnbr">${esc(l.load_nbr)}</span>${loadKindTags(l)}<span class="sub">${esc(l.ship_via || '')} · ${got}/${lines.length}</span><span class="pkt">${pickupTag(l, st === 'ok')}</span></span>`);
-    }).join('')}</nav>`;
+      return `<span class="dot ${st}"></span><span class="rb"><span class="lnbr">${esc(l.load_nbr)}</span>${loadKindTags(l)}${zoneLine(l)}<span class="sub">${esc(l.ship_via || '')} · ${got}/${lines.length}</span><span class="pkt">${pickupTag(l, st === 'ok')}</span></span>`;
+    };
+    return loadListHtml(inner(cur), mine.map((l, i) =>
+      pickupHeading(i ? mine[i - 1] : null, l) + `<button class="rl ${cur.id === l.id ? 'on' : ''}" data-open="${l.id}">${inner(l)}</button>`).join(''), mine.length);
   }
 
   // One load's lines in one area, under a header that carries that area's Done / Staged buttons.
@@ -177,7 +215,7 @@
         + `<button class="btn small" data-reopen ${ids} ${locked ? 'disabled' : ''}>Reopen</button>`
       : `<button class="btn primary small" data-areadone ${ids} ${locked || every.some(x => x.picked_qty == null) ? 'disabled' : ''}>${areaName(a)} done</button>`;
     return `<section class="grp" data-item="g:${l.id}:${a}">
-      <div class="ghead"><div class="gl"><b>${areaName(a)}</b><span class="lnbr">${esc(l.load_nbr)}</span>${shipsTag(l)}${loadKindTags(l)}${waveTag(l.wave)}${loadOriginTags(l)}<span class="target">${esc(l.ship_via || '')}</span>${pickupTag(l, !!dn)}${truckerChgPill(l)}${l.check_status ? '<span class="pill info">Being checked</span>' : ''}${dn ? '<span class="pill ok">picked</span>' : ''}${stg ? '<span class="pill ok">staged</span>' : ''}</div><div class="gr">${btns}</div></div>
+      <div class="ghead"><div class="gl"><b>${areaName(a)}</b><span class="lnbr">${esc(l.load_nbr)}</span>${shipsTag(l)}${loadKindTags(l)}${waveTag(l.wave)}${loadOriginTags(l)}<span class="target">${esc(l.ship_via || '')}</span><span class="due">${pickupTag(l, !!dn)}</span>${truckerChgPill(l)}${l.check_status ? '<span class="pill info">Being checked</span>' : ''}${dn ? '<span class="pill ok">picked</span>' : ''}${stg ? '<span class="pill ok">staged</span>' : ''}</div><div class="gr">${btns}</div></div>
       ${lines.slice().sort(itemSorter()).map(x => itemRow(l, x, locked)).join('')}
     </section>`;
   }
@@ -326,7 +364,7 @@
     if (pfl) { P.filter = pfl.dataset.pfilter; render(); return; }
     const op = t.closest('[data-open]');
     if (t.closest('#sortBtn')) { toggleSort(); render(); return; }
-    if (op) { P.sel = Number(op.dataset.open); P.filter = 'all'; P.iq = ''; render(); const pm = document.querySelector('.pkmain'); if (pm) pm.scrollIntoView({ block: 'start' }); return; }
+    if (op) { P.sel = Number(op.dataset.open); P.filter = 'all'; P.iq = ''; render(); const pm = document.querySelector('.pk'); if (pm) pm.scrollIntoView({ block: 'start' }); return; }
     const ab = t.closest('[data-areadone],[data-stage],[data-unstage],[data-reopen]');
     if (ab) {
       const lid = Number(ab.dataset.load), ar2 = Number(ab.dataset.areaNo);

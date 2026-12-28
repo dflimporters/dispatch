@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta name="theme-color" content="#0f2044">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="robots" content="noindex, nofollow">
@@ -62,6 +64,17 @@
     #chrome, #app, .toast { display:none !important; }
     #sheetwrap { display:block !important; }
   }
+
+  /* Phones and tablets */
+  .lstats > span, .cust h3, .cust .why { min-width:0; overflow-wrap:anywhere; }
+  .lhead .pill { white-space:normal; }
+  table.rl td { overflow-wrap:anywhere; }
+  :root[data-theme=dark] table.rl td { border-color:var(--border); }
+  :root[data-theme=dark] .cause.customer { background:#232a55; color:#b9c2ff; }
+  table.rl.stack tr:not(.stack-head) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  table.rl.stack td:nth-child(2) { grid-row:1; grid-column:1 / -1; }
+  table.rl.stack td.r { font-size:14px; }
+  @media (max-width:640px) { .lhead .btn { flex:1 1 100%; } .lhead > .lactions { flex:1 1 100%; } }
 </style>
 </head>
 <body>

@@ -8,6 +8,7 @@ body { background:var(--bg); color:var(--text); font:17px/1.35 system-ui, -apple
 .top b { flex:1; font-size:15px; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .pill { font:inherit; font-size:13px; font-weight:600; border:1px solid rgba(255,255,255,.35); background:rgba(255,255,255,.12); color:#fff; border-radius:999px; padding:6px 11px; max-width:38vw; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .pill.warn { background:var(--gold); color:#111; border-color:var(--gold); }
+@media (max-width:700px) { .top { flex-wrap:wrap; justify-content:flex-end; } .top b { flex-basis:60%; } }
 main { max-width:760px; margin:0 auto; padding:12px; }
 h1 { font-size:22px; color:var(--navy); margin:4px 0 10px; }
 h2 { font-size:13px; text-transform:uppercase; letter-spacing:.8px; color:var(--muted); margin:18px 0 8px; }

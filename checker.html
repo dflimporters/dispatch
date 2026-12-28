@@ -3,10 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta name="theme-color" content="#0f2044">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="robots" content="noindex, nofollow">
-<title>Checker — Logistics Management System</title>
+<title>Checking — Logistics Management System</title>
 <!--
   Checker: a count sheet laid out like the picking sheet (items grouped by area, no
   customers). For each SKU on the load the checker types what is actually there and ticks
@@ -74,6 +76,19 @@
   #subSheet .sbtns { display:flex; gap:10px; flex-wrap:wrap; margin-top:auto; }
   #subSheet .sbtns .btn { min-height:52px; font-size:16px; flex:1 1 120px; }
   @media (max-width:600px) { #subSheet { top:auto; width:100vw; max-height:85vh; border-radius:16px 16px 0 0; transform:translateY(100%); box-shadow:0 -8px 30px rgba(15,32,68,.25); } }
+  @media (max-width:640px) {
+    .kpis { display:none; }
+    .controls #datePick { flex:1; }
+    .controls .searchbox { flex:1 1 200px; }
+    .fbar { flex-wrap:wrap; }
+    .item .acts { gap:8px; }
+    .item .acts input[type=number] { width:108px; padding:9px 8px; }
+    .item .acts .btn.none { margin-left:0; }
+    .sumbar { flex-wrap:nowrap; gap:8px; padding:8px 10px; font-size:13px; }
+    .sumbar .spacer { display:none; }
+    .sumbar > span:first-child { flex:1; }
+    .sumbar .btn { font-size:14px; padding:8px 12px; min-height:44px; }
+  }
 </style>
 </head>
 <body>
@@ -227,14 +242,15 @@
       ${vis.length ? `<div class="pk">${rail(todo, done, cur)}<div class="pkmain">${loadView(cur)}</div></div>` : `<div class="card">${K.loads.length ? emptyState(`Nothing matches “${esc(K.q)}”`, 'Check the spelling, or clear the search.', { label: 'Clear search', id: 'clear-q' }) : emptyState(`No loads to check from ${K.date === jmDate(0) ? 'today' : esc(niceDate(K.date))}`, 'A load shows here once its trucker is locked in and picking has started.', { label: K.date === jmDate(0) ? 'Check yesterday' : 'Check today', id: 'other-day' })}</div>`}`);
   }
 
-  // Left rail: loads still to check, then the ones already handed to Invoicing.
+  // The load list: loads still to check, then the ones already handed to Invoicing.
   function rail(todo, done, cur) {
-    const btn = l => {
+    const inner = l => {
       const s = checkState(l);
       const st = l.checker_done_at || (s.total && s.ticked === s.total) ? 'ok' : s.ticked ? 'part' : '';
-      return `<button class="rl ${cur && cur.id === l.id ? 'on' : ''}" data-open="${l.id}"><span class="dot ${st}"></span><span class="rb"><span class="lnbr" data-aud="${l.id}">${esc(l.load_nbr)}</span>${AuditTag.html(l.id)}${loadKindTags(l)}<span class="sub">${esc(l.ship_via || '')} · ${resendOnly(l) ? 'resends only' : l.checker_done_at ? 'checked' : `${s.ticked}/${s.total}`}${resendsOf(l).length ? ` <span class="rstag">${resendsOf(l).length} resend${resendsOf(l).length === 1 ? '' : 's'}</span>` : ''}${(K.gone || []).some(g => g.load_id === l.id) ? ' · <b style="color:var(--bad-text)">shipment deleted</b>' : ''}${s.short ? ` · <b style="color:var(--warn-text)">${s.short} short</b>` : ''}${s.subs ? ` · <b style="color:var(--warn-text)">${s.subs} sub</b>` : ''}</span><span class="pkt">${pickupTag(l, !!l.checker_done_at)}</span></span></button>`;
+      return `<span class="dot ${st}"></span><span class="rb"><span class="lnbr" data-aud="${l.id}">${esc(l.load_nbr)}</span>${AuditTag.html(l.id)}${loadKindTags(l)}${zoneLine(l)}<span class="sub">${esc(l.ship_via || '')} · ${resendOnly(l) ? 'resends only' : l.checker_done_at ? 'checked' : `${s.ticked}/${s.total}`}${resendsOf(l).length ? ` <span class="rstag">${resendsOf(l).length} resend${resendsOf(l).length === 1 ? '' : 's'}</span>` : ''}${(K.gone || []).some(g => g.load_id === l.id) ? ' · <b style="color:var(--bad-text)">shipment deleted</b>' : ''}${s.short ? ` · <b style="color:var(--warn-text)">${s.short} short</b>` : ''}${s.subs ? ` · <b style="color:var(--warn-text)">${s.subs} sub</b>` : ''}</span><span class="pkt">${pickupTag(l, !!l.checker_done_at)}</span></span>`;
     };
-    return `<nav class="rail" aria-label="Loads">${todo.map((l, i) => pickupHeading(i ? todo[i - 1] : null, l) + btn(l)).join('')}${done.length ? `<div class="rh">Checked</div>${done.map(btn).join('')}` : ''}</nav>`;
+    const btn = l => `<button class="rl ${cur && cur.id === l.id ? 'on' : ''}" data-open="${l.id}">${inner(l)}</button>`;
+    return loadListHtml(inner(cur), todo.map((l, i) => pickupHeading(i ? todo[i - 1] : null, l) + btn(l)).join('') + (done.length ? `<div class="rh">Checked</div>${done.map(btn).join('')}` : ''), todo.length + done.length);
   }
 
   function whoPrompt(l) {
@@ -243,7 +259,7 @@
       <div style="font-size:18px;font-weight:700;color:var(--navy);margin-bottom:4px">Who's checking ${esc(l.load_nbr)}?</div>
       <div class="muted" style="margin-bottom:12px">Your name goes on every line you check.</div>
       ${names.length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">${names.map(n => `<button class="btn" data-who="${esc(n)}" style="min-height:52px;font-size:16px">${esc(n)}</button>`).join('')}</div>` : ''}
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="whoName" type="text" maxlength="60" autocomplete="off" enterkeyhint="go" placeholder="Type your name" style="flex:1 1 220px;min-height:52px;font:inherit;font-size:18px;padding:9px 12px;border:1px solid var(--border2);border-radius:8px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="whoName" type="text" maxlength="60" autocomplete="off" enterkeyhint="go" placeholder="Type your name" style="flex:1 1 220px;min-width:0;min-height:52px;font:inherit;font-size:18px;padding:9px 12px;border:1px solid var(--border2);border-radius:8px">
         <button class="btn primary" data-whogo style="min-height:52px;font-size:16px">Start checking</button></div>
     </div>`;
   }
@@ -409,7 +425,7 @@
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && K.sub) closeSub(); });
 
-  document.getElementById('app').addEventListener('click', e => {
+  document.getElementById('app').addEventListener('click', async e => {
     const t = e.target;
     const nx = t.closest('[data-next]');
     if (nx) { if (nx.dataset.next === 'clear-q') { K.q = ''; render(); } else { K.date = jmDate(K.date === jmDate(0) ? -1 : 0); K.sel = null; refresh(); } return; }
@@ -419,7 +435,7 @@
     if (t.closest('#sortBtn')) { toggleSort(); render(); return; }
     const fl = t.closest('[data-filter]');
     if (fl) { K.filter = fl.dataset.filter; render(); return; }
-    if (op) { K.sel = Number(op.dataset.open); K.filter = 'all'; K.iq = ''; render(); const pm = document.querySelector('.pkmain'); if (pm) pm.scrollIntoView({ block: 'start' }); return; }
+    if (op) { K.sel = Number(op.dataset.open); K.filter = 'all'; K.iq = ''; render(); const pm = document.querySelector('.pk'); if (pm) pm.scrollIntoView({ block: 'start' }); return; }
     const wh = t.closest('[data-who]'), wg = t.closest('[data-whogo]');
     if (wh || wg) {
       const nm = wh ? wh.dataset.who : (document.getElementById('whoName') || {}).value;
@@ -440,7 +456,7 @@
     if (b.dataset.act === 'see_resends') { const box = document.getElementById('rsbox'); if (box) box.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
     if (b.dataset.act === 'finish') {
       const s = checkState(l);
-      if (!confirm(`Finish checking ${l.load_nbr}?\n\n${s.short ? `${plural(s.short, 'item')} checked short. ` : ''}${s.subs ? `${plural(s.subs, 'item')} flagged for substitution. ` : ''}It goes to Invoicing, and you can't change lines after this unless you reopen it.`)) return;
+      if (!await askConfirm(`Finish checking ${l.load_nbr}?\n\n${s.short ? `${plural(s.short, 'item')} checked short. ` : ''}${s.subs ? `${plural(s.subs, 'item')} flagged for substitution. ` : ''}It goes to Invoicing, and you can't change lines after this unless you reopen it.`, { ok: 'Finish check' })) return;
       act(async () => { await saveChain; const { error } = await sb.rpc('dispatch_check_finish', { p_load_id: l.id }); if (error) throw error; const nx = K.loads.find(x => x.id !== l.id && !x.checker_done_at); if (nx) { K.sel = nx.id; K.filter = 'all'; } toast('Check finished. With Invoicing now.', false, { action: { label: 'Undo', fn: () => act(async () => { const r = await sb.rpc('dispatch_check_reopen', { p_load_id: l.id }); if (r.error) throw r.error; toast('Check reopened'); }) } }); });
     }
     if (b.dataset.act === 'bay_arrival' || b.dataset.act === 'bay_departure') {
@@ -462,7 +478,7 @@
   document.getElementById('app').addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.id === 'whoName') { e.preventDefault(); document.querySelector('[data-whogo]').click(); }
   });
-  document.getElementById('app').addEventListener('change', e => {
+  document.getElementById('app').addEventListener('change', async e => {
     const t = e.target;
     if (t.id === 'datePick' && t.value) { K.date = t.value; K.sel = null; refresh(); return; }
     const row = t.closest && t.closest('.item[data-item]');
@@ -476,7 +492,7 @@
       if (!t.checked) { const n = qtyOf(row, line); saveItem(row, n === undefined ? null : n, false); return; }
       const n = qtyOf(row, line);
       if (n == null) { t.checked = false; toast('Enter the checked quantity first (or tap = ' + fmt(line.picked_qty != null ? line.picked_qty : line.required) + ')', true); return; }
-      if (isSuspect(line, n) && !confirm(`${line.description || line.inventory_id}\n\nPicked ${fmt(line.picked_qty)}, you counted ${fmt(n)}.\n\nIs that really all that is here?`)) { t.checked = false; return; }
+      if (isSuspect(line, n) && !await askConfirm(`${line.description || line.inventory_id}\n\nPicked ${fmt(line.picked_qty)}, you counted ${fmt(n)}.\n\nIs that really all that is here?`, { ok: 'Yes, that is all', cancel: 'Count again' })) { t.checked = false; return; }
       saveItem(row, n, true);
     }
   });
@@ -491,7 +507,7 @@
   }
 
   startPage({
-    page: 'checker', role: 'checker', title: 'Checker',
+    page: 'checker', role: 'checker', title: 'Checking',
     onEnvChange: () => { K.sel = null; refresh(); },
     onReady: () => {
       refresh(); AuditTag.start();

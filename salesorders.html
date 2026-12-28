@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta name="theme-color" content="#0f2044">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="robots" content="noindex, nofollow">
@@ -42,11 +44,61 @@
   table.so tr.blocked td { opacity:.55; }
   table.so tr.sel td { background:var(--accent-bg); }
   table.so td.nbr { font-weight:600; white-space:nowrap; }
-  table.so .cust { max-width:230px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  table.so td.addr-cell { max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-muted); }
+  table.so td.cust { min-width:170px; }
   .so-bar { position:sticky; bottom:0; display:flex; gap:12px; flex-wrap:wrap; align-items:center; background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:10px 14px; margin-top:12px; box-shadow:0 -2px 8px rgba(15,32,68,.06); }
   .so-bar .spacer { flex:1; }
   .so-bar label { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--text-muted); font-weight:500; }
+  #zoneChips { margin-bottom:10px; }
+  .so-drops { display:none; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
+  .so-drops select { flex:1 1 150px; min-width:0; }
+  .so-drops #zoneSel { display:none; }
+  .so-drops .allbox { display:flex; align-items:center; gap:6px; font-weight:600; min-height:44px; }
+  /* Below a wide screen each order is a card-like row, so nothing scrolls sideways. */
+  @media (max-width:1279px) {
+    .so-drops { display:flex; }
+    .so-wrap { overflow:visible; }
+    table.so { min-width:0; }
+    table.so, table.so > tbody { display:block; }
+    table.so > thead { display:none; }
+    table.so > tbody > tr:not(.lines-row) { display:grid; grid-template-columns:30px 110px minmax(0,1fr) minmax(0,1fr) auto minmax(70px,auto) auto; grid-template-areas:"pick nbr cust cust cust status val" "pick zone entered shipon qty vol notes"; gap:4px 10px; align-items:center; padding:9px 12px; border-top:1px solid var(--border); }
+    table.so > tbody > tr:not(.lines-row) > td { display:block; border:0; padding:0; min-width:0; max-width:none; text-align:left; }
+    table.so > tbody > tr.sel { background:var(--accent-bg); }
+    table.so td.pick-c { grid-area:pick; align-self:start; } table.so td.nbr { grid-area:nbr; } table.so td.status-c { grid-area:status; }
+    table.so td.zone-c { grid-area:zone; font-weight:600; font-size:12px; } table.so td.val-c { grid-area:val; font-weight:700; text-align:right; }
+    table.so td.cust { grid-area:cust; font-size:14px; } table.so td.entered-c { grid-area:entered; font-size:12px; color:var(--text-muted); }
+    table.so td.shipon-c { grid-area:shipon; font-size:12px; color:var(--text-muted); }
+    table.so td.shipon-c:not(:empty)::before { content:'Ship on '; }
+    table.so td.qty-c { grid-area:qty; } table.so td.vol-c { grid-area:vol; } table.so td.notes-c { grid-area:notes; justify-self:end; text-align:right; }
+    table.so td.qty-c::after { content:' qty'; color:var(--text-muted); } table.so td.vol-c::after { content:' vol'; color:var(--text-muted); }
+    table.so > tbody > tr.lines-row, table.so > tbody > tr.lines-row > td { display:block; max-width:100%; }
+    table.so tr.lines-row > td { padding:4px 8px 10px; overflow-x:auto; }
+    .so-bar .spacer { display:none; }
+    .so-bar .btn { flex:1; }
+  }
+  @media (max-width:640px) {
+    #zoneChips { display:none; }
+    .so-drops #zoneSel { display:block; }
+    .kindtabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+    .kindtabs button { font-size:12.5px; padding:4px 2px; }
+    .kpis { display:none; }
+    .so-ctl { gap:8px; }
+    .so-ctl input[type=search] { flex:1 1 100%; max-width:none; }
+    .so-chips button { font-size:12px; padding:5px 9px; }
+    .so-bar { gap:8px; padding:8px 10px; }
+    .so-bar > span { font-size:12px; flex:1 1 100%; }
+    .so-bar .dl { display:none; }
+    .so-bar input[type=date] { width:140px; }
+    table.so > tbody > tr:not(.lines-row) { grid-template-columns:30px auto auto minmax(0,1fr); grid-template-areas:"pick nbr status val" "pick cust cust cust" "pick zone entered entered" "pick qty vol shipon" "pick notes notes notes"; }
+    table.so td.notes-c { justify-self:start; text-align:left; }
+    table.so > tbody > tr:not(.lines-row) > td { overflow-wrap:anywhere; }
+  }
+  @media (max-width:359px) {
+    table.so > tbody > tr:not(.lines-row) { grid-template-columns:30px minmax(0,1fr) auto; grid-template-areas:"pick nbr val" "pick status status" "pick cust cust" "pick zone zone" "pick entered entered" "pick shipon shipon" "pick qty vol" "pick notes notes"; }
+    table.so td.shipon-c { text-align:left; }
+    table.so td.shipon-c { text-align:right; }
+  }
+  :root[data-theme=dark] table.so th { background:var(--surface); }
+  :root[data-theme=dark] table.so td { border-color:var(--border); }
 </style>
 </head>
 <body>
@@ -180,7 +232,7 @@
   }
 
   // Zone tabs with counts for the current order type and search, busiest first; Unrouted and Other last.
-  function zoneChips() {
+  function zoneList() {
     const q = S.q.trim().toLowerCase();
     const base = S.rows.filter(r => (S.tab === 'all' || (kindOf(r) || 'delivery') === S.tab)
       && (!q || [r.order_nbr, r.customer_name, r.customer_id, addrOf(r.customer_id)].some(v => String(v || '').toLowerCase().includes(q))));
@@ -188,9 +240,9 @@
     base.forEach(r => { const g = zoneGroup(r.shipping_zone); cnt.set(g, (cnt.get(g) || 0) + 1); });
     const named = [...cnt.entries()].filter(([g]) => !['Unrouted', 'Other'].includes(g)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
     const tail = ['Unrouted', 'Other'].filter(g => cnt.has(g)).map(g => [g, cnt.get(g)]);
-    const chip = (g, n, label) => `<button data-zone="${esc(g)}" class="${S.zone === g ? 'on' : ''}">${esc(label || g)} <span style="opacity:.7;font-weight:500">${n}</span></button>`;
-    return chip('all', base.length, 'All zones') + [...named, ...tail].map(([g, n]) => chip(g, n)).join('');
+    return [['all', base.length, 'All zones'], ...[...named, ...tail].map(([g, n]) => [g, n, g])];
   }
+  const SORTS = [['created_on', -1, 'Newest first'], ['created_on', 1, 'Oldest first'], ['customer_name', 1, 'Customer'], ['shipping_zone', 1, 'Zone'], ['sched_shipment', 1, 'Ship on date'], ['open_volume', -1, 'Volume (high first)'], ['order_total', -1, 'Value (high first)']];
 
   function render() {
     const rows = visible();
@@ -213,7 +265,12 @@
         <input type="search" id="q" placeholder="Search order or customer" value="${esc(S.q)}" aria-label="Search orders">
         ${S.synced ? syncText(S.synced) : ''}
       </div>
-      <div class="so-chips" id="zoneChips" role="group" aria-label="Shipping zone" style="margin-bottom:10px">${zoneChips()}</div>
+      <div class="so-chips" id="zoneChips" role="group" aria-label="Shipping zone">${zoneList().map(([g, n, label]) => `<button data-zone="${esc(g)}" class="${S.zone === g ? 'on' : ''}">${esc(label)} <span style="opacity:.7;font-weight:500">${n}</span></button>`).join('')}</div>
+      <div class="so-drops">
+        <select id="zoneSel" aria-label="Shipping zone">${zoneList().map(([g, n, label]) => `<option value="${esc(g)}" ${S.zone === g ? 'selected' : ''}>${esc(label)} (${n})</option>`).join('')}</select>
+        <select id="sortSel" aria-label="Sort orders">${SORTS.map(([k, d, label]) => `<option value="${k} ${d}" ${S.sort.key === k && S.sort.dir === d ? 'selected' : ''}>${label}</option>`).join('')}</select>
+        <label class="allbox"><input type="checkbox" data-all-orders ${ready.length && ready.every(r => S.sel.has(r.order_nbr)) ? 'checked' : ''} ${ready.length ? '' : 'disabled'}> Select all</label>
+      </div>
       <div class="kpis">
         <div class="kpi"><div class="l">Orders</div><div class="v">${rows.length}</div><div class="s">${plural(ready.length, 'order')} can ship</div></div>
         <div class="kpi"><div class="l">Open qty</div><div class="v">${fmt(rows.reduce((t, r) => t + r.open_qty, 0))}</div><div class="s">cases to ship</div></div>
@@ -224,24 +281,23 @@
       <div class="card"><div class="so-wrap">
         ${rows.length ? `<table class="so"><thead><tr>
           <th><input type="checkbox" id="all" aria-label="Select all orders that can ship" ${ready.length && ready.every(r => S.sel.has(r.order_nbr)) ? 'checked' : ''} ${ready.length ? '' : 'disabled'}></th>
-          ${sortTh('Order', 'order_nbr')}${sortTh('Customer', 'customer_name')}<th>Address</th>${sortTh('Zone', 'shipping_zone')}${sortTh('Status', 'status')}${sortTh('Entered', 'created_on')}${sortTh('Ship on', 'sched_shipment')}${sortTh('Open qty', 'open_qty', 'r')}${sortTh('Volume', 'open_volume', 'r')}${sortTh('Value', 'order_total', 'r')}<th>Notes</th></tr></thead>
+          ${sortTh('Order', 'order_nbr')}${sortTh('Customer', 'customer_name')}${sortTh('Zone', 'shipping_zone')}${sortTh('Status', 'status')}${sortTh('Entered', 'created_on')}${sortTh('Ship on', 'sched_shipment')}${sortTh('Open qty', 'open_qty', 'r')}${sortTh('Volume', 'open_volume', 'r')}${sortTh('Value', 'order_total', 'r')}<th>Notes</th></tr></thead>
           <tbody>${rows.map(r => `<tr class="${canShip(r) ? '' : 'blocked'} ${S.sel.has(r.order_nbr) ? 'sel' : ''}">
-            <td><input type="checkbox" data-pick="${esc(r.order_nbr)}" aria-label="Select order ${esc(r.order_nbr)}" ${S.sel.has(r.order_nbr) ? 'checked' : ''} ${canShip(r) ? '' : 'disabled'}></td>
+            <td class="pick-c"><input type="checkbox" data-pick="${esc(r.order_nbr)}" aria-label="Select order ${esc(r.order_nbr)}" ${S.sel.has(r.order_nbr) ? 'checked' : ''} ${canShip(r) ? '' : 'disabled'}></td>
             <td class="nbr"><button class="stog ${S.openOrd.has(r.order_nbr) ? 'open' : ''}" data-order-toggle="${esc(r.order_nbr)}" title="${S.openOrd.has(r.order_nbr) ? 'Hide' : 'Show'} items" aria-expanded="${S.openOrd.has(r.order_nbr)}">${ICON.chev}</button>${esc(r.order_nbr)}</td>
-            <td class="cust" title="${esc(r.customer_name || '')}">${kindTag(kindOf(r))}${esc(r.customer_name || r.customer_id || '')}</td>
-            <td class="addr-cell" title="${esc(addrOf(r.customer_id))}">${esc(addrOf(r.customer_id))}</td>
-            <td>${esc(r.shipping_zone || '')}</td>
-            <td>${statusPill(r.status)}</td>
-            <td title="${esc(r.created_on ? 'Entered ' + enteredAt(r.created_on) + ' (Jamaica time)' : '')}">${esc(r.created_on ? enteredAt(r.created_on) : (r.order_date ? niceDate(r.order_date) + ' ' + r.order_date.slice(0, 4) : ''))}${batchFocusOf(r.created_on) === 'now' ? ' <span class="tag" style="color:var(--ok);border-color:var(--ok)" title="Placed before the cut-off: batch today">batch today</span>' : batchFocusOf(r.created_on) === 'later' ? ' <span class="tag old" title="Placed after the cut-off: next cycle">next cycle</span>' : ''}</td>
-            <td>${esc(r.sched_shipment ? niceDate(r.sched_shipment) + ' ' + r.sched_shipment.slice(0, 4) : '')}</td>
-            <td class="r">${fmt(r.open_qty)}</td><td class="r">${fmt(r.open_volume)}</td><td class="r">${money(r.order_total)}</td>
-            <td><button class="btn small" data-po="${esc(r.order_nbr)}" ${S.poBusy ? 'disabled' : ''} title="Print the customer's purchase order attached to this sales order">${S.poBusy === r.order_nbr ? 'Opening…' : 'PO'}</button> ${notDue(r) ?`<span class="tag old" title="Selectable now: the shipment will be dated ${esc(niceDate(r.sched_shipment))}, its Ship On date.">Ship on ${esc(niceDate(r.sched_shipment))}</span>` : ''}${r.open_shipments ? `<span class="tag" title="Already on an open shipment">On shipment${r.open_shipments > 1 ? ' ×' + r.open_shipments : ''}</span> ` : ''}${r.short_lines ? `<span class="tag old" title="Open qty is more than on hand at 71 on these lines">Short ${r.short_lines}</span>` : ''}${CANT_SHIP.includes(r.status) ? '<span class="tag old">Can\'t ship</span>' : ''}</td>
-          </tr>${ordLinesRow(r.order_nbr, 12)}`).join('')}</tbody></table>` : `<div class="empty">No ${S.tab === 'all' ? '' : esc(KINDS[S.tab]) + ' '}${esc(S.statuses.join(' / '))} orders${S.q || S.zone !== 'all' ? ' match that search' : ''}.</div>`}
+            <td class="cust">${kindTag(kindOf(r))}${esc(r.customer_name || r.customer_id || '')}${addrHtml(r.customer_id)}</td>
+            <td class="zone-c">${esc(r.shipping_zone || '')}</td>
+            <td class="status-c">${statusPill(r.status)}</td>
+            <td class="entered-c" title="${esc(r.created_on ? 'Entered ' + enteredAt(r.created_on) + ' (Jamaica time)' : '')}">${esc(r.created_on ? enteredAt(r.created_on) : (r.order_date ? niceDate(r.order_date) + ' ' + r.order_date.slice(0, 4) : ''))}${batchFocusOf(r.created_on) === 'now' ? ' <span class="tag" style="color:var(--ok);border-color:var(--ok)" title="Placed before the cut-off: batch today">batch today</span>' : batchFocusOf(r.created_on) === 'later' ? ' <span class="tag old" title="Placed after the cut-off: next cycle">next cycle</span>' : ''}</td>
+            <td class="shipon-c">${esc(r.sched_shipment ? niceDate(r.sched_shipment) + ' ' + r.sched_shipment.slice(0, 4) : '')}</td>
+            <td class="r qty-c">${fmt(r.open_qty)}</td><td class="r vol-c">${fmt(r.open_volume)}</td><td class="r val-c">${money(r.order_total)}</td>
+            <td class="notes-c"><button class="btn small" data-po="${esc(r.order_nbr)}" ${S.poBusy ? 'disabled' : ''} title="Print the customer's purchase order attached to this sales order">${S.poBusy === r.order_nbr ? 'Opening…' : 'PO'}</button> ${notDue(r) ?`<span class="tag old" title="Selectable now: the shipment will be dated ${esc(niceDate(r.sched_shipment))}, its Ship On date.">Ship on ${esc(niceDate(r.sched_shipment))}</span>` : ''}${r.open_shipments ? `<span class="tag" title="Already on an open shipment">On shipment${r.open_shipments > 1 ? ' ×' + r.open_shipments : ''}</span> ` : ''}${r.short_lines ? `<span class="tag old" title="Open qty is more than on hand at 71 on these lines">Short ${r.short_lines}</span>` : ''}${CANT_SHIP.includes(r.status) ? '<span class="tag old">Can\'t ship</span>' : ''}</td>
+          </tr>${ordLinesRow(r.order_nbr, 11)}`).join('')}</tbody></table>` : `<div class="empty">No ${S.tab === 'all' ? '' : esc(KINDS[S.tab]) + ' '}${esc(S.statuses.join(' / '))} orders${S.q || S.zone !== 'all' ? ' match that search' : ''}.</div>`}
       </div></div>
       <div class="so-bar">
         <span><b>${plural(picked.length, 'order')}</b> selected · volume ${fmt(picked.reduce((t, r) => t + r.open_volume, 0))} · ${money(picked.reduce((t, r) => t + r.order_total, 0))}</span>
         <span class="spacer"></span>
-        <label>Shipment date <input type="date" id="shipDate" min="${jmDate(0)}" value="${esc(S.date)}"></label>
+        <label><span class="dl">Shipment date</span> <input type="date" id="shipDate" aria-label="Shipment date" min="${jmDate(0)}" value="${esc(S.date)}"></label>
         ${direct ? `<button class="btn" data-create ${picked.length && !S.busy ? '' : 'disabled'} title="Makes the shipment only; it then goes through picking and checking as usual">Create shipments only</button>
         <button class="btn primary" data-direct ${picked.length && !S.busy ? '' : 'disabled'} title="Creates the shipment, confirms it and prepares the invoice in Acumatica, with no picking or checking">${S.busy ? 'Working…' : 'Ship and invoice'}</button>`
         : `<button class="btn primary" data-create ${picked.length && !S.busy ? '' : 'disabled'}>${S.busy ? 'Creating…' : 'Create shipments'}</button>`}
@@ -271,7 +327,7 @@
     const where = D.env === 'test' ? 'Acumatica TEST' : 'live Acumatica';
     const groups = byDate(orders), later = Object.keys(groups).filter(d => d !== S.date).sort();
     const note = later.length ? `\n\nFuture Ship On: ${later.map(d => `${plural(groups[d].length, 'order')} dated ${niceDate(d)} ${d.slice(0, 4)}`).join('; ')}.` : '';
-    if (!confirm(`Create shipments for ${plural(orders.length, 'order')} dated ${niceDate(S.date)} ${S.date.slice(0, 4)} in ${where}?${note}\n\nAcumatica ships only what's available; orders with nothing in stock get no shipment.`)) return;
+    if (!await askConfirm(`Create shipments for ${plural(orders.length, 'order')} dated ${niceDate(S.date)} ${S.date.slice(0, 4)} in ${where}?${note}\n\nAcumatica ships only what's available; orders with nothing in stock get no shipment.`, { ok: 'Create shipments' })) return;
     S.busy = true; render();
     try {
       S.results = [];
@@ -294,7 +350,7 @@
     const orders = [...S.sel];
     if (!orders.length) return;
     const where = D.env === 'test' ? 'Acumatica TEST' : 'live Acumatica';
-    if (!confirm(`Ship and invoice ${plural(orders.length, 'order')} dated ${niceDate(S.date)} ${S.date.slice(0, 4)} in ${where}?\n\nEach order gets a shipment that is confirmed and invoiced straight away, with no picking or checking. Everything Acumatica has available is shipped. Releasing the invoice stays with Accounts.`)) return;
+    if (!await askConfirm(`Ship and invoice ${plural(orders.length, 'order')} dated ${niceDate(S.date)} ${S.date.slice(0, 4)} in ${where}?\n\nEach order gets a shipment that is confirmed and invoiced straight away, with no picking or checking. Everything Acumatica has available is shipped. Releasing the invoice stays with Accounts.`, { ok: 'Ship and invoice' })) return;
     S.busy = true; S.results = [];
     try {
       for (let i = 0; i < orders.length; i++) {
@@ -379,7 +435,9 @@
   document.getElementById('app').addEventListener('change', e => {
     const t = e.target;
     if (t.id === 'shipDate') { S.date = t.value || jmDate(0); S.sel = new Set([...S.sel].filter(n => { const r = S.rows.find(x => x.order_nbr === n); return r && canShip(r); })); render(); return; }
-    if (t.id === 'all') { visible().filter(canShip).forEach(r => t.checked ? S.sel.add(r.order_nbr) : S.sel.delete(r.order_nbr)); render(); return; }
+    if (t.id === 'zoneSel') { S.zone = t.value; render(); return; }
+    if (t.id === 'sortSel') { const [key, dir] = t.value.split(' '); S.sort = { key, dir: Number(dir) }; render(); return; }
+    if (t.id === 'all' || t.hasAttribute('data-all-orders')) { visible().filter(canShip).forEach(r => t.checked ? S.sel.add(r.order_nbr) : S.sel.delete(r.order_nbr)); render(); return; }
     if (t.dataset.pick) { t.checked ? S.sel.add(t.dataset.pick) : S.sel.delete(t.dataset.pick); render(); }
   });
   document.getElementById('app').addEventListener('input', e => {
@@ -399,7 +457,7 @@
   startPage({
     page: 'salesorders', role: 'batcher', title: 'Sales Orders',
     onEnvChange: () => { S.sel.clear(); S.results = null; refresh(); },
-    onReady: () => { refresh(); setInterval(() => { if (!editing()) refresh(); }, 60 * 1000); },
+    onReady: () => { refresh(); setInterval(() => { if (!editing() && !asking()) refresh(); }, 60 * 1000); },
   });
 </script>
 </body>
