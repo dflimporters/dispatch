@@ -217,12 +217,14 @@ function attention() {
 
 // ---------------------------------------------------------------- render
 const attRow = a => `<div class="att"><div class="grow"><b>${esc(a.title)}</b><div class="muted">${esc(a.sub)}</div></div><button class="btn small" ${a.data}>${a.btn}</button></div>`;
+const whSelect = (id, cur) => `<select id="${id}" class="inline" aria-label="Warehouse"><option value="">Any warehouse</option>${X.st.sites.filter(x => x.uses_bays).map(x => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
 function teamDialog(id) {
   const t = X.x.teams.find(x => x.id === id);
   const d = dialog(`<h2>Change team</h2><label>Count lead</label><input id="el" list="staff" value="${esc(t.lead)}" maxlength="40"><label>Partner</label><input id="ep" list="staff" value="${esc(t.partner || '')}" maxlength="40">
+    <label>Warehouse</label>${whSelect('ew', t.site)}
     <label><input type="checkbox" id="es" ${t.supervisor ? 'checked' : ''}> Supervisor (needs no approvals)</label><p class="muted">The PIN stays the same. The tablet shows the new names within a few seconds.</p>
     <div class="btns"><button class="btn primary" id="ok">Save</button><button class="btn" data-x>Close</button></div>`);
-  d.querySelector('#ok').onclick = () => run('sc_team_save', { p_event: X.ev, p: { id, lead: d.querySelector('#el').value, partner: d.querySelector('#ep').value, supervisor: d.querySelector('#es').checked } }, 'Saved');
+  d.querySelector('#ok').onclick = () => run('sc_team_save', { p_event: X.ev, p: { id, lead: d.querySelector('#el').value, partner: d.querySelector('#ep').value, supervisor: d.querySelector('#es').checked, site: d.querySelector('#ew').value } }, 'Saved');
 }
 const updatedText = () => 'Updated ' + new Date().toLocaleTimeString('en-GB');
 const setting = (name, help, control) => `<div class="setting"><div class="grow"><b>${name}</b><p class="muted">${help}</p></div>${control}</div>`;
@@ -310,14 +312,15 @@ const VIEWS = {
       ${X.st.event.login_mode === 'names' ? '<div class="warnbox">Tablets are set to join with typed names (Settings), so these PINs are not being asked for.</div>' : ''}
       <div class="card panel"><h3>Add a team</h3><div class="bar2"><input id="tlead" class="inline" list="staff" placeholder="Count lead" maxlength="40" autocomplete="off">
         <input id="tpartner" class="inline" list="staff" placeholder="Partner" maxlength="40" autocomplete="off">
+        ${whSelect('twh')}
         <label class="muted"><input type="checkbox" id="tsup"> Supervisor (needs no approvals)</label><button class="btn primary" data-a="addteam">Add team</button>
         ${t.length ? '' : '<span class="grow"></span><button class="btn small" data-a="copyteams">Copy teams from the last count</button>'}</div></div>
-      <div class="card panel scroll"><table class="t"><tr><th>PIN</th><th>Lead</th><th>Partner</th><th>Tablet</th><th>Counting now</th><th></th></tr>
-      ${t.map(x => { const d = dev(x.device); return `<tr><td><span class="code">${esc(x.pin)}</span></td><td>${esc(x.lead)} ${x.supervisor ? '<span class="pill info">Supervisor</span>' : ''}</td><td>${esc(x.partner || '')}</td>
+      <div class="card panel scroll"><table class="t"><tr><th>PIN</th><th>Lead</th><th>Partner</th><th>Warehouse</th><th>Tablet</th><th>Counting now</th><th></th></tr>
+      ${t.map(x => { const d = dev(x.device); return `<tr><td><span class="code">${esc(x.pin)}</span></td><td>${esc(x.lead)} ${x.supervisor ? '<span class="pill info">Supervisor</span>' : ''}</td><td>${esc(x.partner || '')}</td><td>${x.supervisor ? 'All' : esc((X.st.sites.find(w => w.id === x.site) || {}).name || 'Any')}</td>
         <td>${d ? `${esc(d.name || 'Signed in')}<div class="muted">${ago(d.last_seen)}${d.unsent ? ' · ' + d.unsent + ' not sent' : ''}</div>` : '<span class="muted">Not signed in</span>'}</td>
         <td>${esc(X.x.counting[x.device] || '')}</td>
         <td class="r"><button class="btn small" data-a="editteam" data-id="${x.id}">Change</button> ${d ? `<button class="btn small" data-a="signout" data-id="${d.id}">Sign out</button>` : ''}
-          <button class="btn small" data-a="newpin" data-id="${x.id}">New PIN</button> <button class="btn small danger" data-a="rmteam" data-id="${x.id}">Remove</button></td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">No teams yet. Add one and give the lead the PIN.</td></tr>'}</table></div>`;
+          <button class="btn small" data-a="newpin" data-id="${x.id}">New PIN</button> <button class="btn small danger" data-a="rmteam" data-id="${x.id}">Remove</button></td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">No teams yet. Add one and give the lead the PIN.</td></tr>'}</table></div>`;
   },
   unknown() {
     const list = X.st.unknowns;
@@ -944,7 +947,7 @@ document.addEventListener('click', async e => {
     else if (a === 'decide') await act(() => rpc('sc_request_decide', { p_id: +d.id, p_ok: !!d.ok }), d.ok ? 'Approved' : 'Declined');
     else if (a === 'resolve') await act(() => rpc('sc_issue_resolve', { p_id: d.id }), 'Cleared');
     else if (a === 'addteam') {
-      const p = { lead: $('tlead').value, partner: $('tpartner').value, supervisor: $('tsup').checked };
+      const p = { lead: $('tlead').value, partner: $('tpartner').value, supervisor: $('tsup').checked, site: $('twh').value };
       if (await act(() => rpc('sc_team_save', { p_event: X.ev, p }), 'Team added')) $('tlead').focus();
     }
     else if (a === 'editteam') teamDialog(+d.id);

@@ -325,3 +325,4 @@ paper** with the printed sheets and the Paper entry tab. Print blank sheets for 
 - Desk tabs: **Approvals** (someone is waiting), **Teams**, and **Issues** split into *Products*, *Counts* and *Not found yet*.
 - **Issue Reporting** on the tablet: bay missing or mislabelled, can't reach stock, send a supervisor, other. Queued offline.
 - "Wrong item" was removed: tap **Not here**, then add the item that is there.
+- A team can be given a **warehouse** on the Teams tab. Its tablet lists only that warehouse's bays; supervisors and teams set to Any see all.

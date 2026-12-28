@@ -291,6 +291,7 @@ function renderBays() {
     ${wanted.map(({ b, p }) => `<div class="banner warn row"><span class="grow">Another photo needed: ${esc(p.tag)} in bay ${esc(b.name)}</span><button class="btn small" data-a="retake" data-u="${esc(p.id)}" data-b="${b.id}">Take photo</button></div>`).join('')}
     <div class="row"><input id="bq" class="grow" placeholder="Find a bay" value="${esc(S.q)}">
       <button class="btn small" data-a="filter">${S.filter === 'todo' ? 'Show all' : 'Only to count'}</button></div>
+    ${S.state.device.warehouse ? `<h2>${esc(S.state.device.warehouse)}</h2>` : ''}
     <p class="lead">${left} of ${rows.length} bays still to count</p>
     ${Object.entries(groups).map(([k, list]) => `<h2>${esc(k)}</h2><div class="bays">${list.map(({ b, s }) => `<button class="bay ${s.cls}" data-a="bay" data-b="${b.id}"><b>${esc(b.name)}</b><span>${esc(askText(b) || s.text)}</span></button>`).join('')}</div>`).join('') || '<p class="lead">Nothing to show.</p>'}`;
   const inp = $('bq');
