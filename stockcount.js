@@ -465,12 +465,13 @@ const VIEWS = {
     if (X.vsite !== 'all' && !X.st.sites.some(s => s.id === X.vsite)) X.vsite = X.st.sites[0] ? X.st.sites[0].id : 'all';
     const site = siteTab(), byBay = site && site.uses_bays && X.bymode === 'bay';
     const known = site ? siteRows(site).filter(x => x.c.known).map(x => ({ var: x.c.var, value: x.value })) : rollup().filter(r => r.counted);
-    const net = known.reduce((a, r) => a + r.value, 0), abs = known.reduce((a, r) => a + Math.abs(r.value), 0);
+    const net = known.reduce((a, r) => a + r.value, 0);
+    const over = known.reduce((a, r) => a + Math.max(r.value, 0), 0), short = known.reduce((a, r) => a + Math.min(r.value, 0), 0);
     const filters = byBay ? [['all', 'All'], ['todo', 'Not done'], ['recount', 'Recounts'], ['done', 'Done']] : [['all', 'All'], ['var', 'Variances'], ['pending', 'Unsettled']];
     return `<div class="bar2 subtabs">${X.st.sites.map(s => `<button class="chip ${site && s.id === site.id ? 'on' : ''}" data-a="vsite" data-id="${s.id}">${esc(s.name)}</button>`).join('')}<button class="chip ${site ? '' : 'on'}" data-a="vsite" data-id="all">All warehouses</button></div>
-      <div class="tiles"><div class="card panel"><h3>Net variance</h3><div class="big">${jd(net)}</div><div class="muted">settled items only</div></div>
-        <div class="card panel"><h3>Over and short added up</h3><div class="big">${jd(abs)}</div></div>
-        <div class="card panel"><h3>Items with a variance</h3><div class="big">${known.filter(r => r.var !== 0).length}</div></div></div>
+      <div class="tiles"><div class="card panel"><h3>Net variance</h3><div class="big">${jd(net)}</div><div class="muted">Over minus short, settled items only</div></div>
+        <div class="card panel"><h3>Items with a variance</h3><div class="big">${known.filter(r => r.var !== 0).length}</div>
+          <div>Value over book: ${signed(over, jd)}</div><div>Value short of book: ${signed(short, jd)}</div></div></div>
       <div class="bar2">
         ${site && site.uses_bays ? `<div class="seg">${[['bay', 'By bay'], ['item', 'By item']].map(([k, l]) => `<button data-a="bymode" data-k="${k}" class="${X.bymode === k ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
         <input id="vq" class="inline" placeholder="Search bay, item, ID or counter" value="${esc(X.vq)}" style="min-width:260px">
