@@ -293,7 +293,7 @@ function render() {
   const badge = { approvals: waiting(), issues: att.length + unk };
   const y = window.scrollY, typing = document.activeElement && document.activeElement.id === 'bsearch' ? document.activeElement.selectionStart : null;
   m.innerHTML = picker + `<div class="seg tabs">${TABS.map(([k, l]) => `<button data-a="tab" data-k="${k}" class="${X.tab === k ? 'on' : ''}">${l}${badge[k] ? `<span class="n">${badge[k]}</span>` : ''}</button>`).join('')}</div>
-    <div id="view">${VIEWS[X.tab](att)}</div>`;
+    <div id="view">${VIEWS[X.tab](att)}</div>${backToCount()}`;
   bind(); window.scrollTo(0, y);
   if (typing !== null && $('bsearch')) { $('bsearch').focus(); $('bsearch').setSelectionRange(typing, typing); }
 }
@@ -385,6 +385,12 @@ function boardGrid() {
     return Object.entries(groups).map(([a, list]) => `<div class="muted" style="margin:6px 0 4px"><b>${esc(site.name)} · ${esc(aisleName(a))}</b></div><div class="grid">${list.map(b =>
       `<button class="bay st-${b.status}" data-a="bay" data-id="${b.id}"><b>${esc(b.name)}</b><span>${ST[b.status]}${b.status === 'counting' || b.status === 'recount' ? ' · count ' + b.n : ''}</span><span>${esc(b.active.join(', '))}</span></button>`).join('')}</div>`).join('');
   }).join('') || '<p class="muted">No bays match.</p>';
+}
+
+// On a phone or tablet that is also counting, one tap back to the count screen.
+function backToCount() {
+  let on = false; try { on = !!localStorage.getItem('sc-counter'); } catch (e) {}
+  return on ? '<div class="backgap"></div><a class="backcount" href="count/">← Back to counting</a>' : '';
 }
 
 const VIEWS = {

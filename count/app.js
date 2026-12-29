@@ -176,6 +176,8 @@ function toast(msg, bad) {
 function paintTop() {
   const n = S.queue.length + S.photos.length, s = $('sync'), w = $('who');
   s.hidden = w.hidden = !S.token;
+  // The desk shows a "Back to counting" button on a device that is signed in to the count.
+  try { S.token ? localStorage.setItem('sc-counter', '1') : localStorage.removeItem('sc-counter'); } catch (e) {}
   $('report').hidden = !(S.token && S.state && S.state.device && S.state.device.approved && !S.state.device.revoked);
   s.textContent = n ? `${n} not sent yet` : (S.offline ? 'No signal' : 'All sent');
   s.className = 'pill' + (n || S.offline ? ' warn' : '');
@@ -289,7 +291,7 @@ function renderBays() {
   const left = here.filter(r => r.s.todo).length;
   $('app').innerHTML = `
     ${S.state.event.closed ? '<div class="banner warn">The desk has closed this count.</div>' : ''}
-    ${S.state.device.supervisor ? '<a class="btn wide" href="../stockcount.html" target="_blank" rel="noopener">Open the desk</a>' : ''}
+    ${S.state.device.supervisor ? '<a class="btn wide" href="../stockcount.html">Open the desk</a>' : ''}
     ${wanted.map(({ b, p }) => `<div class="banner warn row"><span class="grow">Another photo needed: ${esc(p.tag)} in bay ${esc(b.name)}</span><button class="btn small" data-a="retake" data-u="${esc(p.id)}" data-b="${b.id}">Take photo</button></div>`).join('')}
     ${sites.length > 1 ? `<div class="whs">${[{ id: null, name: 'All' }, ...sites].map(s => `<button class="wh ${S.wh === s.id ? 'on' : ''}" data-a="wh" data-s="${s.id || ''}">${esc(s.name)}</button>`).join('')}</div>` : ''}
     <div class="row"><input id="bq" class="grow" placeholder="${sites.length > 1 ? 'Find a bay or warehouse' : 'Find a bay'}" value="${esc(S.q)}">

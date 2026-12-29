@@ -1,6 +1,6 @@
 // Stock count counter app: keeps the page available with no signal. Only our own files are cached;
 // data calls go to the network, and unsent counts live in IndexedDB (never touched here).
-const CACHE = 'sc-count-v7';
+const CACHE = 'sc-count-v8';
 const SHELL = ['./', 'index.html', 'app.js', 'count.css', 'manifest.webmanifest', '../assets/dfl-logo-white.png', 'icon-192.png', 'apple-touch-icon.png', '../assets/favicon.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(u =>
   c.add(new Request(u, { cache: 'reload' })).catch(() => {})))).then(() => self.skipWaiting())));

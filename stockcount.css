@@ -40,6 +40,8 @@ table.t tr.click { cursor:pointer; } table.t tr.click:hover { background:var(--b
 dialog { border:0; border-radius:14px; padding:0; width:min(760px,calc(100vw - 20px)); max-height:calc(100vh - 24px); background:var(--surface); color:var(--text); box-shadow:0 20px 60px rgba(0,0,0,.35); margin:auto; }
 dialog::backdrop { background:rgba(15,32,68,.55); }
 .att .ik { width:18px; height:18px; flex:none; } .att .nk { width:18px; flex:none; }
+.backgap { height:70px; }
+.backcount { position:fixed; left:12px; bottom:calc(12px + env(safe-area-inset-bottom)); z-index:20; display:flex; align-items:center; min-height:48px; padding:0 20px; border-radius:999px; background:var(--navy); color:#fff; border:2px solid var(--gold); font-weight:700; font-size:15px; text-decoration:none; box-shadow:0 8px 24px rgba(0,0,0,.3); }
 .dlg { padding:18px; }
 .dx { float:right; position:sticky; top:8px; z-index:2; width:36px; height:36px; margin:-6px -6px 6px 10px; font-size:22px; line-height:1; border-radius:50%; border:1px solid var(--border2); background:var(--surface); color:var(--navy); cursor:pointer; }
 .dlg h2 { color:var(--navy); font-size:18px; margin-bottom:10px; }
