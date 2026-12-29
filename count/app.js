@@ -279,23 +279,32 @@ async function signOutTablet() {
 function renderBays() {
   const bays = S.state.bays || [];
   const rows = bays.map(b => ({ b, s: bayState(b) }));
-  const q = S.q.trim().toLowerCase();
-  const shown = rows.filter(r => (q ? r.b.name.toLowerCase().includes(q) : S.filter === 'all' || r.s.todo));
+  const q = S.q.trim().toLowerCase(), sites = S.state.sites, siteName = id => (sites.find(s => s.id === id) || {}).name || '';
+  if (!sites.some(s => s.id === S.wh)) S.wh = null;
+  const here = rows.filter(r => !S.wh || r.b.site === S.wh);
+  const shown = here.filter(r => (q ? bayMatches(r.b.name, siteName(r.b.site), q) : S.filter === 'all' || r.s.todo));
   const groups = {};
   shown.forEach(r => { const k = (S.state.sites.length > 1 ? (S.state.sites.find(s => s.id === r.b.site) || {}).name + ' · ' : '') + aisleName(r.b.aisle); (groups[k] = groups[k] || []).push(r); });
   const wanted = bays.flatMap(b => b.photo_wanted.map(p => ({ b, p })));
-  const left = rows.filter(r => r.s.todo).length;
+  const left = here.filter(r => r.s.todo).length;
   $('app').innerHTML = `
     ${S.state.event.closed ? '<div class="banner warn">The desk has closed this count.</div>' : ''}
     ${S.state.device.supervisor ? '<a class="btn wide" href="../stockcount.html" target="_blank" rel="noopener">Open the desk</a>' : ''}
     ${wanted.map(({ b, p }) => `<div class="banner warn row"><span class="grow">Another photo needed: ${esc(p.tag)} in bay ${esc(b.name)}</span><button class="btn small" data-a="retake" data-u="${esc(p.id)}" data-b="${b.id}">Take photo</button></div>`).join('')}
-    <div class="row"><input id="bq" class="grow" placeholder="Find a bay" value="${esc(S.q)}">
+    ${sites.length > 1 ? `<div class="whs">${[{ id: null, name: 'All' }, ...sites].map(s => `<button class="wh ${S.wh === s.id ? 'on' : ''}" data-a="wh" data-s="${s.id || ''}">${esc(s.name)}</button>`).join('')}</div>` : ''}
+    <div class="row"><input id="bq" class="grow" placeholder="${sites.length > 1 ? 'Find a bay or warehouse' : 'Find a bay'}" value="${esc(S.q)}">
       <button class="btn small" data-a="filter">${S.filter === 'todo' ? 'Show all' : 'Only to count'}</button></div>
     ${S.state.device.warehouse ? `<h2>${esc(S.state.device.warehouse)}</h2>` : ''}
-    <p class="lead">${left} of ${rows.length} bays still to count</p>
+    <p class="lead">${left} of ${here.length} bays still to count</p>
     ${Object.entries(groups).map(([k, list]) => `<h2>${esc(k)}</h2><div class="bays">${list.map(({ b, s }) => `<button class="bay ${s.cls}" data-a="bay" data-b="${b.id}"><b>${esc(b.name)}</b><span>${esc(askText(b) || s.text)}</span></button>`).join('')}</div>`).join('') || '<p class="lead">Nothing to show.</p>'}`;
   const inp = $('bq');
   inp.oninput = () => { S.q = inp.value; renderBays(); const n = $('bq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+}
+
+// Every word typed must be in the bay name, or start a word of the warehouse name.
+function bayMatches(name, warehouse, q) {
+  const n = name.toLowerCase(), w = warehouse.toLowerCase().split(/\s+/);
+  return q.split(/\s+/).filter(Boolean).every(t => n.includes(t) || (t.length > 1 && w.some(x => x.startsWith(t))));
 }
 
 const aisleName = a => !a || a === 'Other' ? 'Other' : a === 'LO' ? 'Lower racks' : a === 'UP' ? 'Upper racks' : 'Aisle ' + a;
@@ -502,6 +511,7 @@ async function action(a, el) {
   const b = curBay();
   if (a === 'filter') { S.filter = S.filter === 'todo' ? 'all' : 'todo'; return render(); }
   if (a === 'bay') return openBay(+el.dataset.b);
+  if (a === 'wh') { S.wh = +el.dataset.s || null; return render(); }
   if (a === 'retake') {
     const bay = S.state.bays.find(x => x.id === +el.dataset.b), u = el.dataset.u;
     return photoSheet('Another photo', '', async (_, blobs) => {

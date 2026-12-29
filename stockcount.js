@@ -1,6 +1,6 @@
 // Stock count control desk. See docs/stock-count-spec.md.
 'use strict';
-const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, checked: new Set(), people: new Map(), varOk: new Map(), linePeople: new Map(), sort: {}, filt: {}, issue: 'counts', x: { staff: [], teams: [], counting: {}, requests: [], issues: [] }, knownReq: null, vsite: null, bymode: 'bay', bfilter: 'all', open: new Set(), more: 1, zsel: new Set(), showRemoved: false, tab: 'board', paper: { site: null, bay: null, col: 1, extra: {} }, vq: '', vonly: 'all', bayFilter: '',
+const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, checked: new Set(), people: new Map(), varOk: new Map(), linePeople: new Map(), sort: {}, filt: {}, issue: 'counts', x: { staff: [], teams: [], counting: {}, requests: [], issues: [] }, knownReq: null, vsite: null, bymode: 'bay', bfilter: 'all', open: new Set(), more: 1, zsel: new Set(), showRemoved: false, tab: 'board', bsite: null, bshow: 'all', bq: '', paper: { site: null, bay: null, col: 1, extra: {} }, vq: '', vonly: 'all', bayFilter: '',
   baySite: null, bayText: '', sel: new Set(),
   zeros: true, backup: false, lastBackup: 0, busy: false, photoUrls: {} };
 const TABS = [['board', 'Board'], ['approvals', 'Approvals'], ['teams', 'Teams'], ['variance', 'Counts & variance'], ['issues', 'Issues'], ['paper', 'Paper Entry'], ['setup', 'Settings'], ['finish', 'Finish']];
@@ -42,7 +42,7 @@ async function loadEvents() {
 }
 async function refresh(force) {
   if (!X.ev) { render(); return; }
-  if (!force && (X.busy || $('dlg').open || (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)))) return;
+  if (!force && (X.busy || $('dlg').open || (document.activeElement && document.activeElement.id !== 'bsearch' && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)))) return;
   if (!force && X.loading) return;
   X.loading = true;
   try {
@@ -244,16 +244,18 @@ function render() {
   if (!X.st) return;
   const att = attention(), unk = X.st.unknowns.filter(u => u.status === 'open').length;
   const badge = { approvals: waiting(), issues: att.length + unk };
-  const y = window.scrollY;
+  const y = window.scrollY, typing = document.activeElement && document.activeElement.id === 'bsearch' ? document.activeElement.selectionStart : null;
   m.innerHTML = picker + `<div class="seg tabs">${TABS.map(([k, l]) => `<button data-a="tab" data-k="${k}" class="${X.tab === k ? 'on' : ''}">${l}${badge[k] ? `<span class="n">${badge[k]}</span>` : ''}</button>`).join('')}</div>
     <div id="view">${VIEWS[X.tab](att)}</div>`;
   bind(); window.scrollTo(0, y);
+  if (typing !== null && $('bsearch')) { $('bsearch').focus(); $('bsearch').setSelectionRange(typing, typing); }
 }
 function bind() {
   const sel = $('evsel');
-  if (sel) sel.onchange = async () => { X.ev = +sel.value; X.st = null; X.items = null; X.open = new Set(); X.zsel = new Set(); X.sel = new Set(); X.vsite = null; X.more = 1; try { localStorage.setItem('sc-event', X.ev); } catch (e) {} await act(() => refresh(true)); };
+  if (sel) sel.onchange = async () => { X.ev = +sel.value; X.bsite = null; X.bq = ''; X.bshow = 'all'; X.st = null; X.items = null; X.open = new Set(); X.zsel = new Set(); X.sel = new Set(); X.vsite = null; X.more = 1; try { localStorage.setItem('sc-event', X.ev); } catch (e) {} await act(() => refresh(true)); };
   const vq = $('vq'); if (vq) vq.oninput = () => { X.vq = vq.value; X.more = 1; $('vbody').innerHTML = gridBody(); };
   document.querySelectorAll('[data-col]').forEach(el => { el[el.tagName === 'SELECT' ? 'onchange' : 'oninput'] = () => { filters_()[el.dataset.col] = el.value; X.more = 1; $('vbody').innerHTML = gridBody(); }; });
+  const bs = $('bsearch'); if (bs) bs.oninput = () => { X.bq = bs.value; $('bgrid').innerHTML = boardGrid(); };
   const rm = $('removed'); if (rm) rm.ontoggle = () => { X.showRemoved = rm.open; };
   if (X.tab === 'paper') bindPaper();
   const bt = $('baytext');
@@ -263,27 +265,67 @@ function bind() {
   }
 }
 
+// ---------------------------------------------------------------- board
+const BOARD_SHOW = [['all', 'Everything'], ['not_started', 'Not started'], ['counting', 'Counting'], ['ready', 'Ready for count 2'], ['recount', 'Recount'], ['done', 'Finished']];
+const SEGMENTS = [['done', 'Finished'], ['ready', 'Ready for count 2'], ['recount', 'Recount'], ['counting', 'Counting'], ['not_started', 'Not started']];
+const pct = (have, need) => !need ? 0 : have >= need ? 100 : Math.min(99, Math.round(have / need * 100));
+const bayStatus = b => b.status === 'supervisor' ? 'recount' : b.status;
+// Where one warehouse stands. A bay that needs two counts is worth two in the score.
+function siteProgress(site) {
+  const bays = X.st.bays.filter(b => b.site_id === site.id && !b.closed_at && (!site.uses_bays || !b.hidden));
+  const req = site.counts_required, by = Array.from({ length: req }, () => 0), st = {};
+  bays.forEach(b => {
+    b.rounds.forEach(r => { if (r.submitted && r.n <= req) by[r.n - 1]++; });
+    st[bayStatus(b)] = (st[bayStatus(b)] || 0) + 1;
+  });
+  return { site, bays: bays.length, by, st, have: by.reduce((a, n) => a + n, 0), need: bays.length * req };
+}
+function boardSummary() {
+  const all = X.st.sites.map(siteProgress), sum = f => all.reduce((a, p) => a + f(p), 0);
+  const have = sum(p => p.have), need = sum(p => p.need), re = sum(p => p.st.recount || 0);
+  const row = (label, n, of) => `<div class="prow"><span>${label}</span><div class="mini"><i style="width:${of ? n / of * 100 : 0}%"></i></div><b>${n} / ${of}</b></div>`;
+  const card = p => `<div class="card panel wh"><div class="hd"><h3>${esc(p.site.name)}</h3><span class="pc">${pct(p.have, p.need)}%</span></div>
+    <div class="stack">${SEGMENTS.map(([k]) => p.st[k] ? `<i class="seg-${k}" style="flex:${p.st[k]}"></i>` : '').join('')}</div>
+    ${p.by.map((n, i) => row('Count ' + (i + 1), n, p.bays)).join('')}
+    ${p.by.length < 2 ? '<div class="prow na"><span>Count 2</span><em>Not needed here</em></div>' : ''}
+    <div class="prow"><span>To recount</span><em class="${p.st.recount ? 'neg' : ''}">${p.st.recount || 0} bays</em></div>
+    ${row('Finished', p.st.done || 0, p.bays)}${p.site.closed_at ? '<div class="muted">CLOSED</div>' : ''}</div>`;
+  return `<div class="card panel overall"><div><div class="muted">Whole count</div><div class="score">${pct(have, need)}%</div></div>
+      <div class="grow"><div class="prog"><i style="width:${need ? have / need * 100 : 0}%"></i></div><div class="muted">${have} of ${need} bay counts done. A bay that needs two counts is counted twice here.</div></div>
+      <div class="kp"><b>${sum(p => p.st.done || 0)} / ${sum(p => p.bays)}</b>bays finished</div><div class="kp"><b class="${re ? 'neg' : ''}">${re}</b>to recount</div></div>
+    <div class="whs">${all.map(card).join('')}</div>
+    <div class="legend">${SEGMENTS.map(([k, l]) => `<span><i class="seg-${k}"></i>${l}</span>`).join('')}</div>`;
+}
+function boardFilters() {
+  const sites = X.st.sites.filter(x => x.uses_bays);
+  if (!sites.some(x => x.id === X.bsite)) X.bsite = null;
+  return `<div class="bfilters">${sites.length > 1 ? [{ id: null, name: 'All' }, ...sites].map(x => `<button class="chip ${X.bsite === x.id ? 'on' : ''}" data-a="bsite" data-id="${x.id || ''}">${esc(x.name)}</button>`).join('') : ''}
+      <input id="bsearch" class="searchbox" placeholder="Find a bay or warehouse" autocomplete="off" value="${esc(X.bq)}"></div>
+    <div class="bfilters"><span class="muted">Show:</span>${BOARD_SHOW.map(([k, l]) => `<button class="chip ${X.bshow === k ? 'on' : ''}" data-a="bshow" data-k="${k}">${l}</button>`).join('')}</div>`;
+}
+// Every word typed must be in the bay name, or start a word of the warehouse name.
+function bayMatches(name, warehouse, q) {
+  const n = name.toLowerCase(), w = warehouse.toLowerCase().split(/\s+/);
+  return q.toLowerCase().split(/\s+/).filter(Boolean).every(t => n.includes(t) || (t.length > 1 && w.some(x => x.startsWith(t))));
+}
+function boardGrid() {
+  const s = X.st;
+  if (!s.bays.some(b => !b.hidden)) return '<p class="muted">No bays yet. Add them in Settings, under Bays.</p>';
+  return s.sites.filter(x => x.uses_bays && (!X.bsite || x.id === X.bsite)).map(site => {
+    const groups = {};
+    s.bays.filter(b => b.site_id === site.id && !b.hidden && (X.bshow === 'all' || bayStatus(b) === X.bshow) && bayMatches(b.name, site.name, X.bq))
+      .forEach(b => (groups[b.aisle || 'Other'] = groups[b.aisle || 'Other'] || []).push(b));
+    return Object.entries(groups).map(([a, list]) => `<div class="muted" style="margin:6px 0 4px"><b>${esc(site.name)} · ${esc(aisleName(a))}</b></div><div class="grid">${list.map(b =>
+      `<button class="bay st-${b.status}" data-a="bay" data-id="${b.id}"><b>${esc(b.name)}</b><span>${ST[b.status]}${b.status === 'counting' || b.status === 'recount' ? ' · count ' + b.n : ''}</span><span>${esc(b.active.join(', '))}</span></button>`).join('')}</div>`).join('');
+  }).join('') || '<p class="muted">No bays match.</p>';
+}
+
 const VIEWS = {
   board() {
     const s = X.st;
     const pend = s.devices.filter(d => !d.approved && !d.revoked);
-    const tiles = s.sites.map(site => {
-      const bays = s.bays.filter(b => b.site_id === site.id && !b.closed_at);
-      const done = bays.filter(b => b.status === 'done').length;
-      const ls = bays.flatMap(b => X.linesByBay.get(b.id) || []);
-      const re = ls.filter(l => l.status === 'recount' || l.status === 'supervisor').length;
-      return `<div class="card panel"><h3>${esc(site.name)}</h3><div class="big">${site.uses_bays ? `${done} / ${bays.length} bays` : `${ls.filter(l => l.status === 'done').length} / ${ls.length} items`}</div>
-        <div class="muted">${re} to recount · ${site.closed_at ? 'CLOSED' : site.counts_required + (site.counts_required > 1 ? ' counts' : ' count')}</div>
-        <div class="prog"><i style="width:${site.uses_bays ? (bays.length ? done / bays.length * 100 : 0) : (ls.length ? ls.filter(l => l.status === 'done').length / ls.length * 100 : 0)}%"></i></div></div>`;
-    }).join('');
-    const grids = s.sites.filter(x => x.uses_bays).map(site => {
-      const groups = {};
-      s.bays.filter(b => b.site_id === site.id).forEach(b => (groups[b.aisle || 'Other'] = groups[b.aisle || 'Other'] || []).push(b));
-      return Object.entries(groups).map(([a, list]) => `<div class="muted" style="margin:6px 0 4px"><b>${esc(site.name)} · ${esc(aisleName(a))}</b></div><div class="grid">${list.map(b =>
-        `<button class="bay st-${b.status}" data-a="bay" data-id="${b.id}"><b>${esc(b.name)}</b><span>${ST[b.status]}${b.status === 'counting' || b.status === 'recount' ? ' · count ' + b.n : ''}</span><span>${esc(b.active.join(', '))}</span></button>`).join('')}</div>`).join('');
-    }).join('');
     return `${pend.length ? `<div class="warnbox">${pend.map(d => `New device: <b>${esc(d.people.join(', '))}</b> <button class="btn small primary" data-a="device" data-id="${d.id}">Approve</button>`).join(' &nbsp; ')}</div>` : ''}
-      <div class="tiles">${tiles}</div>${grids || '<p class="muted">No bays yet. Add them in Settings, under Bays.</p>'}
+      ${boardSummary()}${boardFilters()}<div id="bgrid">${boardGrid()}</div>
       <div class="card panel"><h3>Tablets and phones</h3><div class="scroll"><table class="t"><tr><th>Device</th><th>People</th><th>Counting now</th><th>Last contact</th><th class="r">Not sent</th><th></th></tr>
       ${s.devices.map(d => `<tr><td>${esc(d.name || '(unnamed)')} ${d.revoked ? '<span class="pill bad">Removed</span>' : d.approved ? '' : '<span class="pill warn">Waiting</span>'}</td><td>${esc(d.people.join(', '))}</td><td>${esc(X.x.counting[d.id] || '')}</td><td>${ago(d.last_seen)}</td><td class="r">${d.unsent || ''}</td><td><button class="btn small" data-a="device" data-id="${d.id}">${d.approved ? 'Edit' : 'Approve'}</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">No devices have joined yet.</td></tr>'}</table></div></div>`;
   },
@@ -1021,6 +1063,8 @@ document.addEventListener('click', async e => {
     else if (a === 'refresh') await refresh(true);
     else if (a === 'vonly') { X.vonly = d.k; X.more = 1; render(); }
     else if (a === 'bfilter') { X.bfilter = d.k; render(); }
+    else if (a === 'bsite') { X.bsite = +d.id || null; render(); }
+    else if (a === 'bshow') { X.bshow = d.k; render(); }
     else if (a === 'sort') {
       const k = viewKey(), now = X.sort[k], first = d.num ? -1 : 1, col = d.sort;   // numbers start biggest first
       if (!now || now.col !== col) X.sort[k] = { col, dir: first }; else if (now.dir === first) now.dir = -first; else delete X.sort[k];
