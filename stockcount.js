@@ -740,10 +740,21 @@ function allRows() {
 
 // ---------------------------------------------------------------- dialogs
 function dialog(html) {
-  const d = $('dlg'); d.innerHTML = `<div class="dlg">${html}</div>`;
+  const d = $('dlg'); d.innerHTML = `<div class="dlg"><button type="button" class="dx" data-x aria-label="Close">×</button>${html}</div>`;
+  clickAway(d); delete d.dataset.dirty;
   if (!d.open) d.showModal();
   d.querySelectorAll('[data-x]').forEach(b => b.onclick = () => d.close());
   return d;
+}
+// Clicking outside a pop-up closes it, unless something in it has been typed or picked.
+function clickAway(d) {
+  if (d.dataset.away) return;
+  d.dataset.away = '1';
+  const outside = e => { const r = d.getBoundingClientRect(); return e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
+  let began = false;   // a text selection dragged out of the box must not close it
+  d.addEventListener('pointerdown', e => { began = outside(e); });
+  d.addEventListener('click', e => { if (began && outside(e) && !d.dataset.dirty) d.close(); began = false; });
+  ['input', 'change'].forEach(t => d.addEventListener(t, () => { d.dataset.dirty = '1'; }));
 }
 const closeBtn = '<div class="btns"><button class="btn" data-x>Close</button></div>';
 async function act(fn, ok) {
