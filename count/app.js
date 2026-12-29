@@ -7,7 +7,7 @@ const KEY = 'sb_publishable_5rAinfDT1K9kwEQnqYwlOA_-C5tk_6h';
 const IDLE_MS = 30 * 60 * 1000;
 
 const S = { client: null, token: null, event: null, people: [], state: null, catalog: null, queue: [], photos: [], modes: {},
-  screen: null, bayId: null, filter: 'todo', q: '', sending: false, offline: false, lastTouch: Date.now(), err: '' };
+  screen: null, bayId: null, filter: 'todo', q: '', lq: '', sending: false, offline: false, lastTouch: Date.now(), err: '' };
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 const num = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -359,7 +359,7 @@ async function openBay(id) {
     } else S.modes[key] = mine ? 'help' : 'fresh';
     await kvSet('modes', S.modes);
   }
-  S.bayId = id; S.bayN = b.n; S.screen = 'bay';
+  S.bayId = id; S.bayN = b.n; S.screen = 'bay'; S.lq = '';
   if (!b.mine) { await enqueue([{ type: 'open', ...base(b) }]); b.mine = true; }
   window.scrollTo(0, 0); render();
 }
@@ -408,6 +408,7 @@ function renderBay(b) {
   $('app').innerHTML = `
     <div class="bayhead"><div class="grow">${siteOf(b)}<h1>Bay ${esc(b.name)}</h1></div><button class="btn small" data-a="back">All bays</button></div>
     <p class="lead">${title}. Count in <b>cases</b>.</p>${active}
+    ${new Set([...listKeys, ...byKey.keys()]).size > 4 ? `<input id="lq" type="search" autocomplete="off" placeholder="Search the items in this bay" value="${esc(S.lq)}"><p class="lead" id="lqnone" hidden>Not on this bay's list. Use + Add item.</p>` : ''}
     ${b.list.length ? `<h2>${b.recount ? 'Count these' : 'On the list'}${missing ? ` · ${missing} to answer` : ''}</h2>` : ''}
     ${b.list.map(x => { const es = byKey.get(x.key); return `<div class="card ${es ? 'answered' : ''}">${nameHtml(x)}${es ? piles(es) : ''}
       <div class="acts"><button class="btn small primary" data-a="qty" data-k="${esc(x.key)}">${es ? 'Add a pile' : 'Enter cases'}</button>
@@ -418,6 +419,16 @@ function renderBay(b) {
     <button class="btn warn wide" data-a="unknown">Can't find this item</button>
     <div class="bar"><div class="row"><button class="btn" data-a="leave">Leave bay</button>
       <button class="btn primary" data-a="submit">${!v.entries.length && !b.list.length ? 'This bay is empty' : 'Submit bay'}</button></div></div>`;
+  const lq = $('lq');
+  if (lq) { lq.oninput = () => { S.lq = lq.value; filterList(); }; filterList(); } else S.lq = '';
+}
+
+// Narrows the cards in an open bay to the words typed: "12oz cup" finds "12 oz ... Cup".
+function filterList() {
+  const words = S.lq.toLowerCase().split(/\s+/).filter(Boolean), cards = [...document.querySelectorAll('#app .card')];
+  let shown = 0;
+  cards.forEach(c => { const t = c.textContent.toLowerCase().replace(/\s+/g, ''); c.hidden = !words.every(w => t.includes(w)); if (!c.hidden) shown++; });
+  if ($('lqnone')) $('lqnone').hidden = !words.length || shown > 0;
 }
 
 // ---------------------------------------------------------------- item search and quantity
@@ -464,7 +475,7 @@ function quantity(key, after) {
   const notice = have.length ? `<div class="banner warn">Already in this bay: ${num(have.reduce((s, e) => s + Number(e.qty), 0))} cases. This adds another pile.</div>` : '';
   qtyForm(`<div class="card">${nameHtml(x)}</div>${notice}`, async q => {
     await enqueue([entryEv(b, key, q.qty, { damaged: q.damaged, note: q.note })].concat(after || []));
-    closeSheet(); toast(`Saved ${num(q.qty)} cases`);
+    S.lq = ''; closeSheet(); toast(`Saved ${num(q.qty)} cases`);
   });
 }
 
