@@ -1,6 +1,6 @@
 // Stock count control desk. See docs/stock-count-spec.md.
 'use strict';
-const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, checked: new Set(), people: new Map(), varOk: new Map(), linePeople: new Map(), sort: {}, filt: {}, issue: 'counts', x: { staff: [], teams: [], counting: {}, requests: [], issues: [] }, knownReq: null, vsite: null, bymode: 'bay', bfilter: 'all', open: new Set(), more: 1, zsel: new Set(), showRemoved: false, tab: 'board', bsite: null, bshow: 'all', bq: '', rsite: null, paper: { site: null, bay: null, col: 1, extra: {} }, vq: '', vonly: 'all', bayFilter: '',
+const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, checked: new Set(), people: new Map(), varOk: new Map(), linePeople: new Map(), sort: {}, filt: {}, issue: 'counts', x: { staff: [], teams: [], counting: {}, requests: [], issues: [] }, knownReq: null, vsite: null, bymode: 'bay', bfilter: 'all', open: new Set(), more: 1, zsel: new Set(), showRemoved: false, tab: 'board', bsite: null, bshow: 'all', bq: '', rsite: null, itype: { products: '', counts: '' }, isel: new Set(), paper: { site: null, bay: null, col: 1, extra: {} }, vq: '', vonly: 'all', bayFilter: '',
   baySite: null, bayText: '', sel: new Set(),
   zeros: true, backup: false, lastBackup: 0, busy: false, photoUrls: {} };
 const TABS = [['board', 'Board'], ['approvals', 'Approvals'], ['teams', 'Teams'], ['variance', 'Counts & variance'], ['issues', 'Issues'], ['paper', 'Paper Entry'], ['setup', 'Settings'], ['finish', 'Finish']];
@@ -52,7 +52,8 @@ async function refresh(force) {
       X.itemMap = new Map(X.items.map(i => [i[0], { id: i[0], desc: i[1], status: i[2], cost: Number(i[3]), cls: i[4] }]));
       X.itemsFor = X.ev + '|' + st.event.snapshot_at;
     }
-    const [checked, people, varOk, extra] = await Promise.all([rpc('sc_checked_items', { p_event: X.ev }), rpc('sc_bay_people', { p_event: X.ev }), rpc('sc_var_accepted', { p_event: X.ev }), rpc('sc_desk_extra', { p_event: X.ev })]);
+    const [checked, people, varOk, extra, dismissed] = await Promise.all([rpc('sc_checked_items', { p_event: X.ev }), rpc('sc_bay_people', { p_event: X.ev }), rpc('sc_var_accepted', { p_event: X.ev }), rpc('sc_desk_extra', { p_event: X.ev }), rpc('sc_dismissed_keys', { p_event: X.ev })]);
+    X.dismissed = new Set(dismissed);
     X.x = extra;
     X.varOk = new Map(varOk.map(([s, i, f]) => [s + '|' + i, Number(f)]));
     X.checked = new Set(checked); X.people = new Map(); X.linePeople = new Map();
@@ -196,27 +197,73 @@ function nonActiveDialog(id) {
 function attention() {
   const s = X.st, out = [];
   // Anything about which product it is goes to the Products list; the rest is about the counting.
-  const add = (rank, title, sub, btn, data) => out.push({ rank, title, sub, btn, data, products: /data-a="(nonactive|report)"/.test(data) });
-  X.x.issues.forEach(i => { const b = X.bayById.get(i.bay); add(i.kind === 'Send a supervisor' ? 0 : 1, `${i.kind}${b ? ': bay ' + bayName(b) : ''}`,
-    `${i.note ? i.note + ' · ' : ''}${i.people.join(', ')} · ${ago(i.at)}`, 'Done', `data-a="resolve" data-id="${i.id}"`); });
-  s.held.forEach(h => add(1, `Two tablets counted bay ${bayName(X.bayById.get(h.bay))} (count ${h.n}) without seeing each other`, `${h.people.join(', ')} · ${h.entries} figures on hold`, 'Sort out', `data-a="held" data-round="${h.round}" data-dev="${h.device}"`));
-  s.rejects.forEach(r => add(1, `An action from ${r.device || 'a tablet'} could not be saved`, `${r.error} · ${JSON.stringify({ type: r.payload.type, key: r.payload.key, qty: r.payload.qty, bay: (X.bayById.get(+r.payload.bay_id) || {}).name })}`, 'Dismiss all', 'data-a="ack" data-w="rejects"'));
-  s.lines.filter(l => l.status === 'supervisor').forEach(l => add(2, `No two counts agree: ${lineName(l)}`, `Bay ${bayName(X.bayById.get(l.bay))} · counts ${Object.values(l.vals).join(', ')}`, 'Decide', `data-a="line" data-id="${l.id}"`));
-  nonActive().forEach(([id, lines]) => add(3, `Non-active: ${item(id).desc}`,
-    `${item(id).status || 'No status'} · ${[...new Set(lines.map(l => bayName(X.bayById.get(l.bay))))].join(', ')}`, 'Check', `data-a="nonactive" data-id="${esc(id)}"`));
-  largeVars().forEach(v => add(3, `Large variance: ${item(v.id).desc}`,
-    `${v.site.name} · book ${n2(v.c.book)}, counted ${n2(v.c.final)} · ${jd(v.value)}`, 'Review', `data-a="bigvar" data-site="${v.site.id}" data-id="${esc(v.id)}"`));
-  s.reports.forEach(r => { const b = X.bayById.get(r.bay_id); add(3, `Wrong item reported in bay ${bayName(b)}`, `Listed: ${r.from_key.startsWith('U:') ? 'unidentified' : item(r.from_key).desc} → team says: ${item(r.to_key).desc}`, 'Review', `data-a="report" data-id="${r.id}"`); });
-  if (s.late.length) add(3, `${s.late.length} figure(s) arrived after a bay was submitted`, 'They are included. Check the bay: ' + [...new Set(s.late.map(x => bayName(X.bayById.get(x.bay))))].join(', '), 'Seen', 'data-a="ack" data-w="late"');
-  s.lines.filter(l => l.status === 'recount').sort((a, b) => lineCost(b) - lineCost(a)).forEach(l => add(4, `Recount: ${lineName(l)}`, `Bay ${bayName(X.bayById.get(l.bay))} · counts ${Object.values(l.vals).join(', ')} · about ${jd(lineCost(l))} apart`, 'Open', `data-a="line" data-id="${l.id}"`));
-  s.bays.filter(b => b.overlap.length && !b.closed_at).forEach(b => add(5, `Same person in two counts: bay ${bayName(b)}`, b.overlap.join(', '), 'Open', `data-a="bay" data-id="${b.id}"`));
-  s.bays.filter(b => b.status === 'counting' && !b.hidden && b.last && Date.now() - new Date(b.last) > s.event.idle_minutes * 60000).forEach(b => add(5, `Bay ${bayName(b)} has been idle`, `Last figure ${ago(b.last)}`, 'Open', `data-a="bay" data-id="${b.id}"`));
-  s.devices.filter(d => d.approved && !d.revoked && Date.now() - new Date(d.last_seen) > s.event.silent_minutes * 60000).forEach(d => add(6, `${d.name || d.people.join(', ')} has not reported since ${ago(d.last_seen)}`, d.unsent ? `${d.unsent} not sent at last contact` : '', 'Device', `data-a="device" data-id="${d.id}"`));
-  return out.sort((a, b) => a.rank - b.rank);
+  const add = (rank, type, key, title, sub, btn, data, bulk) => out.push({ rank, type, key, title, sub, btn, data, bulk, products: /data-a="(nonactive|report)"/.test(data) });
+  X.x.issues.forEach(i => { const b = X.bayById.get(i.bay); add(i.kind === 'Send a supervisor' ? 0 : 1, i.kind, 'issue:' + i.id, `${i.kind}${b ? ': bay ' + bayName(b) : ''}`,
+    `${i.note ? i.note + ' · ' : ''}${i.people.join(', ')} · ${ago(i.at)}`, 'Done', `data-a="resolve" data-id="${i.id}"`, { kind: 'resolve', id: i.id }); });
+  s.held.forEach(h => add(1, 'Two tablets', `held:${h.round}:${h.device}`, `Two tablets counted bay ${bayName(X.bayById.get(h.bay))} (count ${h.n}) without seeing each other`, `${h.people.join(', ')} · ${h.entries} figures on hold`, 'Sort out', `data-a="held" data-round="${h.round}" data-dev="${h.device}"`));
+  s.rejects.forEach((r, i) => add(1, 'Not saved', 'reject:' + i, `An action from ${r.device || 'a tablet'} could not be saved`, `${r.error} · ${JSON.stringify({ type: r.payload.type, key: r.payload.key, qty: r.payload.qty, bay: (X.bayById.get(+r.payload.bay_id) || {}).name })}`, 'Dismiss all', 'data-a="ack" data-w="rejects"', { kind: 'ack', id: 'rejects' }));
+  s.lines.filter(l => l.status === 'supervisor').forEach(l => add(2, 'No two counts agree', 'line:' + l.id, `No two counts agree: ${lineName(l)}`, `Bay ${bayName(X.bayById.get(l.bay))} · counts ${Object.values(l.vals).join(', ')}`, 'Decide', `data-a="line" data-id="${l.id}"`));
+  nonActive().forEach(([id, lines]) => add(3, 'Non-active item', 'na:' + id, `Non-active: ${item(id).desc}`,
+    `${item(id).status || 'No status'} · ${[...new Set(lines.map(l => bayName(X.bayById.get(l.bay))))].join(', ')}`, 'Check', `data-a="nonactive" data-id="${esc(id)}"`, { kind: 'check', id }));
+  largeVars().forEach(v => add(3, 'Large variance', `var:${v.site.id}:${v.id}:${v.c.final}`, `Large variance: ${item(v.id).desc}`,
+    `${v.site.name} · book ${n2(v.c.book)}, counted ${n2(v.c.final)} · ${jd(v.value)}`, 'Review', `data-a="bigvar" data-site="${v.site.id}" data-id="${esc(v.id)}"`, { kind: 'dismiss' }));
+  s.reports.forEach(r => { const b = X.bayById.get(r.bay_id); add(3, 'Wrong item', 'report:' + r.id, `Wrong item reported in bay ${bayName(b)}`, `Listed: ${r.from_key.startsWith('U:') ? 'unidentified' : item(r.from_key).desc} → team says: ${item(r.to_key).desc}`, 'Review', `data-a="report" data-id="${r.id}"`); });
+  if (s.late.length) add(3, 'Late figures', 'late', `${s.late.length} figure(s) arrived after a bay was submitted`, 'They are included. Check the bay: ' + [...new Set(s.late.map(x => bayName(X.bayById.get(x.bay))))].join(', '), 'Seen', 'data-a="ack" data-w="late"', { kind: 'ack', id: 'late' });
+  s.lines.filter(l => l.status === 'recount').sort((a, b) => lineCost(b) - lineCost(a)).forEach(l => add(4, 'Recount', 'recount:' + l.id, `Recount: ${lineName(l)}`, `Bay ${bayName(X.bayById.get(l.bay))} · counts ${Object.values(l.vals).join(', ')} · about ${jd(lineCost(l))} apart`, 'Open', `data-a="line" data-id="${l.id}"`, { kind: 'print', id: l.id }));
+  s.bays.filter(b => b.overlap.length && !b.closed_at).forEach(b => add(5, 'Same person twice', `overlap:${b.id}:${b.overlap.join(',')}`, `Same person in two counts: bay ${bayName(b)}`, b.overlap.join(', '), 'Open', `data-a="bay" data-id="${b.id}"`, { kind: 'dismiss' }));
+  s.bays.filter(b => b.status === 'counting' && !b.hidden && b.last && Date.now() - new Date(b.last) > s.event.idle_minutes * 60000).forEach(b => add(5, 'Idle bay', `idle:${b.id}:${b.last}`, `Bay ${bayName(b)} has been idle`, `Last figure ${ago(b.last)}`, 'Open', `data-a="bay" data-id="${b.id}"`, { kind: 'dismiss' }));
+  s.devices.filter(d => d.approved && !d.revoked && Date.now() - new Date(d.last_seen) > s.event.silent_minutes * 60000).forEach(d => add(6, 'Silent tablet', `silent:${d.id}:${d.last_seen}`, `${d.name || d.people.join(', ')} has not reported since ${ago(d.last_seen)}`, d.unsent ? `${d.unsent} not sent at last contact` : '', 'Device', `data-a="device" data-id="${d.id}"`, { kind: 'dismiss' }));
+  return out.filter(a => !(a.bulk && a.bulk.kind === 'dismiss' && X.dismissed.has(a.key))).sort((a, b) => a.rank - b.rank);
 }
 
 // ---------------------------------------------------------------- render
-const attRow = a => `<div class="att"><div class="grow"><b>${esc(a.title)}</b><div class="muted">${esc(a.sub)}</div></div><button class="btn small" ${a.data}>${a.btn}</button></div>`;
+const tickBox = key => `<input type="checkbox" class="ik" data-key="${esc(key)}" aria-label="Tick" ${X.isel.has(key) ? 'checked' : ''}>`;
+const attRow = a => `<div class="att">${a.bulk ? tickBox(a.key) : '<span class="nk"></span>'}<div class="grow"><b>${esc(a.title)}</b><div class="muted">${esc(a.sub)}</div></div>${
+  a.bulk && a.bulk.kind === 'dismiss' ? `<button class="btn small" data-a="dismiss" data-key="${esc(a.key)}">Done</button>` : ''}<button class="btn small" ${a.data}>${a.btn}</button></div>`;
+
+// ---------------------------------------------------------------- issue lists: filter by type, act on the ticked ones
+const UNKNOWN = 'Could not find';
+const openUnknowns = () => X.st.unknowns.filter(u => u.status !== 'matched' && u.status !== 'not_stock');
+// What is on screen for this list and type, in the shape the bulk buttons work on.
+function issueRows(tab, att = attention()) {
+  const type = X.itype[tab], rows = att.filter(a => a.products === (tab === 'products') && (!type || a.type === type));
+  const unk = tab === 'products' && (!type || type === UNKNOWN) ? openUnknowns().map(u => ({ key: 'unk:' + u.id, bulk: { kind: 'notstock', id: u.id } })) : [];
+  return rows.concat(unk);
+}
+function typeChips(tab, list) {
+  const counts = new Map(); list.forEach(a => counts.set(a.type, (counts.get(a.type) || 0) + 1));
+  if (tab === 'products' && openUnknowns().length) counts.set(UNKNOWN, openUnknowns().length);
+  if (X.itype[tab] && !counts.has(X.itype[tab])) X.itype[tab] = '';
+  const total = [...counts.values()].reduce((a, n) => a + n, 0);
+  return counts.size ? `<div class="bfilters"><span class="muted">Type:</span>${[['', 'All', total], ...[...counts].map(([k, n]) => [k, k, n])].map(([k, l, n]) => `<button class="chip ${X.itype[tab] === k ? 'on' : ''}" data-a="itype" data-k="${esc(k)}">${esc(l)} (${n})</button>`).join('')}</div>` : '';
+}
+const BULK = [['resolve', 'ack', 'dismiss', 'Mark done'], ['check', 'Confirm items correct'], ['print', 'Print recount sheet'], ['notstock', 'Not our stock']];
+const ticked = tab => issueRows(tab).filter(r => r.bulk && X.isel.has(r.key));
+function bulkBar(tab) {
+  const can = issueRows(tab).filter(r => r.bulk);
+  if (!can.length) return '';
+  const sel = can.filter(r => X.isel.has(r.key));
+  return `<div class="bar2"><label class="muted"><input type="checkbox" class="ikall" ${sel.length === can.length ? 'checked' : ''}> Tick all shown</label><span class="muted">${sel.length} ticked</span>${
+    BULK.map(g => { const label = g[g.length - 1], kinds = g.slice(0, -1), n = sel.filter(r => kinds.includes(r.bulk.kind)).length;
+      return n ? `<button class="btn small primary" data-a="bulk" data-k="${kinds[0]}">${label} (${n})</button>` : ''; }).join('')}</div>`;
+}
+async function bulkAct(what) {
+  const tab = X.issue, group = BULK.find(g => g[0] === what), rows = ticked(tab).filter(r => group.slice(0, -1).includes(r.bulk.kind));
+  if (!rows.length) return;
+  if (what === 'print') return printRecounts(false, new Set(rows.map(r => r.bulk.id)));
+  let reason = null;
+  if (what === 'notstock') { reason = prompt(`Why are these ${rows.length} item(s) not our stock?`); if (!reason) return; }
+  else if (!confirm(`${group[group.length - 1]}: ${rows.length} item(s)?`)) return;
+  const of = k => rows.filter(r => r.bulk.kind === k);
+  const ok = await act(async () => {
+    for (const r of of('resolve')) await rpc('sc_issue_resolve', { p_id: r.bulk.id });
+    for (const w of new Set(of('ack').map(r => r.bulk.id))) await rpc('sc_ack', { p_what: w, p_event: X.ev });
+    if (of('dismiss').length) await rpc('sc_dismiss', { p_event: X.ev, p_keys: of('dismiss').map(r => r.key) });
+    for (const r of of('check')) await rpc('sc_item_check', { p_event: X.ev, p_item: r.bulk.id });
+    for (const r of of('notstock')) await rpc('sc_unknown_resolve', { p_unknown: r.bulk.id, p_how: 'not_stock', p_reason: reason });
+  }, 'Done');
+  if (ok) { rows.forEach(r => X.isel.delete(r.key)); render(); }
+}
 const whSelect = (id, cur) => `<select id="${id}" class="inline" aria-label="Warehouse"><option value="">Any warehouse</option>${X.st.sites.filter(x => x.uses_bays).map(x => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
 // QR and code a tablet or phone needs to join; shown on Teams and Settings.
 function joinCard() {
@@ -252,7 +299,7 @@ function render() {
 }
 function bind() {
   const sel = $('evsel');
-  if (sel) sel.onchange = async () => { X.ev = +sel.value; X.bsite = null; X.bq = ''; X.bshow = 'all'; X.rsite = null; X.st = null; X.items = null; X.open = new Set(); X.zsel = new Set(); X.sel = new Set(); X.vsite = null; X.more = 1; try { localStorage.setItem('sc-event', X.ev); } catch (e) {} await act(() => refresh(true)); };
+  if (sel) sel.onchange = async () => { X.ev = +sel.value; X.bsite = null; X.bq = ''; X.bshow = 'all'; X.rsite = null; X.isel = new Set(); X.itype = { products: '', counts: '' }; X.st = null; X.items = null; X.open = new Set(); X.zsel = new Set(); X.sel = new Set(); X.vsite = null; X.more = 1; try { localStorage.setItem('sc-event', X.ev); } catch (e) {} await act(() => refresh(true)); };
   const vq = $('vq'); if (vq) vq.oninput = () => { X.vq = vq.value; X.more = 1; $('vbody').innerHTML = gridBody(); };
   document.querySelectorAll('[data-col]').forEach(el => { el[el.tagName === 'SELECT' ? 'onchange' : 'oninput'] = () => { filters_()[el.dataset.col] = el.value; X.more = 1; $('vbody').innerHTML = gridBody(); }; });
   const bs = $('bsearch'); if (bs) bs.oninput = () => { X.bq = bs.value; $('bgrid').innerHTML = boardGrid(); };
@@ -273,8 +320,8 @@ function recountBays(siteId) {
     .filter(r => r.lines.length);
 }
 const countsText = l => Object.entries(l.vals).map(([n, q]) => `count ${n}: <b>${n2(q)}</b>`).join(', ');
-function printRecounts(figures) {
-  const list = recountBays(X.rsite);
+function printRecounts(figures, only) {
+  const list = only ? recountBays().map(r => ({ b: r.b, lines: r.lines.filter(l => only.has(l.id)) })).filter(r => r.lines.length) : recountBays(X.rsite);
   const w = window.open('', '_blank');
   if (!w) return toast('Allow pop-ups to print', true);
   w.document.write(`<!DOCTYPE html><title>Recount list</title><style>body{font:12px Arial;margin:14px}h1{font-size:18px;margin:0 0 8px}h2{font-size:22px;margin:16px 0 4px}h2 small{font-size:12px;font-weight:400}section{break-inside:avoid}table{width:100%;border-collapse:collapse}td,th{border:1px solid #555;padding:5px;height:20px}th{background:#eee;text-align:left}@page{margin:12mm}</style>
@@ -365,11 +412,14 @@ const VIEWS = {
         <div class="scroll"><table class="t"><tr><th>ID</th><th>Item</th><th>Counts so far</th></tr>${r.lines.map(l => `<tr class="click" data-line="${l.id}"><td>${esc(l.item || l.tag)}</td><td>${esc(lineName(l))}</td><td>${countsText(l)}</td></tr>`).join('')}</table></div></div>`).join('') || '<p class="muted">Nothing to recount.</p>'}`;
   },
   products(list) {
-    return `${list.length ? `<div class="card panel">${list.map(attRow).join('')}</div>` : ''}<h3 class="sech">Items teams could not find</h3>${VIEWS.unknown()}`;
+    const type = X.itype.products, chips = typeChips('products', list), shown = list.filter(a => !type || a.type === type);
+    return `${chips}${bulkBar('products')}${shown.length ? `<div class="card panel">${shown.map(attRow).join('')}</div>` : ''}${
+      !type || type === UNKNOWN ? `<h3 class="sech">Items teams could not find</h3>${VIEWS.unknown()}` : ''}`;
   },
   counts(list) {
     const ready = X.st.bays.filter(b => b.status === 'ready' && !b.hidden);
-    return `<div class="card panel">${list.map(attRow).join('') || '<p class="muted">Nothing needs attention.</p>'}</div>
+    const chips = typeChips('counts', list), type = X.itype.counts, shown = list.filter(a => !type || a.type === type);
+    return `${chips}${bulkBar('counts')}<div class="card panel">${shown.map(attRow).join('') || '<p class="muted">Nothing needs attention.</p>'}</div>
       <div class="card panel"><h3>Ready for Count 2 (${ready.length})</h3>${ready.map(b => `<button class="chip" data-a="bay" data-id="${b.id}">${esc(bayName(b))}</button>`).join(' ') || '<span class="muted">None</span>'}</div>`;
   },
   approvals() {
@@ -401,7 +451,7 @@ const VIEWS = {
   },
   unknown() {
     const list = X.st.unknowns;
-    return `<div class="card panel">${list.map(u => `<div class="att"><div class="grow"><b>${esc(u.tag)} · ${esc(u.label_text)}</b><div class="muted">Bay ${esc(bayName(X.bayById.get(u.bay_id)))} · ${esc(u.people.join(', '))} · ${u.photos.length} photo(s)</div></div>
+    return `<div class="card panel">${list.map(u => `<div class="att">${u.status === 'matched' || u.status === 'not_stock' ? '<span class="nk"></span>' : tickBox('unk:' + u.id)}<div class="grow"><b>${esc(u.tag)} · ${esc(u.label_text)}</b><div class="muted">Bay ${esc(bayName(X.bayById.get(u.bay_id)))} · ${esc(u.people.join(', '))} · ${u.photos.length} photo(s)</div></div>
       <span class="pill ${u.status === 'open' ? 'warn' : u.status === 'matched' ? 'ok' : 'info'}">${u.status === 'matched' ? 'Matched: ' + esc(item(u.matched_id).desc) : u.status === 'not_stock' ? 'Not our stock' : u.status === 'photo_requested' ? 'Waiting for photo' : 'Open'}</span>
       ${u.status === 'matched' || u.status === 'not_stock' ? '' : `<button class="btn small primary" data-a="unknown" data-id="${u.id}">Identify</button>`}</div>`).join('') || '<p class="muted">No unknown items.</p>'}</div>`;
   },
@@ -1115,6 +1165,9 @@ document.addEventListener('click', async e => {
     else if (a === 'vsite') { X.vsite = d.id === 'all' ? 'all' : +d.id; X.vq = ''; X.more = 1; render(); }
     else if (a === 'bymode') { X.bymode = d.k; X.vq = ''; X.more = 1; render(); }
     else if (a === 'issue') { X.issue = d.k; render(); }
+    else if (a === 'itype') { X.itype[X.issue] = d.k; render(); }
+    else if (a === 'bulk') await bulkAct(d.k);
+    else if (a === 'dismiss') await act(() => rpc('sc_dismiss', { p_event: X.ev, p_keys: [d.key] }), 'Cleared');
     else if (a === 'more') { X.more++; render(); }
     else if (a === 'toggle') { X.open.has(d.k) ? X.open.delete(d.k) : X.open.add(d.k); render(); }
     else if (a === 'openall') {
@@ -1182,7 +1235,9 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', async e => {
   const t = e.target;
-  if (t.classList.contains('zk')) { t.checked ? X.zsel.add(t.dataset.key) : X.zsel.delete(t.dataset.key); }
+  if (t.classList.contains('ik')) { t.checked ? X.isel.add(t.dataset.key) : X.isel.delete(t.dataset.key); t.blur(); render(); }
+  else if (t.classList.contains('ikall')) { issueRows(X.issue).filter(r => r.bulk).forEach(r => t.checked ? X.isel.add(r.key) : X.isel.delete(r.key)); t.blur(); render(); }
+  else if (t.classList.contains('zk')) { t.checked ? X.zsel.add(t.dataset.key) : X.zsel.delete(t.dataset.key); }
   else if (t.dataset.set) { if (await act(() => rpc('sc_event_save', { p_event: X.ev, p: { [t.dataset.set]: t.value } }), 'Saved') && t.dataset.set === 'name') await reloadEvents(); }
   else if (t.dataset.opt) await act(() => rpc('sc_event_options', { p_event: X.ev, p: { [t.dataset.opt]: t.value.replace(/,/g, '') } }), 'Saved');
   else if (t.dataset.site && t.dataset.f) await act(() => rpc('sc_site_save', { p_event: X.ev, p: { id: t.dataset.site, [t.dataset.f]: t.value } }), 'Saved');
