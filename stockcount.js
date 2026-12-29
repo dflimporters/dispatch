@@ -352,7 +352,7 @@ function boardSummary() {
   const have = sum(p => p.have), need = sum(p => p.need), re = sum(p => p.st.recount || 0);
   const row = (label, n, of) => `<div class="prow"><span>${label}</span><div class="mini"><i style="width:${of ? n / of * 100 : 0}%"></i></div><b>${n} / ${of}</b></div>`;
   const card = p => `<div class="card panel wh"><div class="hd"><h3>${esc(p.site.name)}</h3><span class="pc">${pct(p.have, p.need)}%</span></div>
-    <div class="stack">${SEGMENTS.map(([k]) => p.st[k] ? `<i class="seg-${k}" style="flex:${p.st[k]}"></i>` : '').join('')}</div>
+    <div class="segbar">${SEGMENTS.map(([k]) => p.st[k] ? `<i class="seg-${k}" style="flex:${p.st[k]}"></i>` : '').join('')}</div>
     ${p.by.map((n, i) => row('Count ' + (i + 1), n, p.bays)).join('')}
     ${p.by.length < 2 ? '<div class="prow na"><span>Count 2</span><em>Not needed here</em></div>' : ''}
     <div class="prow"><span>To recount</span><em class="${p.st.recount ? 'neg' : ''}">${p.st.recount || 0} bays</em></div>
