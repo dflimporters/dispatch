@@ -7,7 +7,7 @@ const KEY = 'sb_publishable_5rAinfDT1K9kwEQnqYwlOA_-C5tk_6h';
 const IDLE_MS = 30 * 60 * 1000;
 
 const S = { client: null, token: null, event: null, people: [], state: null, catalog: null, queue: [], photos: [], modes: {},
-  screen: null, bayId: null, filter: 'todo', q: '', lq: '', sending: false, offline: false, lastTouch: Date.now(), err: '' };
+  screen: null, bayId: null, filter: 'todo', q: '', lq: '', sort: 'recent', sending: false, offline: false, lastTouch: Date.now(), err: '' };
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 const num = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -389,6 +389,13 @@ function piles(list) {
   return `<div class="piles">${list.map(e => `<span class="pile ${e.not_here ? 'nh' : ''}">${e.not_here ? 'Not here' : num(e.qty) + ' cases'}${Number(e.damaged) ? ' (' + num(e.damaged) + ' damaged)' : ''}<button data-a="void" data-e="${e.id}" aria-label="Remove">×</button></span>`).join('')}</div>${list.filter(e => e.note).map(e => `<div class="sub">Note: ${esc(e.note)}</div>`).join('')}`;
 }
 
+// A to Z by item name, or newest first. Items still to be answered have no "newest", so they stay on top.
+function sortItems(items, keyOf, itemOf, last) {
+  const name = x => String(descOf(itemOf(x)) || '');
+  const at = x => last.has(keyOf(x)) ? last.get(keyOf(x)) : Infinity;
+  return [...items].sort(S.sort === 'az' ? (a, c) => name(a).localeCompare(name(c)) : (a, c) => at(a) === at(c) ? 0 : at(c) - at(a));
+}
+
 const siteOf = b => { const s = S.state.sites.find(x => x.id === b.site); return s ? `<small>${esc(s.name)}</small>` : ''; };
 
 function renderBay(b) {
@@ -402,21 +409,24 @@ function renderBay(b) {
   v.entries.forEach(e => { if (!byKey.has(e.key)) byKey.set(e.key, []); byKey.get(e.key).push(e); });
   const listKeys = new Set(b.list.map(x => x.key));
   const extra = [...byKey.keys()].filter(k => !listKeys.has(k));
+  // Entries arrive oldest first, so the later the position the more recently it was added.
+  const last = new Map(v.entries.map((e, i) => [e.key, i]));
+  const list = sortItems(b.list, x => x.key, x => x, last), added = sortItems(extra, k => k, k => byKey.get(k)[0], last);
   const missing = b.list.filter(x => !byKey.has(x.key)).length;
   const title = b.recount ? 'Please count these again' : 'Count ' + b.n;
   const active = b.active.length ? `<div class="banner info">Also counting: ${esc(b.active.join(', '))}</div>` : '';
   $('app').innerHTML = `
     <div class="bayhead"><div class="grow">${siteOf(b)}<h1>Bay ${esc(b.name)}</h1></div><button class="btn small" data-a="back">All bays</button></div>
     <p class="lead">${title}. Count in <b>cases</b>.</p>${active}
+    <div class="adds"><button class="btn primary" data-a="add">+ Add item</button><button class="btn warn" data-a="unknown">Can't find this item</button></div>
     ${new Set([...listKeys, ...byKey.keys()]).size > 4 ? `<input id="lq" type="search" autocomplete="off" placeholder="Search the items in this bay" value="${esc(S.lq)}"><p class="lead" id="lqnone" hidden>Not on this bay's list. Use + Add item.</p>` : ''}
     ${b.list.length ? `<h2>${b.recount ? 'Count these' : 'On the list'}${missing ? ` · ${missing} to answer` : ''}</h2>` : ''}
-    ${b.list.map(x => { const es = byKey.get(x.key); return `<div class="card ${es ? 'answered' : ''}">${nameHtml(x)}${es ? piles(es) : ''}
+    ${new Set([...listKeys, ...byKey.keys()]).size > 1 ? `<div class="whs">${[['recent', 'Recently added'], ['az', 'A to Z']].map(([k, l]) => `<button class="wh ${S.sort === k ? 'on' : ''}" data-a="sort" data-k="${k}">${l}</button>`).join('')}</div>` : ''}
+    ${list.map(x => { const es = byKey.get(x.key); return `<div class="card ${es ? 'answered' : ''}">${nameHtml(x)}${es ? piles(es) : ''}
       <div class="acts"><button class="btn small primary" data-a="qty" data-k="${esc(x.key)}">${es ? 'Add a pile' : 'Enter cases'}</button>
       ${es ? '' : `<button class="btn small" data-a="nothere" data-k="${esc(x.key)}">Not here</button>`}</div></div>`; }).join('')}
     ${extra.length ? `<h2>${b.n > 1 ? 'Added by you' : 'Counted'}</h2>` : ''}
-    ${extra.map(k => { const es = byKey.get(k); return `<div class="card answered">${nameHtml(es[0])}${piles(es)}<div class="acts"><button class="btn small" data-a="qty" data-k="${esc(k)}">Add a pile</button></div></div>`; }).join('')}
-    <button class="btn primary wide" data-a="add">+ Add item</button>
-    <button class="btn warn wide" data-a="unknown">Can't find this item</button>
+    ${added.map(k => { const es = byKey.get(k); return `<div class="card answered">${nameHtml(es[0])}${piles(es)}<div class="acts"><button class="btn small" data-a="qty" data-k="${esc(k)}">Add a pile</button></div></div>`; }).join('')}
     <div class="bar"><div class="row"><button class="btn" data-a="leave">Leave bay</button>
       <button class="btn primary" data-a="submit">${!v.entries.length && !b.list.length ? 'This bay is empty' : 'Submit bay'}</button></div></div>`;
   const lq = $('lq');
@@ -526,6 +536,7 @@ async function action(a, el) {
   const b = curBay();
   if (a === 'filter') { S.filter = S.filter === 'todo' ? 'all' : 'todo'; return render(); }
   if (a === 'bay') return openBay(+el.dataset.b);
+  if (a === 'sort') { S.sort = el.dataset.k; await kvSet('sort', S.sort); return render(); }
   if (a === 'wh') { S.wh = +el.dataset.s || null; return render(); }
   if (a === 'retake') {
     const bay = S.state.bays.find(x => x.id === +el.dataset.b), u = el.dataset.u;
@@ -634,7 +645,7 @@ window.addEventListener('beforeunload', e => { if (S.queue.length || S.photos.le
   S.client = await kvGet('client');
   if (!S.client) { S.client = uuid(); await kvSet('client', S.client); }
   S.token = await kvGet('token'); S.event = await kvGet('event'); S.people = (await kvGet('people')) || [];
-  S.state = await kvGet('state'); S.modes = (await kvGet('modes')) || {};
+  S.state = await kvGet('state'); S.sort = (await kvGet('sort')) || 'recent'; S.modes = (await kvGet('modes')) || {};
   S.joinMode = (await kvGet('joinMode')) || 'pin'; S.code = (await kvGet('code')) || ''; S.seen = {};
   const c = await kvGet('catalog'); if (c) S.catalog = prepCatalog(c);
   S.queue = await allOf('queue'); S.photos = await allOf('photos');
