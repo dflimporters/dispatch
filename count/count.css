@@ -13,6 +13,9 @@ main { max-width:760px; margin:0 auto; padding:12px; }
 h1 { font-size:22px; color:var(--navy); margin:4px 0 10px; }
 h2 { font-size:13px; text-transform:uppercase; letter-spacing:.8px; color:var(--muted); margin:18px 0 8px; }
 .lead { color:var(--muted); margin:8px 0 14px; }
+.bayhead { display:flex; align-items:center; gap:10px; background:var(--navy); color:#fff; border-bottom:5px solid var(--gold); border-radius:12px; padding:10px 14px; margin-bottom:10px; }
+.bayhead .grow { flex:1; min-width:0; } .bayhead small { font-size:13px; font-weight:700; opacity:.8; }
+.bayhead h1, #sheet .bayhead h1 { color:#fff; font-size:40px; line-height:1.1; margin:0; overflow-wrap:anywhere; }
 input, textarea, select { font:inherit; font-size:18px; width:100%; padding:13px 12px; border:2px solid var(--border); border-radius:10px; background:#fff; color:var(--text); }
 input:focus, textarea:focus { outline:none; border-color:var(--navy); }
 label { display:block; font-size:13px; font-weight:700; color:var(--muted); margin:12px 0 5px; }

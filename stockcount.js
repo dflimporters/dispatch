@@ -1,6 +1,6 @@
 // Stock count control desk. See docs/stock-count-spec.md.
 'use strict';
-const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, checked: new Set(), people: new Map(), varOk: new Map(), linePeople: new Map(), sort: {}, filt: {}, issue: 'counts', x: { staff: [], teams: [], counting: {}, requests: [], issues: [] }, knownReq: null, vsite: null, bymode: 'bay', bfilter: 'all', open: new Set(), more: 1, zsel: new Set(), showRemoved: false, tab: 'board', bsite: null, bshow: 'all', bq: '', paper: { site: null, bay: null, col: 1, extra: {} }, vq: '', vonly: 'all', bayFilter: '',
+const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, checked: new Set(), people: new Map(), varOk: new Map(), linePeople: new Map(), sort: {}, filt: {}, issue: 'counts', x: { staff: [], teams: [], counting: {}, requests: [], issues: [] }, knownReq: null, vsite: null, bymode: 'bay', bfilter: 'all', open: new Set(), more: 1, zsel: new Set(), showRemoved: false, tab: 'board', bsite: null, bshow: 'all', bq: '', rsite: null, paper: { site: null, bay: null, col: 1, extra: {} }, vq: '', vonly: 'all', bayFilter: '',
   baySite: null, bayText: '', sel: new Set(),
   zeros: true, backup: false, lastBackup: 0, busy: false, photoUrls: {} };
 const TABS = [['board', 'Board'], ['approvals', 'Approvals'], ['teams', 'Teams'], ['variance', 'Counts & variance'], ['issues', 'Issues'], ['paper', 'Paper Entry'], ['setup', 'Settings'], ['finish', 'Finish']];
@@ -252,7 +252,7 @@ function render() {
 }
 function bind() {
   const sel = $('evsel');
-  if (sel) sel.onchange = async () => { X.ev = +sel.value; X.bsite = null; X.bq = ''; X.bshow = 'all'; X.st = null; X.items = null; X.open = new Set(); X.zsel = new Set(); X.sel = new Set(); X.vsite = null; X.more = 1; try { localStorage.setItem('sc-event', X.ev); } catch (e) {} await act(() => refresh(true)); };
+  if (sel) sel.onchange = async () => { X.ev = +sel.value; X.bsite = null; X.bq = ''; X.bshow = 'all'; X.rsite = null; X.st = null; X.items = null; X.open = new Set(); X.zsel = new Set(); X.sel = new Set(); X.vsite = null; X.more = 1; try { localStorage.setItem('sc-event', X.ev); } catch (e) {} await act(() => refresh(true)); };
   const vq = $('vq'); if (vq) vq.oninput = () => { X.vq = vq.value; X.more = 1; $('vbody').innerHTML = gridBody(); };
   document.querySelectorAll('[data-col]').forEach(el => { el[el.tagName === 'SELECT' ? 'onchange' : 'oninput'] = () => { filters_()[el.dataset.col] = el.value; X.more = 1; $('vbody').innerHTML = gridBody(); }; });
   const bs = $('bsearch'); if (bs) bs.oninput = () => { X.bq = bs.value; $('bgrid').innerHTML = boardGrid(); };
@@ -263,6 +263,26 @@ function bind() {
     bt.oninput = () => { X.bayText = bt.value; const p = bayPreview(); $('baypreview').innerHTML = p.html; $('bayadd').disabled = !p.fresh.length; };
     bt.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addBays(); } };
   }
+}
+
+// ---------------------------------------------------------------- recount list
+// One row per bay that has items to count again, in warehouse and bay order.
+function recountBays(siteId) {
+  return X.st.bays.filter(b => !b.closed_at && (!siteId || b.site_id === siteId))
+    .map(b => ({ b, lines: (X.linesByBay.get(b.id) || []).filter(l => l.status === 'recount' || l.status === 'supervisor').sort((a, c) => lineName(a).localeCompare(lineName(c))) }))
+    .filter(r => r.lines.length);
+}
+const countsText = l => Object.entries(l.vals).map(([n, q]) => `count ${n}: <b>${n2(q)}</b>`).join(', ');
+function printRecounts(figures) {
+  const list = recountBays(X.rsite);
+  const w = window.open('', '_blank');
+  if (!w) return toast('Allow pop-ups to print', true);
+  w.document.write(`<!DOCTYPE html><title>Recount list</title><style>body{font:12px Arial;margin:14px}h1{font-size:18px;margin:0 0 8px}h2{font-size:22px;margin:16px 0 4px}h2 small{font-size:12px;font-weight:400}section{break-inside:avoid}table{width:100%;border-collapse:collapse}td,th{border:1px solid #555;padding:5px;height:20px}th{background:#eee;text-align:left}@page{margin:12mm}</style>
+    <h1>Recount list${figures ? ' · with figures (desk copy)' : ''}</h1>
+    ${list.map(r => `<section><h2>Bay ${esc(r.b.name)} <small>${esc(X.siteById.get(r.b.site_id).name)} · Counted by: ______________________</small></h2>
+      <table><tr><th style="width:75px">ID</th><th>Item</th>${figures ? '<th style="width:220px">Counts so far</th>' : ''}<th style="width:90px">Cases</th></tr>
+      ${r.lines.map(l => `<tr><td>${esc(l.item || l.tag)}</td><td>${esc(lineName(l))}</td>${figures ? `<td>${countsText(l)}</td>` : ''}<td></td></tr>`).join('')}</table></section>`).join('')}`);
+  w.document.close(); w.focus(); w.print();
 }
 
 // ---------------------------------------------------------------- board
@@ -332,9 +352,17 @@ const VIEWS = {
   issues(att) {
     const products = att.filter(a => a.products), counts = att.filter(a => !a.products);
     const unk = X.st.unknowns.filter(u => u.status === 'open').length, nf = notFound().length;
-    const subs = [['products', 'Products', unk + products.length], ['counts', 'Counts', counts.length], ['notfound', 'Not found yet', nf]];
+    const subs = [['products', 'Products', unk + products.length], ['counts', 'Counts', counts.length], ['recounts', 'Recount list', recountBays().length], ['notfound', 'Not found yet', nf]];
     return `<div class="bar2 subtabs">${subs.map(([k, l, n]) => `<button class="chip ${X.issue === k ? 'on' : ''}" data-a="issue" data-k="${k}">${l}${n ? ' (' + n + ')' : ''}</button>`).join('')}</div>${
-      X.issue === 'products' ? VIEWS.products(products) : X.issue === 'counts' ? VIEWS.counts(counts) : VIEWS.notfound()}`;
+      X.issue === 'products' ? VIEWS.products(products) : X.issue === 'counts' ? VIEWS.counts(counts) : X.issue === 'recounts' ? VIEWS.recounts() : VIEWS.notfound()}`;
+  },
+  recounts() {
+    const sites = X.st.sites.filter(x => x.uses_bays), list = recountBays(X.rsite);
+    return `<div class="bar2 subtabs">${[{ id: null, name: 'All' }, ...sites].map(x => `<button class="chip ${X.rsite === x.id ? 'on' : ''}" data-a="rsite" data-id="${x.id || ''}">${esc(x.name)}</button>`).join('')}
+        <span class="grow"></span>${list.length ? '<button class="btn small primary" data-a="rprint">Print for teams</button><button class="btn small" data-a="rprint" data-k="figures">Print with figures</button>' : ''}</div>
+      <p class="muted" style="margin-bottom:8px">Bays with items whose counts do not match. The team copy leaves the figures off.</p>
+      ${list.map(r => `<div class="card panel"><h3><button class="chip" data-a="bay" data-id="${r.b.id}">${esc(bayName(r.b))}</button> ${r.lines.length} item(s)${r.b.status === 'counting' ? ' <span class="pill info">Being counted</span>' : ''}</h3>
+        <div class="scroll"><table class="t"><tr><th>ID</th><th>Item</th><th>Counts so far</th></tr>${r.lines.map(l => `<tr class="click" data-line="${l.id}"><td>${esc(l.item || l.tag)}</td><td>${esc(lineName(l))}</td><td>${countsText(l)}</td></tr>`).join('')}</table></div></div>`).join('') || '<p class="muted">Nothing to recount.</p>'}`;
   },
   products(list) {
     return `${list.length ? `<div class="card panel">${list.map(attRow).join('')}</div>` : ''}<h3 class="sech">Items teams could not find</h3>${VIEWS.unknown()}`;
@@ -1065,6 +1093,8 @@ document.addEventListener('click', async e => {
     else if (a === 'bfilter') { X.bfilter = d.k; render(); }
     else if (a === 'bsite') { X.bsite = +d.id || null; render(); }
     else if (a === 'bshow') { X.bshow = d.k; render(); }
+    else if (a === 'rsite') { X.rsite = +d.id || null; render(); }
+    else if (a === 'rprint') printRecounts(d.k === 'figures');
     else if (a === 'sort') {
       const k = viewKey(), now = X.sort[k], first = d.num ? -1 : 1, col = d.sort;   // numbers start biggest first
       if (!now || now.col !== col) X.sort[k] = { col, dir: first }; else if (now.dir === first) now.dir = -first; else delete X.sort[k];

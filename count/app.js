@@ -387,6 +387,8 @@ function piles(list) {
   return `<div class="piles">${list.map(e => `<span class="pile ${e.not_here ? 'nh' : ''}">${e.not_here ? 'Not here' : num(e.qty) + ' cases'}${Number(e.damaged) ? ' (' + num(e.damaged) + ' damaged)' : ''}<button data-a="void" data-e="${e.id}" aria-label="Remove">×</button></span>`).join('')}</div>${list.filter(e => e.note).map(e => `<div class="sub">Note: ${esc(e.note)}</div>`).join('')}`;
 }
 
+const siteOf = b => { const s = S.state.sites.find(x => x.id === b.site); return s ? `<small>${esc(s.name)}</small>` : ''; };
+
 function renderBay(b) {
   const v = view(b);
   if (b.n == null || v.submitted || b.n !== S.bayN) {
@@ -402,7 +404,7 @@ function renderBay(b) {
   const title = b.recount ? 'Please count these again' : 'Count ' + b.n;
   const active = b.active.length ? `<div class="banner info">Also counting: ${esc(b.active.join(', '))}</div>` : '';
   $('app').innerHTML = `
-    <div class="row"><h1 class="grow">Bay ${esc(b.name)}</h1><button class="btn small" data-a="back">All bays</button></div>
+    <div class="bayhead"><div class="grow">${siteOf(b)}<h1>Bay ${esc(b.name)}</h1></div><button class="btn small" data-a="back">All bays</button></div>
     <p class="lead">${title}. Count in <b>cases</b>.</p>${active}
     ${b.list.length ? `<h2>${b.recount ? 'Count these' : 'On the list'}${missing ? ` · ${missing} to answer` : ''}</h2>` : ''}
     ${b.list.map(x => { const es = byKey.get(x.key); return `<div class="card ${es ? 'answered' : ''}">${nameHtml(x)}${es ? piles(es) : ''}
@@ -521,7 +523,8 @@ async function action(a, el) {
     });
   }
   if (!b) return;
-  if (a === 'back') { S.screen = 'bays'; return render(); }
+  // Backing out with nothing counted is the same as leaving, so the bay does not stay "being counted".
+  if (a === 'back' && view(b).entries.length) { S.screen = 'bays'; return render(); }
   if (a === 'add') return searchSheet('Add item', id => quantity(id));
   if (a === 'qty') return quantity(el.dataset.k);
   if (a === 'unknown') return unknownItem();
@@ -530,7 +533,7 @@ async function action(a, el) {
     await enqueue([{ type: 'void', entry_id: el.dataset.e, bay_id: b.id }]); return render();
   }
   if (a === 'nothere') { await enqueue([entryEv(b, el.dataset.k, 0, { not_here: true })]); render(); return toast('Marked not here'); }
-  if (a === 'leave') {
+  if (a === 'leave' || a === 'back') {
     await enqueue([{ type: 'leave', ...base(b) }]);
     delete S.modes[b.id + '|' + b.n]; await kvSet('modes', S.modes);
     b.mine = false; S.screen = 'bays'; return render();
@@ -540,7 +543,7 @@ async function action(a, el) {
     const missing = b.list.filter(x => !keys.has(x.key));
     if (missing.length) return toast(`Answer every item first (${missing.length} left): enter cases or tap Not here`, true);
     const lines = [...keys].map(k => { const es = v.entries.filter(e => e.key === k); return `<div class="card">${nameHtml(es[0])}<b>${num(es.reduce((s, e) => s + Number(e.qty), 0))} cases</b></div>`; }).join('');
-    const ok = await ask(`Submit bay ${esc(b.name)}?`, (b.n > 1 ? '<div class="banner warn">Is there anything in this bay that is not on this list? Add it first.</div>' : '') + (lines || '<div class="banner info">You are saying this bay is empty.</div>'),
+    const ok = await ask(`Submit bay ${esc(b.name)}?`, `<div class="bayhead"><div class="grow">${siteOf(b)}<h1>Bay ${esc(b.name)}</h1></div></div>` + (b.n > 1 ? '<div class="banner warn">Is there anything in this bay that is not on this list? Add it first.</div>' : '') + (lines || '<div class="banner info">You are saying this bay is empty.</div>'),
       lines ? (b.n > 1 ? 'Nothing else. Submit' : 'Submit') : 'Yes, it is empty');
     if (!ok) return;
     await enqueue([{ type: 'submit', ...base(b) }]);
