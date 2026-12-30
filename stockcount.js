@@ -131,17 +131,14 @@ function otherBook() {
   });
   return [...by].map(([w, items]) => ({ w, items })).sort((a, b) => a.w.localeCompare(b.w));
 }
-// What the system says each warehouse holds, counted or not.
-function bookByWarehouse() {
-  const by = new Map();
-  X.st.book.forEach(([w, i, q]) => {
-    if (Number(q) === 0) return;
-    const t = by.get(w) || by.set(w, { items: 0, qty: 0, value: 0 }).get(w);
-    t.items++; t.qty += Number(q); t.value += Number(q) * item(i).cost;
-  });
-  const site = w => X.st.sites.find(s => s.code === w);
-  return `<div class="card panel scroll"><h3>Where the system says the stock is</h3><table class="t"><tr><th>Warehouse</th><th class="r">Items</th><th class="r">Book qty</th><th class="r">Book value</th><th></th></tr>
-    ${[...by].sort((a, b) => b[1].value - a[1].value).map(([w, t]) => `<tr><td>${esc(w)}</td><td class="r">${n2(t.items)}</td><td class="r">${n2(t.qty)}</td><td class="r">${jd(t.value)}</td><td>${site(w) ? '<span class="pill ok">Counted</span>' : '<span class="pill warn">To be zeroed</span>'}</td></tr>`).join('')}</table></div>`;
+// Book against count for every warehouse the system holds stock in.
+function bookByWarehouse(rows) {
+  const by = new Map(), get = w => by.get(w) || by.set(w, { book: 0, count: 0, bookValue: 0, countValue: 0 }).get(w);
+  X.st.book.forEach(([w, i, q]) => { if (Number(q) !== 0) { const t = get(w); t.book += Number(q); t.bookValue += Number(q) * item(i).cost; } });
+  rows.forEach(r => r.sites.forEach(c => { if (c.final) { const t = get(c.site.code); t.count += c.final; t.countValue += c.final * r.cost; } }));
+  const counted = w => X.st.sites.some(s => s.code === w);
+  return `<div class="card panel scroll"><h3>Warehouse Variance summary</h3><table class="t"><tr><th>Warehouse</th><th class="r">Book qty</th><th class="r">Count qty</th><th class="r">Book value</th><th class="r">Count value</th><th></th></tr>
+    ${[...by].sort((a, b) => b[1].bookValue - a[1].bookValue).map(([w, t]) => `<tr><td>${esc(w)}</td><td class="r">${n2(t.book)}</td><td class="r">${n2(t.count)}</td><td class="r">${jd(t.bookValue)}</td><td class="r">${jd(t.countValue)}</td><td>${counted(w) ? '<span class="pill ok">Counted</span>' : '<span class="pill warn">To be zeroed</span>'}</td></tr>`).join('')}</table></div>`;
 }
 function notFound() {
   const have = new Set();
@@ -507,7 +504,7 @@ const VIEWS = {
   variance() {
     if (X.vsite !== 'all' && !X.st.sites.some(s => s.id === X.vsite)) X.vsite = X.st.sites[0] ? X.st.sites[0].id : 'all';
     const site = siteTab(), byBay = site && site.uses_bays && X.bymode === 'bay';
-    const all = site ? [] : rollup().filter(r => r.all.settled);
+    const rows = site ? [] : rollup(), all = rows.filter(r => r.all.settled);
     const known = site ? siteRows(site).filter(x => x.c.known).map(x => ({ var: x.c.var, value: x.value })) : all.map(r => r.all);
     const net = known.reduce((a, r) => a + r.value, 0);
     const over = known.reduce((a, r) => a + Math.max(r.value, 0), 0), short = known.reduce((a, r) => a + Math.min(r.value, 0), 0);
@@ -516,7 +513,7 @@ const VIEWS = {
       <div class="tiles"><div class="card panel"><h3>Net variance</h3><div class="big">${jd(net)}</div><div class="muted">${site ? 'Over minus short, settled items only' : `Against the entire book, all warehouses. Items nobody counted are taken as zero (${jd(all.filter(r => !r.counted).reduce((a, r) => a + r.all.value, 0))} of this). Unsettled items are left out.`}</div></div>
         <div class="card panel"><h3>Items with a variance</h3><div class="big">${known.filter(r => r.var !== 0).length}</div>
           <div>Value over book: ${signed(over, jd)}</div><div>Value short of book: ${signed(short, jd)}</div></div></div>
-      ${site ? '' : bookByWarehouse()}
+      ${site ? '' : bookByWarehouse(rows)}
       <div class="bar2">
         ${site && site.uses_bays ? `<div class="seg">${[['bay', 'By bay'], ['item', 'By item']].map(([k, l]) => `<button data-a="bymode" data-k="${k}" class="${X.bymode === k ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
         <input id="vq" class="inline" placeholder="Search bay, item, ID or counter" value="${esc(X.vq)}" style="min-width:260px">
