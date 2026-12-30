@@ -137,8 +137,12 @@ function bookByWarehouse(rows) {
   X.st.book.forEach(([w, i, q]) => { if (Number(q) !== 0) { const t = get(w); t.book += Number(q); t.bookValue += Number(q) * item(i).cost; } });
   rows.forEach(r => r.sites.forEach(c => { if (c.final) { const t = get(c.site.code); t.count += c.final; t.countValue += c.final * r.cost; } }));
   const counted = w => X.st.sites.some(s => s.code === w);
-  return `<div class="card panel scroll"><h3>Warehouse Variance summary</h3><table class="t"><tr><th>Warehouse</th><th class="r">Book qty</th><th class="r">Count qty</th><th class="r">Book value</th><th class="r">Count value</th><th></th></tr>
-    ${[...by].sort((a, b) => b[1].bookValue - a[1].bookValue).map(([w, t]) => `<tr><td>${esc(w)}</td><td class="r">${n2(t.book)}</td><td class="r">${n2(t.count)}</td><td class="r">${jd(t.bookValue)}</td><td class="r">${jd(t.countValue)}</td><td>${counted(w) ? '<span class="pill ok">Counted</span>' : '<span class="pill warn">To be zeroed</span>'}</td></tr>`).join('')}</table></div>`;
+  const list = [...by].sort((a, b) => b[1].bookValue - a[1].bookValue), total = { book: 0, count: 0, bookValue: 0, countValue: 0 };
+  list.forEach(([, t]) => Object.keys(total).forEach(k => { total[k] += t[k]; }));
+  const cells = t => `<td class="r">${n2(t.book)}</td><td class="r">${n2(t.count)}</td><td class="r">${signed(t.count - t.book)}</td><td class="r">${jd(t.bookValue)}</td><td class="r">${jd(t.countValue)}</td><td class="r">${signed(t.countValue - t.bookValue, jd)}</td>`;
+  return `<div class="card panel scroll"><h3>Warehouse Variance summary</h3><table class="t"><tr><th>Warehouse</th><th class="r">Book qty</th><th class="r">Count qty</th><th class="r">Qty variance</th><th class="r">Book value</th><th class="r">Count value</th><th class="r">Value variance</th><th></th></tr>
+    ${list.map(([w, t]) => `<tr><td>${esc(w)}</td>${cells(t)}<td>${counted(w) ? '<span class="pill ok">Counted</span>' : '<span class="pill warn">To be zeroed</span>'}</td></tr>`).join('')}
+    <tr style="font-weight:700"><td>Total</td>${cells(total)}<td></td></tr></table></div>`;
 }
 function notFound() {
   const have = new Set();
