@@ -820,7 +820,7 @@ function clickAway(d) {
   let began = false;   // a text selection dragged out of the box must not close it
   d.addEventListener('pointerdown', e => { began = outside(e); });
   d.addEventListener('click', e => { if (began && outside(e) && !d.dataset.dirty) d.close(); began = false; });
-  ['input', 'change'].forEach(t => d.addEventListener(t, () => { d.dataset.dirty = '1'; }));
+  ['input', 'change'].forEach(t => d.addEventListener(t, e => { if (!e.target.matches('[data-search]')) d.dataset.dirty = '1'; }));
 }
 const closeBtn = '<div class="btns"><button class="btn" data-x>Close</button></div>';
 async function act(fn, ok) {
@@ -830,8 +830,9 @@ async function act(fn, ok) {
 }
 const run = async (fn, args, ok) => { if (await act(() => rpc(fn, args), ok)) $('dlg').close(); };
 
+const findText = s => s.toLowerCase().replace(/(\d)\s+(oz|ml|g|kg|lb|cm|mm|in)\b/g, '$1$2').replace(/(\d)\s*x\s*(?=\d)/g, '$1x');
 function itemPicker(input, box, pick) {
-  const norm = s => s.toLowerCase().replace(/(\d)\s+(oz|ml|g|kg|lb|cm|mm|in)\b/g, '$1$2').replace(/(\d)\s*x\s*(?=\d)/g, '$1x');
+  const norm = findText;
   const draw = () => {
     const t = norm(input.value).split(/\s+/).filter(Boolean);
     const found = t.length ? X.items.filter(i => { const h = norm(i[1] + ' ' + i[0]); return t.every(w => h.includes(w)); }) : [];
@@ -852,15 +853,51 @@ function itemPicker(input, box, pick) {
   box.onclick = e => { const b = e.target.closest('[data-id]'); if (b) pick(b.dataset.id); };
 }
 
-async function lineDialog(id) {
+// One line per team per count. A team that added pile by pile shows its total; tap the line to see the piles.
+function entryRows(es, shown) {
+  const groups = new Map();
+  es.forEach(e => {
+    const k = [e.n, e.device || e.source, ...e.people].join('|');
+    if (!groups.has(k)) groups.set(k, { k, n: e.n, list: [] });
+    groups.get(k).list.push(e);
+  });
+  const all = [...groups.values()].sort((a, b) => a.n - b.n);
+  const sum = (list, f) => Math.round(list.reduce((t, e) => t + Number(e[f] || 0), 0) * 1000) / 1000;
+  const flags = list => (list.some(e => e.held) ? ' <span class="pill warn">held</span>' : '') + (list.some(e => e.late) ? ' <span class="pill warn">late</span>' : '');
+  const voidCell = e => e.voided ? esc(e.voided_by || '') : `<button class="btn small" data-void="${e.id}">Void</button>`;
+  const struck = 'text-decoration:line-through;opacity:.55';
+  return all.map((g, i) => {
+    const live = g.list.filter(e => !e.voided), first = g.list[0], one = g.list.length === 1, open = shown.has(g.k), dmg = sum(live, 'damaged');
+    const notes = [...new Set(live.map(e => e.note).filter(Boolean))];
+    const peers = all.filter(x => x.n === g.n);
+    const line = `<tr class="${one ? '' : 'click'}" ${one ? '' : `data-grp="${i}" data-key="${esc(g.k)}"`} style="${live.length ? '' : struck}">
+      <td>${g.n}${first.submitted ? '' : ' (open)'}</td>
+      <td class="r"><b>${n2(sum(live.length ? live : g.list, 'qty'))}</b>${live.length && live.every(e => e.not_here) ? ' not here' : ''}${dmg ? ` (${n2(dmg)} dmg)` : ''}</td>
+      <td>${esc(first.people.join(', '))}${live.length > 1 ? `<div class="muted">${live.map(e => n2(e.qty)).join(' + ')}</div>` : ''}${notes.map(t => `<div class="muted">${esc(t)}</div>`).join('')}${flags(live)}</td>
+      <td>${esc(first.device || first.source)}</td>
+      <td>${stamp(g.list.reduce((m, e) => e.at > m ? e.at : m, first.at))}</td>
+      <td>${one ? voidCell(first) : `<button class="btn small">${g.list.length} entries ${open ? '▴' : '▾'}</button>`}</td></tr>`;
+    const parts = one ? '' : g.list.map(e => `<tr data-part="${i}" ${open ? '' : 'hidden'} style="${e.voided ? struck : ''}"><td></td><td class="r muted">${n2(e.qty)}${e.not_here ? ' not here' : ''}${Number(e.damaged) ? ` (${n2(e.damaged)} dmg)` : ''}</td><td class="muted">${esc(e.note || '')}${flags([e])}</td><td></td><td class="muted">${stamp(e.at)}</td><td>${voidCell(e)}</td></tr>`).join('');
+    const total = peers.length > 1 && peers[peers.length - 1] === g ? `<tr><td><b>${g.n}</b></td><td class="r"><b>${n2(sum(peers.flatMap(x => x.list).filter(e => !e.voided && !e.held), 'qty'))}</b></td><td colspan="4"><b>Count ${g.n}, ${peers.length} teams together</b></td></tr>` : '';
+    return line + parts + total;
+  }).join('');
+}
+
+async function lineDialog(id, shown = new Set()) {
   const l = X.lineById.get(id), b = X.bayById.get(l.bay);
   const es = await rpc('sc_line_detail', { p_line: id });
   const d = dialog(`<h2>${esc(lineName(l))}</h2><p class="muted">${esc(l.item || '')} · ${b.hidden ? '' : 'Bay '}${esc(bayName(b))} · ${l.status}${l.final != null ? ' · final ' + n2(l.final) : ''}${l.override != null ? ' · override by ' + esc(l.override_by) + ': ' + esc(l.override_reason) : ''}</p>
-    <table class="t"><tr><th>Count</th><th class="r">Cases</th><th>Who</th><th>Device</th><th>When</th><th></th></tr>${es.map(e => `<tr style="${e.voided ? 'text-decoration:line-through;opacity:.55' : ''}"><td>${e.n}${e.submitted ? '' : ' (open)'}</td><td class="r">${n2(e.qty)}${e.not_here ? ' not here' : ''}${Number(e.damaged) ? ` (${n2(e.damaged)} dmg)` : ''}</td><td>${esc(e.people.join(', '))}${e.note ? `<div class="muted">${esc(e.note)}</div>` : ''}</td><td>${esc(e.device || e.source)}${e.held ? ' <span class="pill warn">held</span>' : ''}${e.late ? ' <span class="pill warn">late</span>' : ''}</td><td>${stamp(e.at)}</td><td>${e.voided ? esc(e.voided_by || '') : `<button class="btn small" data-void="${e.id}">Void</button>`}</td></tr>`).join('')}</table>
+    <table class="t"><tr><th>Count</th><th class="r">Cases</th><th>Who</th><th>Device</th><th>When</th><th></th></tr>${entryRows(es, shown)}</table>
     ${X.admin ? `<label>Override final (cases)</label><input id="oq" inputmode="decimal" value="${l.override == null ? '' : esc(l.override)}"><label>Reason</label><input id="or" value="${esc(l.override_reason || '')}">` : ''}
     ${b.hidden ? '' : `<label>Move this line to another bay</label><select id="mv"><option value="">—</option>${X.st.bays.filter(x => x.site_id === b.site_id && x.id !== b.id && !x.closed_at).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>`}
     <div class="btns">${l.status === 'done' && l.override == null ? '<button class="btn" id="rc">Ask for a recount</button>' : ''}${X.admin && l.override != null ? '<button class="btn" id="oc">Clear override</button>' : ''}${X.admin ? '<button class="btn primary" id="os">Save override</button>' : ''}<button class="btn" data-x>Close</button></div>`);
-  d.querySelectorAll('[data-void]').forEach(btn => btn.onclick = async () => { if (await act(() => rpc('sc_void_entry', { p_entry: btn.dataset.void }), 'Removed')) lineDialog(id); });
+  d.querySelectorAll('[data-void]').forEach(btn => btn.onclick = async () => { if (await act(() => rpc('sc_void_entry', { p_entry: btn.dataset.void }), 'Removed')) lineDialog(id, shown); });
+  d.querySelectorAll('[data-grp]').forEach(tr => tr.onclick = () => {
+    const open = !shown.has(tr.dataset.key); if (open) shown.add(tr.dataset.key); else shown.delete(tr.dataset.key);
+    d.querySelectorAll(`[data-part="${tr.dataset.grp}"]`).forEach(x => { x.hidden = !open; });
+    const n = d.querySelectorAll(`[data-part="${tr.dataset.grp}"]`).length;
+    tr.querySelector('button').textContent = `${n} entries ${open ? '▴' : '▾'}`;
+  });
   const on = (i, f) => { const el = d.querySelector(i); if (el) el.onclick = f; };
   on('#os', () => { const q = d.querySelector('#oq').value.trim(); if (q === '' || isNaN(q)) return toast('Type the quantity', true); run('sc_override', { p_line: id, p_qty: +q, p_reason: d.querySelector('#or').value }, 'Override saved'); });
   on('#oc', () => run('sc_override', { p_line: id, p_qty: null, p_reason: null }, 'Override cleared'));
@@ -872,14 +909,22 @@ function bayDialog(id) {
   const b = X.bayById.get(id), lines = X.linesByBay.get(id) || [];
   const open = b.rounds.filter(r => !r.submitted);
   const d = dialog(`<h2>${b.hidden ? '' : 'Bay '}${esc(bayName(b))}</h2><p class="muted">${ST[b.status]}${b.n ? ' · next is count ' + b.n : ''}${b.active.length ? ' · now: ' + esc(b.active.join(', ')) : ''}${b.overlap.length ? ' · same person twice: ' + esc(b.overlap.join(', ')) : ''}${b.closed_reason ? ' · ' + esc(b.closed_reason) : ''}</p>
+    ${lines.length ? '<input id="bq" type="search" data-search style="margin:8px 0" placeholder="Search items by words or ID" autocomplete="off">' : ''}
     <table class="t"><tr><th>Item</th>${b.rounds.map(r => `<th class="r">Count ${r.n}</th>`).join('')}<th class="r">Final</th></tr>
-    ${lines.map(l => `<tr class="click" data-line="${l.id}"><td>${esc(lineName(l))}</td>${b.rounds.map(r => `<td class="r">${l.vals[r.n] == null ? '' : n2(l.vals[r.n])}</td>`).join('')}<td class="r">${l.status === 'done' ? n2(l.final) : `<span class="pill ${l.status === 'open' ? 'info' : 'bad'}">${l.status}</span>`}</td></tr>`).join('') || '<tr><td class="muted">Nothing counted.</td></tr>'}</table>
+    ${lines.map(l => `<tr class="click" data-line="${l.id}" data-find="${esc(findText(lineName(l) + ' ' + (l.item || l.tag || '')))}"><td>${esc(lineName(l))}</td>${b.rounds.map(r => `<td class="r">${l.vals[r.n] == null ? '' : n2(l.vals[r.n])}</td>`).join('')}<td class="r">${l.status === 'done' ? n2(l.final) : `<span class="pill ${l.status === 'open' ? 'info' : 'bad'}">${l.status}</span>`}</td></tr>`).join('') || '<tr><td class="muted">Nothing counted.</td></tr>'}</table><p class="muted" id="bq0" hidden>No item here matches.</p>
     <div class="btns">${open.map(r => `<button class="btn" data-sub="${r.n}">Submit count ${r.n} for them</button>`).join('')}${b.active.length ? '<button class="btn" id="rel">Release bay</button>' : ''}</div>
     ${b.hidden ? '' : `<label>Name</label><input id="bn" value="${esc(b.name)}"><label>Aisle (group)</label><input id="ba" value="${esc(b.aisle)}"><label>Order within the group (lower comes first)</label><input id="bs" inputmode="numeric" value="${b.sort}">
     ${X.admin ? `<label>Counts required</label><select id="bc"><option value="">Site default</option><option value="1" ${b.counts_required === 1 ? 'selected' : ''}>1</option><option value="2" ${b.counts_required === 2 ? 'selected' : ''}>2</option></select>` : ''}
     <label>Merge this bay into</label><select id="bm"><option value="">—</option>${X.st.bays.filter(x => x.site_id === b.site_id && x.id !== b.id && !x.closed_at).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>`}
     <div class="btns">${b.hidden ? '' : `${!lines.length && !b.rounds.length ? '<button class="btn danger" id="del">Delete</button>' : ''}<button class="btn" id="cl">${b.closed_at ? 'Reopen' : 'Close bay (exclude)'}</button><button class="btn primary" id="sv">Save</button>`}<button class="btn" data-x>Done</button></div>`);
   d.querySelectorAll('[data-line]').forEach(tr => tr.onclick = () => lineDialog(+tr.dataset.line));
+  const bq = d.querySelector('#bq');
+  if (bq) bq.oninput = () => {
+    const words = findText(bq.value).split(/\s+/).filter(Boolean);
+    let n = 0;
+    d.querySelectorAll('tr[data-find]').forEach(tr => { tr.hidden = !words.every(w => tr.dataset.find.includes(w)); if (!tr.hidden) n++; });
+    d.querySelector('#bq0').hidden = n > 0;
+  };
   d.querySelectorAll('[data-sub]').forEach(x => x.onclick = () => confirm('Treat what has been entered as the finished count?') && run('sc_submit_round', { p_bay: id, p_n: +x.dataset.sub }, 'Submitted'));
   const on = (i, f) => { const el = d.querySelector(i); if (el) el.onclick = f; };
   on('#rel', () => run('sc_release_bay', { p_bay: id }, 'Released'));
