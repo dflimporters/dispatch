@@ -1,6 +1,6 @@
 // Stock count control desk. See docs/stock-count-spec.md.
 'use strict';
-const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, checked: new Set(), people: new Map(), varOk: new Map(), linePeople: new Map(), sort: {}, filt: {}, issue: 'counts', x: { staff: [], teams: [], counting: {}, requests: [], issues: [] }, knownReq: null, vsite: null, bymode: 'bay', bfilter: 'all', open: new Set(), more: 1, zsel: new Set(), showRemoved: false, tab: 'board', paper: { site: null, bay: null, col: 1, extra: {} }, vq: '', vonly: 'all', bayFilter: '',
+const X = { events: [], ev: null, admin: false, st: null, items: null, itemMap: null, checked: new Set(), people: new Map(), varOk: new Map(), linePeople: new Map(), sort: {}, filt: {}, issue: 'counts', isite: null, x: { staff: [], teams: [], counting: {}, requests: [], issues: [] }, knownReq: null, vsite: null, bymode: 'bay', bfilter: 'all', open: new Set(), more: 1, zsel: new Set(), showRemoved: false, tab: 'board', paper: { site: null, bay: null, col: 1, extra: {} }, vq: '', vonly: 'all', bayFilter: '',
   baySite: null, bayText: '', sel: new Set(),
   zeros: true, backup: false, lastBackup: 0, busy: false, photoUrls: {} };
 const TABS = [['board', 'Board'], ['approvals', 'Approvals'], ['teams', 'Teams'], ['variance', 'Counts & variance'], ['issues', 'Issues'], ['paper', 'Paper Entry'], ['setup', 'Settings'], ['finish', 'Finish']];
@@ -126,7 +126,7 @@ async function reloadEvents() {
   const r = await rpc('sc_desk_events'); X.events = r.events; X.admin = r.admin;
   if (X.events.some(e => e.id === X.ev)) return render();
   X.ev = (X.events.find(e => !e.closed) || X.events[0] || {}).id || null;
-  X.st = null; X.items = null; X.open = new Set(); X.zsel = new Set(); X.sel = new Set(); X.vsite = null; X.loading = false;
+  X.st = null; X.items = null; X.open = new Set(); X.zsel = new Set(); X.sel = new Set(); X.vsite = null; X.isite = null; X.loading = false;
   await refresh(true);
 }
 
@@ -196,24 +196,33 @@ function nonActiveDialog(id) {
 function attention() {
   const s = X.st, out = [];
   // Anything about which product it is goes to the Products list; the rest is about the counting.
-  const add = (rank, title, sub, btn, data) => out.push({ rank, title, sub, btn, data, products: /data-a="(nonactive|report)"/.test(data) });
+  const add = (rank, title, sub, btn, data, sites = null) => out.push({ rank, title, sub, btn, data, sites, products: /data-a="(nonactive|report)"/.test(data) });
+  const at = (...bays) => { const ids = bays.map(id => (X.bayById.get(+id) || {}).site_id).filter(Boolean); return ids.length ? [...new Set(ids)] : null; };
+  // Some buttons clear the whole count, whichever warehouse is picked, and have to say so.
+  const everywhere = X.isite ? ' (every warehouse)' : '';
   X.x.issues.forEach(i => { const b = X.bayById.get(i.bay); add(i.kind === 'Send a supervisor' ? 0 : 1, `${i.kind}${b ? ': bay ' + bayName(b) : ''}`,
-    `${i.note ? i.note + ' · ' : ''}${i.people.join(', ')} · ${ago(i.at)}`, 'Done', `data-a="resolve" data-id="${i.id}"`); });
-  s.held.forEach(h => add(1, `Two tablets counted bay ${bayName(X.bayById.get(h.bay))} (count ${h.n}) without seeing each other`, `${h.people.join(', ')} · ${h.entries} figures on hold`, 'Sort out', `data-a="held" data-round="${h.round}" data-dev="${h.device}"`));
-  s.rejects.forEach(r => add(1, `An action from ${r.device || 'a tablet'} could not be saved`, `${r.error} · ${JSON.stringify({ type: r.payload.type, key: r.payload.key, qty: r.payload.qty, bay: (X.bayById.get(+r.payload.bay_id) || {}).name })}`, 'Dismiss all', 'data-a="ack" data-w="rejects"'));
-  s.lines.filter(l => l.status === 'supervisor').forEach(l => add(2, `No two counts agree: ${lineName(l)}`, `Bay ${bayName(X.bayById.get(l.bay))} · counts ${Object.values(l.vals).join(', ')}`, 'Decide', `data-a="line" data-id="${l.id}"`));
+    `${i.note ? i.note + ' · ' : ''}${i.people.join(', ')} · ${ago(i.at)}`, 'Done', `data-a="resolve" data-id="${i.id}"`, at(i.bay)); });
+  s.held.forEach(h => add(1, `Two tablets counted bay ${bayName(X.bayById.get(h.bay))} (count ${h.n}) without seeing each other`, `${h.people.join(', ')} · ${h.entries} figures on hold`, 'Sort out', `data-a="held" data-round="${h.round}" data-dev="${h.device}"`, at(h.bay)));
+  s.rejects.forEach(r => add(1, `An action from ${r.device || 'a tablet'} could not be saved`, `${r.error} · ${JSON.stringify({ type: r.payload.type, key: r.payload.key, qty: r.payload.qty, bay: (X.bayById.get(+r.payload.bay_id) || {}).name })}`, 'Dismiss all' + everywhere, 'data-a="ack" data-w="rejects"', at(r.payload.bay_id)));
+  s.lines.filter(l => l.status === 'supervisor').forEach(l => add(2, `No two counts agree: ${lineName(l)}`, `Bay ${bayName(X.bayById.get(l.bay))} · counts ${Object.values(l.vals).join(', ')}`, 'Decide', `data-a="line" data-id="${l.id}"`, at(l.bay)));
   nonActive().forEach(([id, lines]) => add(3, `Non-active: ${item(id).desc}`,
-    `${item(id).status || 'No status'} · ${[...new Set(lines.map(l => bayName(X.bayById.get(l.bay))))].join(', ')}`, 'Check', `data-a="nonactive" data-id="${esc(id)}"`));
+    `${item(id).status || 'No status'} · ${[...new Set(lines.map(l => bayName(X.bayById.get(l.bay))))].join(', ')}`, 'Check', `data-a="nonactive" data-id="${esc(id)}"`, at(...lines.map(l => l.bay))));
   largeVars().forEach(v => add(3, `Large variance: ${item(v.id).desc}`,
-    `${v.site.name} · book ${n2(v.c.book)}, counted ${n2(v.c.final)} · ${jd(v.value)}`, 'Review', `data-a="bigvar" data-site="${v.site.id}" data-id="${esc(v.id)}"`));
-  s.reports.forEach(r => { const b = X.bayById.get(r.bay_id); add(3, `Wrong item reported in bay ${bayName(b)}`, `Listed: ${r.from_key.startsWith('U:') ? 'unidentified' : item(r.from_key).desc} → team says: ${item(r.to_key).desc}`, 'Review', `data-a="report" data-id="${r.id}"`); });
-  if (s.late.length) add(3, `${s.late.length} figure(s) arrived after a bay was submitted`, 'They are included. Check the bay: ' + [...new Set(s.late.map(x => bayName(X.bayById.get(x.bay))))].join(', '), 'Seen', 'data-a="ack" data-w="late"');
-  s.lines.filter(l => l.status === 'recount').sort((a, b) => lineCost(b) - lineCost(a)).forEach(l => add(4, `Recount: ${lineName(l)}`, `Bay ${bayName(X.bayById.get(l.bay))} · counts ${Object.values(l.vals).join(', ')} · about ${jd(lineCost(l))} apart`, 'Open', `data-a="line" data-id="${l.id}"`));
-  s.bays.filter(b => b.overlap.length && !b.closed_at).forEach(b => add(5, `Same person in two counts: bay ${bayName(b)}`, b.overlap.join(', '), 'Open', `data-a="bay" data-id="${b.id}"`));
-  s.bays.filter(b => b.status === 'counting' && !b.hidden && b.last && Date.now() - new Date(b.last) > s.event.idle_minutes * 60000).forEach(b => add(5, `Bay ${bayName(b)} has been idle`, `Last figure ${ago(b.last)}`, 'Open', `data-a="bay" data-id="${b.id}"`));
-  s.devices.filter(d => d.approved && !d.revoked && Date.now() - new Date(d.last_seen) > s.event.silent_minutes * 60000).forEach(d => add(6, `${d.name || d.people.join(', ')} has not reported since ${ago(d.last_seen)}`, d.unsent ? `${d.unsent} not sent at last contact` : '', 'Device', `data-a="device" data-id="${d.id}"`));
+    `${v.site.name} · book ${n2(v.c.book)}, counted ${n2(v.c.final)} · ${jd(v.value)}`, 'Review', `data-a="bigvar" data-site="${v.site.id}" data-id="${esc(v.id)}"`, [v.site.id]));
+  s.reports.forEach(r => { const b = X.bayById.get(r.bay_id); add(3, `Wrong item reported in bay ${bayName(b)}`, `Listed: ${r.from_key.startsWith('U:') ? 'unidentified' : item(r.from_key).desc} → team says: ${item(r.to_key).desc}`, 'Review', `data-a="report" data-id="${r.id}"`, at(r.bay_id)); });
+  if (s.late.length) add(3, `${s.late.length} figure(s) arrived after a bay was submitted`, 'They are included. Check the bay: ' + [...new Set(s.late.map(x => bayName(X.bayById.get(x.bay))))].join(', '), 'Seen' + everywhere, 'data-a="ack" data-w="late"', at(...s.late.map(x => x.bay)));
+  s.lines.filter(l => l.status === 'recount').sort((a, b) => lineCost(b) - lineCost(a)).forEach(l => add(4, `Recount: ${lineName(l)}`, `Bay ${bayName(X.bayById.get(l.bay))} · counts ${Object.values(l.vals).join(', ')} · about ${jd(lineCost(l))} apart`, 'Open', `data-a="line" data-id="${l.id}"`, at(l.bay)));
+  s.bays.filter(b => b.overlap.length && !b.closed_at).forEach(b => add(5, `Same person in two counts: bay ${bayName(b)}`, b.overlap.join(', '), 'Open', `data-a="bay" data-id="${b.id}"`, [b.site_id]));
+  s.bays.filter(b => b.status === 'counting' && !b.hidden && b.last && Date.now() - new Date(b.last) > s.event.idle_minutes * 60000).forEach(b => add(5, `Bay ${bayName(b)} has been idle`, `Last figure ${ago(b.last)}`, 'Open', `data-a="bay" data-id="${b.id}"`, [b.site_id]));
+  s.devices.filter(d => d.approved && !d.revoked && Date.now() - new Date(d.last_seen) > s.event.silent_minutes * 60000).forEach(d => add(6, `${d.name || d.people.join(', ')} has not reported since ${ago(d.last_seen)}`, d.unsent ? `${d.unsent} not sent at last contact` : '', 'Device', `data-a="device" data-id="${d.id}"`, teamSites(d.id)));
   return out.sort((a, b) => a.rank - b.rank);
 }
+
+// The Issues page warehouse filter. Anything not tied to one warehouse shows under all of them.
+const inSite = siteId => !X.isite || siteId === X.isite;
+const rowInSite = a => !X.isite || !a.sites || a.sites.includes(X.isite);
+const bayInSite = bayId => inSite((X.bayById.get(bayId) || {}).site_id);
+const teamSites = device => { const t = X.x.teams.find(x => x.device === device); return t && t.site ? [t.site] : null; };
 
 // ---------------------------------------------------------------- render
 const attRow = a => `<div class="att"><div class="grow"><b>${esc(a.title)}</b><div class="muted">${esc(a.sub)}</div></div><button class="btn small" ${a.data}>${a.btn}</button></div>`;
@@ -251,7 +260,7 @@ function render() {
 }
 function bind() {
   const sel = $('evsel');
-  if (sel) sel.onchange = async () => { X.ev = +sel.value; X.st = null; X.items = null; X.open = new Set(); X.zsel = new Set(); X.sel = new Set(); X.vsite = null; X.more = 1; try { localStorage.setItem('sc-event', X.ev); } catch (e) {} await act(() => refresh(true)); };
+  if (sel) sel.onchange = async () => { X.ev = +sel.value; X.st = null; X.items = null; X.open = new Set(); X.zsel = new Set(); X.sel = new Set(); X.vsite = null; X.isite = null; X.more = 1; try { localStorage.setItem('sc-event', X.ev); } catch (e) {} await act(() => refresh(true)); };
   const vq = $('vq'); if (vq) vq.oninput = () => { X.vq = vq.value; X.more = 1; $('vbody').innerHTML = gridBody(); };
   document.querySelectorAll('[data-col]').forEach(el => { el[el.tagName === 'SELECT' ? 'onchange' : 'oninput'] = () => { filters_()[el.dataset.col] = el.value; X.more = 1; $('vbody').innerHTML = gridBody(); }; });
   const rm = $('removed'); if (rm) rm.ontoggle = () => { X.showRemoved = rm.open; };
@@ -287,18 +296,19 @@ const VIEWS = {
       <div class="card panel"><h3>Tablets and phones</h3><div class="scroll"><table class="t"><tr><th>Device</th><th>People</th><th>Counting now</th><th>Last contact</th><th class="r">Not sent</th><th></th></tr>
       ${s.devices.map(d => `<tr><td>${esc(d.name || '(unnamed)')} ${d.revoked ? '<span class="pill bad">Removed</span>' : d.approved ? '' : '<span class="pill warn">Waiting</span>'}</td><td>${esc(d.people.join(', '))}</td><td>${esc(X.x.counting[d.id] || '')}</td><td>${ago(d.last_seen)}</td><td class="r">${d.unsent || ''}</td><td><button class="btn small" data-a="device" data-id="${d.id}">${d.approved ? 'Edit' : 'Approve'}</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">No devices have joined yet.</td></tr>'}</table></div></div>`;
   },
-  issues(att) {
-    const products = att.filter(a => a.products), counts = att.filter(a => !a.products);
-    const unk = X.st.unknowns.filter(u => u.status === 'open').length, nf = notFound().length;
+  issues(all) {
+    const att = all.filter(rowInSite), products = att.filter(a => a.products), counts = att.filter(a => !a.products);
+    const unk = X.st.unknowns.filter(u => u.status === 'open' && bayInSite(u.bay_id)).length, nf = notFound().filter(r => inSite(r.site.id)).length;
     const subs = [['products', 'Products', unk + products.length], ['counts', 'Counts', counts.length], ['notfound', 'Not found yet', nf]];
-    return `<div class="bar2 subtabs">${subs.map(([k, l, n]) => `<button class="chip ${X.issue === k ? 'on' : ''}" data-a="issue" data-k="${k}">${l}${n ? ' (' + n + ')' : ''}</button>`).join('')}</div>${
+    const sites = X.st.sites.length > 1 ? `<div class="bar2 subtabs">${X.st.sites.map(s => `<button class="chip ${s.id === X.isite ? 'on' : ''}" data-a="isite" data-id="${s.id}">${esc(s.name)}</button>`).join('')}<button class="chip ${X.isite ? '' : 'on'}" data-a="isite" data-id="all">All warehouses</button></div>` : '';
+    return `${sites}<div class="bar2 subtabs">${subs.map(([k, l, n]) => `<button class="chip ${X.issue === k ? 'on' : ''}" data-a="issue" data-k="${k}">${l}${n ? ' (' + n + ')' : ''}</button>`).join('')}</div>${
       X.issue === 'products' ? VIEWS.products(products) : X.issue === 'counts' ? VIEWS.counts(counts) : VIEWS.notfound()}`;
   },
   products(list) {
     return `${list.length ? `<div class="card panel">${list.map(attRow).join('')}</div>` : ''}<h3 class="sech">Items teams could not find</h3>${VIEWS.unknown()}`;
   },
   counts(list) {
-    const ready = X.st.bays.filter(b => b.status === 'ready' && !b.hidden);
+    const ready = X.st.bays.filter(b => b.status === 'ready' && !b.hidden && inSite(b.site_id));
     return `<div class="card panel">${list.map(attRow).join('') || '<p class="muted">Nothing needs attention.</p>'}</div>
       <div class="card panel"><h3>Ready for Count 2 (${ready.length})</h3>${ready.map(b => `<button class="chip" data-a="bay" data-id="${b.id}">${esc(bayName(b))}</button>`).join(' ') || '<span class="muted">None</span>'}</div>`;
   },
@@ -330,7 +340,7 @@ const VIEWS = {
           <button class="btn small" data-a="newpin" data-id="${x.id}">New PIN</button> <button class="btn small danger" data-a="rmteam" data-id="${x.id}">Remove</button></td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">No teams yet. Add one and give the lead the PIN.</td></tr>'}</table></div>`;
   },
   unknown() {
-    const list = X.st.unknowns;
+    const list = X.st.unknowns.filter(u => bayInSite(u.bay_id));
     return `<div class="card panel">${list.map(u => `<div class="att"><div class="grow"><b>${esc(u.tag)} · ${esc(u.label_text)}</b><div class="muted">Bay ${esc(bayName(X.bayById.get(u.bay_id)))} · ${esc(u.people.join(', '))} · ${u.photos.length} photo(s)</div></div>
       <span class="pill ${u.status === 'open' ? 'warn' : u.status === 'matched' ? 'ok' : 'info'}">${u.status === 'matched' ? 'Matched: ' + esc(item(u.matched_id).desc) : u.status === 'not_stock' ? 'Not our stock' : u.status === 'photo_requested' ? 'Waiting for photo' : 'Open'}</span>
       ${u.status === 'matched' || u.status === 'not_stock' ? '' : `<button class="btn small primary" data-a="unknown" data-id="${u.id}">Identify</button>`}</div>`).join('') || '<p class="muted">No unknown items.</p>'}</div>`;
@@ -354,12 +364,12 @@ const VIEWS = {
       <div class="card panel scroll"><table class="t grid2"><thead>${gridHead()}</thead><tbody id="vbody">${gridBody()}</tbody></table></div>`;
   },
   notfound() {
-    const rows = notFound();
+    const rows = notFound().filter(r => inSite(r.site.id)), zeros = X.st.zeros.filter(z => inSite(z.site_id));
     return `<p class="muted" style="margin-bottom:8px">Items with stock on the books that nobody has counted at that site: ${rows.length}, worth ${jd(rows.reduce((a, r) => a + r.value, 0))}. Find them, or confirm they are zero.</p>
       ${X.admin && rows.length ? '<div class="bar2"><button class="btn small" data-a="zero">Confirm ticked as zero</button><label class="muted"><input type="checkbox" data-a="all"> Tick all</label></div>' : ''}
       <div class="card panel scroll"><table class="t"><tr><th></th><th>Site</th><th>Item</th><th class="r">Book</th><th class="r">Value</th></tr>
       ${rows.map(r => `<tr><td>${X.admin ? `<input type="checkbox" class="zk" data-key="${r.site.id}|${esc(r.id)}" ${X.zsel.has(r.site.id + '|' + r.id) ? 'checked' : ''}>` : ''}</td><td>${esc(r.site.name)}</td><td>${esc(item(r.id).desc)}<div class="muted">${esc(r.id)}</div></td><td class="r">${n2(r.qty)}</td><td class="r">${jd(r.value)}</td></tr>`).join('')}</table></div>
-      ${X.st.zeros.length ? `<div class="card panel"><h3>Confirmed zero (${X.st.zeros.length})</h3>${X.st.zeros.map(z => `<div class="att"><div class="grow">${esc(item(z.inventory_id).desc)} <span class="muted">${esc(X.siteById.get(z.site_id).name)} · ${esc(z.reason)} · ${esc(z.by_name)}</span></div>${X.admin ? `<button class="btn small" data-a="unzero" data-site="${z.site_id}" data-item="${esc(z.inventory_id)}">Undo</button>` : ''}</div>`).join('')}</div>` : ''}`;
+      ${zeros.length ? `<div class="card panel"><h3>Confirmed zero (${zeros.length})</h3>${zeros.map(z => `<div class="att"><div class="grow">${esc(item(z.inventory_id).desc)} <span class="muted">${esc(X.siteById.get(z.site_id).name)} · ${esc(z.reason)} · ${esc(z.by_name)}</span></div>${X.admin ? `<button class="btn small" data-a="unzero" data-site="${z.site_id}" data-item="${esc(z.inventory_id)}">Undo</button>` : ''}</div>`).join('')}</div>` : ''}`;
   },
   paper() {
     const sites = X.st.sites;
@@ -1030,6 +1040,7 @@ document.addEventListener('click', async e => {
     else if (a === 'vsite') { X.vsite = d.id === 'all' ? 'all' : +d.id; X.vq = ''; X.more = 1; render(); }
     else if (a === 'bymode') { X.bymode = d.k; X.vq = ''; X.more = 1; render(); }
     else if (a === 'issue') { X.issue = d.k; render(); }
+    else if (a === 'isite') { X.isite = d.id === 'all' ? null : +d.id; render(); }
     else if (a === 'more') { X.more++; render(); }
     else if (a === 'toggle') { X.open.has(d.k) ? X.open.delete(d.k) : X.open.add(d.k); render(); }
     else if (a === 'openall') {
@@ -1067,7 +1078,7 @@ document.addEventListener('click', async e => {
     }
     else if (a === 'all') document.querySelectorAll('.zk').forEach(c => { c.checked = t.checked; t.checked ? X.zsel.add(c.dataset.key) : X.zsel.delete(c.dataset.key); });
     else if (a === 'zero') {
-      const still = new Set(notFound().map(r => r.site.id + '|' + r.id)), picked = [...X.zsel].filter(k => still.has(k));
+      const still = new Set(notFound().filter(r => inSite(r.site.id)).map(r => r.site.id + '|' + r.id)), picked = [...X.zsel].filter(k => still.has(k));
       if (!picked.length) return toast('Tick some items first', true);
       const reason = prompt(`Confirm ${picked.length} item(s) as zero. Reason:`); if (!reason) return;
       const by = {}; picked.forEach(k => { const [site, id] = k.split('|'); (by[site] = by[site] || []).push(id); });
