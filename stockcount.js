@@ -346,15 +346,17 @@ const BOARD_SHOW = [['all', 'Everything'], ['not_started', 'Not started'], ['cou
 const SEGMENTS = [['done', 'Finished'], ['ready', 'Ready for count 2'], ['recount', 'Recount'], ['counting', 'Counting'], ['not_started', 'Not started']];
 const pct = (have, need) => !need ? 0 : have >= need ? 100 : Math.min(99, Math.round(have / need * 100));
 const bayStatus = b => b.status === 'supervisor' ? 'recount' : b.status;
-// Where one warehouse stands. A bay that needs two counts is worth two in the score.
+// Where one warehouse stands. A bay that needs two counts is worth two in the score; one set to a single count is worth one.
 function siteProgress(site) {
   const bays = X.st.bays.filter(b => b.site_id === site.id && !b.closed_at && (!site.uses_bays || !b.hidden));
-  const req = site.counts_required, by = Array.from({ length: req }, () => 0), st = {};
+  const reqOf = b => b.counts_required || site.counts_required;
+  const of = Array.from({ length: Math.max(site.counts_required, ...bays.map(reqOf)) }, (_, i) => bays.filter(b => reqOf(b) > i).length);
+  const by = of.map(() => 0), st = {};
   bays.forEach(b => {
-    b.rounds.forEach(r => { if (r.submitted && r.n <= req) by[r.n - 1]++; });
+    b.rounds.forEach(r => { if (r.submitted && r.n <= reqOf(b)) by[r.n - 1]++; });
     st[bayStatus(b)] = (st[bayStatus(b)] || 0) + 1;
   });
-  return { site, bays: bays.length, by, st, have: by.reduce((a, n) => a + n, 0), need: bays.length * req };
+  return { site, bays: bays.length, by, of, st, have: by.reduce((a, n) => a + n, 0), need: of.reduce((a, n) => a + n, 0) };
 }
 function boardSummary() {
   const all = X.st.sites.map(siteProgress), sum = f => all.reduce((a, p) => a + f(p), 0);
@@ -362,8 +364,8 @@ function boardSummary() {
   const row = (label, n, of) => `<div class="prow"><span>${label}</span><div class="mini"><i style="width:${of ? n / of * 100 : 0}%"></i></div><b>${n} / ${of}</b></div>`;
   const card = p => `<div class="card panel wh"><div class="hd"><h3>${esc(p.site.name)}</h3><span class="pc">${pct(p.have, p.need)}%</span></div>
     <div class="segbar">${SEGMENTS.map(([k]) => p.st[k] ? `<i class="seg-${k}" style="flex:${p.st[k]}"></i>` : '').join('')}</div>
-    ${p.by.map((n, i) => row('Count ' + (i + 1), n, p.bays)).join('')}
-    ${p.by.length < 2 ? '<div class="prow na"><span>Count 2</span><em>Not needed here</em></div>' : ''}
+    ${p.by.map((n, i) => p.of[i] || !i ? row('Count ' + (i + 1), n, p.of[i]) : '').join('')}
+    ${!p.of[1] ? '<div class="prow na"><span>Count 2</span><em>Not needed here</em></div>' : ''}
     <div class="prow"><span>To recount</span><em class="${p.st.recount ? 'neg' : ''}">${p.st.recount || 0} bays</em></div>
     ${row('Finished', p.st.done || 0, p.bays)}${p.site.closed_at ? '<div class="muted">CLOSED</div>' : ''}</div>`;
   return `<div class="card panel overall"><div><div class="muted">Whole count</div><div class="score">${pct(have, need)}%</div></div>
