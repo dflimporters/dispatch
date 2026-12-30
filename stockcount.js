@@ -505,12 +505,13 @@ const VIEWS = {
     if (X.vsite !== 'all' && !X.st.sites.some(s => s.id === X.vsite)) X.vsite = X.st.sites[0] ? X.st.sites[0].id : 'all';
     const site = siteTab(), byBay = site && site.uses_bays && X.bymode === 'bay';
     const rows = site ? [] : rollup(), all = rows.filter(r => r.all.settled);
-    const known = site ? siteRows(site).filter(x => x.c.known).map(x => ({ var: x.c.var, value: x.value })) : all.map(r => r.all);
+    const here = site ? siteRows(site).filter(x => x.settled) : [];
+    const known = site ? here.map(x => ({ var: x.diff, value: x.value })) : all.map(r => r.all);
     const net = known.reduce((a, r) => a + r.value, 0);
     const over = known.reduce((a, r) => a + Math.max(r.value, 0), 0), short = known.reduce((a, r) => a + Math.min(r.value, 0), 0);
     const filters = byBay ? [['all', 'All'], ['todo', 'Not done'], ['recount', 'Recounts'], ['done', 'Done']] : [['all', 'All'], ['var', 'Variances'], ['pending', 'Unsettled']];
     return `<div class="bar2 subtabs">${X.st.sites.map(s => `<button class="chip ${site && s.id === site.id ? 'on' : ''}" data-a="vsite" data-id="${s.id}">${esc(s.name)}</button>`).join('')}<button class="chip ${site ? '' : 'on'}" data-a="vsite" data-id="all">All warehouses</button></div>
-      <div class="tiles"><div class="card panel"><h3>Net variance</h3><div class="big">${jd(net)}</div><div class="muted">${site ? 'Over minus short, settled items only' : `Against the entire book, all warehouses. Items nobody counted are taken as zero (${jd(all.filter(r => !r.counted).reduce((a, r) => a + r.all.value, 0))} of this). Unsettled items are left out.`}</div></div>
+      <div class="tiles"><div class="card panel"><h3>Net variance</h3><div class="big">${jd(net)}</div><div class="muted">${site ? `Over minus short against this warehouse's whole book. Items nobody has found are taken as zero (${jd(here.filter(x => x.nf).reduce((a, x) => a + x.value, 0))} of this). Unsettled items are left out.` : `Against the entire book, all warehouses. Items nobody counted are taken as zero (${jd(all.filter(r => !r.counted).reduce((a, r) => a + r.all.value, 0))} of this). Unsettled items are left out.`}</div></div>
         <div class="card panel"><h3>Items with a variance</h3><div class="big">${known.filter(r => r.var !== 0).length}</div>
           <div>Value over book: ${signed(over, jd)}</div><div>Value short of book: ${signed(short, jd)}</div></div></div>
       ${site ? '' : bookByWarehouse(rows)}
@@ -791,8 +792,11 @@ function bayRows(site) {
 
 // This warehouse's items against its book stock.
 function siteRows(site) {
-  return rollup().map(r => ({ r, c: r.sites.get(site.id) })).filter(x => x.c).map(x => ({ ...x, value: x.c.known ? x.c.var * x.r.cost : 0 }))
-    .sort((a, b) => (b.c.known - a.c.known) || Math.abs(b.value) - Math.abs(a.value) || b.c.book * b.r.cost - a.c.book * a.r.cost);
+  return rollup().map(r => ({ r, c: r.sites.get(site.id) })).filter(x => x.c).map(x => {
+    const nf = !x.c.known && !x.c.pending && x.c.book !== 0, settled = x.c.known || nf, diff = nf ? -x.c.book : x.c.var;
+    return { ...x, nf, settled, diff, value: settled ? diff * x.r.cost : 0 };
+  })
+    .sort((a, b) => (b.settled - a.settled) || Math.abs(b.value) - Math.abs(a.value) || b.c.book * b.r.cost - a.c.book * a.r.cost);
 }
 // Search an item: by its own name and ID, or through any line (bay or counter). Returns null when it does not match.
 function itemHits(id, lines, w) {
@@ -807,18 +811,18 @@ const alsoIn = (r, site) => {
 function itemRows(site) {
   const ns = countNs(site), cols = ns.length + 7, w = words();
   const rows = siteRows(site).map(x => {
-    const { r, c, value } = x, v = { name: `${item(r.id).desc} ${r.id}`, book: c.book, final: c.known ? c.final : null, var: c.known ? c.var : null, value: c.known ? value : null, who: namesOf(c.lines) };
+    const { r, c, value, settled, diff } = x, v = { name: `${item(r.id).desc} ${r.id}`, book: c.book, final: c.known ? c.final : null, var: settled ? diff : null, value: settled ? value : null, who: namesOf(c.lines) };
     ns.forEach(n => { v['c' + n] = sumN(c.lines, n); });
     return { ...x, v, hits: itemHits(r.id, c.lines, w) };
-  }).filter(({ c, hits }) => w.length ? hits : X.vonly === 'all' || (X.vonly === 'pending' ? c.pending : c.known && c.var !== 0));
+  }).filter(({ c, hits, settled, diff }) => w.length ? hits : X.vonly === 'all' || (X.vonly === 'pending' ? c.pending : settled && diff !== 0));
   const out = arrange(rows);
-  return out.slice(0, LIMIT * X.more).map(({ r, c, v, value, hits }) => {
+  return out.slice(0, LIMIT * X.more).map(({ r, c, v, value, hits, nf, settled, diff }) => {
     const key = 'i:' + site.id + ':' + r.id, can = c.lines.some(l => l.status === 'done' && l.override == null);
     const open = site.uses_bays && (X.open.has(key) || hits.length > 0);
     const click = !c.lines.length ? '' : site.uses_bays ? `class="click" data-a="toggle" data-k="${esc(key)}"` : `class="click" data-a="line" data-id="${c.lines[0].id}"`;
-    const row = `<tr ${click}><td>${site.uses_bays && c.lines.length ? arrow(key) : ''}${esc(item(r.id).desc)}<div class="muted">${esc(r.id)} ${nonActivePill(r.id)} ${c.pending ? '<span class="pill bad">Unsettled</span>' : ''} ${c.zero ? '<span class="pill done">Confirmed zero</span>' : ''}</div>${alsoIn(r, site)}</td>
+    const row = `<tr ${click}><td>${site.uses_bays && c.lines.length ? arrow(key) : ''}${esc(item(r.id).desc)}<div class="muted">${esc(r.id)} ${nonActivePill(r.id)} ${c.pending ? '<span class="pill bad">Unsettled</span>' : ''} ${c.zero ? '<span class="pill done">Confirmed zero</span>' : ''} ${nf ? '<span class="pill warn">Not found</span>' : ''}</div>${alsoIn(r, site)}</td>
       <td class="r">${n2(c.book)}</td>${ns.map(n => `<td class="r">${n2(v['c' + n])}</td>`).join('')}<td class="r">${c.known ? n2(c.final) : '—'}</td>
-      <td class="r">${c.known ? signed(c.var) : ''}</td><td class="r">${c.known ? signed(value, jd) : ''}</td><td class="muted">${esc(v.who)}</td>
+      <td class="r">${settled ? signed(diff) : ''}</td><td class="r">${settled ? signed(value, jd) : ''}</td><td class="muted">${esc(v.who)}</td>
       <td>${can ? `<button class="btn small" data-a="recount" data-item="${esc(r.id)}" data-site="${site.id}">Recount</button>` : ''}</td></tr>`;
     return row + (open ? (hits.length ? hits : c.lines).map(l => `<tr class="click sub" data-a="line" data-id="${l.id}"><td colspan="2">Bay ${esc(X.bayById.get(l.bay).name)}</td>${lineCells(l, ns)}<td colspan="2"></td><td class="muted">${esc(namesOf([l]))}</td><td></td></tr>`).join('') : '');
   }).join('') + moreRow(out.length, cols) || emptyRow(cols);
